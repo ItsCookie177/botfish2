@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fb_cream">#FFF4DF</color>
+    <color name="fb_ring">#FBF1DC</color>
+    <color name="fb_ink">#4A3524</color>
+    <color name="fb_sand">#F3E2BD</color>
+    <color name="fb_chip">#FFE9A8</color>
+    <color name="fb_green_light">#47A851</color>
+    <color name="fb_green_dark">#236F2D</color>
+    <color name="fb_red_light">#EE6A55</color>
+    <color name="fb_red_dark">#B8392B</color>
+    <color name="fb_blue_light">#3A92F0</color>
+    <color name="fb_blue_dark">#0E4FB5</color>
+    <color name="fb_gray_light">#93A1AE</color>
+    <color name="fb_gray_dark">#5B6B7A</color>
+    <color name="fb_grip">#C9B48E</color>
+    <color name="fb_track">#E6D3A8</color>
+    <color name="fb_scrim">#800A283C</color>
+    <color name="fb_sky_top">#2F94C0</color>
+    <color name="fb_sky_bottom">#2379A3</color>
+    <color name="fb_ready_bg">#1E3F2B</color>
+    <color name="fb_ready_accent">#4ADE80</color>
+    <color name="fb_not_ready_bg">#350A07</color>
+    <color name="fb_not_ready_accent">#F5A623</color>
+    <color name="fb_chip_green">#CFE9CF</color>
+    <color name="fb_chip_red">#F8D2CB</color>
+    <color name="fb_shadow">#476E5A32</color>
+</resources>

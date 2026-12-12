@@ -1,0 +1,1137 @@
+package com.fishbot.capture
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.Point
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.util.Log
+import android.view.Display
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
+import com.fishbot.BuildConfig
+import com.fishbot.control.AutoAction
+import com.fishbot.control.AutoFeatures
+import com.fishbot.control.AutoFisher
+import com.fishbot.control.BagCheckOutcome
+import com.fishbot.control.BagCheckScheduler
+import com.fishbot.control.BigBiteAction
+import com.fishbot.control.BigBiteResponse
+import com.fishbot.control.BigBiteScheduler
+import com.fishbot.control.BigBiteStopGate
+import com.fishbot.control.BigBiteTuning
+import com.fishbot.control.BotSettings
+import com.fishbot.control.FeatureSettings
+import com.fishbot.control.CastLearning
+import com.fishbot.control.CastLearningStore
+import com.fishbot.control.CastMode
+import com.fishbot.control.CastPlanner
+import com.fishbot.control.CastSink
+import com.fishbot.control.CastSinkFactory
+import com.fishbot.control.CastTuning
+import com.fishbot.control.Controller
+import com.fishbot.control.SessionClock
+import com.fishbot.control.Session
+import com.fishbot.input.BackendManager
+import com.fishbot.input.InputBackend
+import com.fishbot.ui.release.ReleasePrefs
+import com.fishbot.ui.release.toNormRect
+import com.fishbot.vision.BarReading
+import com.fishbot.vision.BigBiteCandidate
+import com.fishbot.vision.Calibration
+import com.fishbot.vision.Detector
+import com.fishbot.vision.Frame
+import com.fishbot.vision.GameState
+import com.fishbot.vision.NormPoint
+import com.fishbot.vision.NormRect
+import com.fishbot.vision.StateStabilizer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.random.Random
+
+/**
+ * Foreground service holding the MediaProjection session. Publishes detection
+ * snapshots through [CaptureBus]; during MINIGAME it also drives the
+ * hold/release controller through the active input backend.
+ */
+class CaptureService : Service(), CaptureEngine.Listener {
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val detector = Detector()
+    private val stabilizer = StateStabilizer(framesRequired = 3)
+    private val controller = Controller()
+    private val autoFisher = AutoFisher()
+    private val bagChecks = BagCheckScheduler()
+    private val bigBiteScheduler = BigBiteScheduler()
+    private val bigBiteStopGate = BigBiteStopGate()
+    private val castPlanner = CastPlanner()
+    private val castLearningStore by lazy { CastLearningStore(this) }
+    private val releasePrefs by lazy { ReleasePrefs(this) }
+    @Volatile private var calibratedHoldPoint: NormPoint? = null
+    @Volatile private var calibratedButtonRoi: NormRect? = null
+    @Volatile private var calibratedBagRoi: NormRect? = null
+    private val castSink: CastSink? by lazy { CastSinkFactory.create(this) }
+    private val castScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var castLearning = CastLearning()
+    private var castId = 0
+    private var castTWriteMs = 0L
+    private var awaitingGone = false
+    private var ratioAtRelease: Float? = null
+    private var castMode: CastPlanner.Mode? = null
+    private var castFullRowsUsed = 0f
+    private var castPeakRows = 0f
+    private var castReleasedTsMs = 0L
+    private var lastRatioSeenMs = 0L
+    private var lastFrameTsMs = 0L
+    private var lastBagRecheckMs = 0L
+    private val castFrameGaps = ArrayDeque<Long>()
+    private val displayManager by lazy {
+        getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+    }
+
+    private var holdApplied = false
+    private var lastAutoState: GameState? = null
+    private var lastNonOrange: GameState? = null
+    private var lastConfirmedState: GameState? = null
+    private var castActive = false
+    private var castHoldDown = false
+    private var castStartedAt = 0L
+    private var castReleasedAt = 0L
+    private var castStartTsMs = 0L
+    private var botWasRunning = false
+    private var debugSaver: DebugSaver? = null
+    private var notificationText = "Membaca layar + auto"
+
+    private var engine: CaptureEngine? = null
+    private var hudBaseline: Float? = null
+    private var lastExcludedLogMs = 0L
+    private var lastPublish = 0L
+    private var fpsWindowStart = 0L
+    private var fpsFrames = 0
+    private var fps = 0f
+
+    override fun onCreate() {
+        super.onCreate()
+        createChannel()
+        if (BuildConfig.DEBUG) runCatching { castSink?.ensure() }
+        castScope.launch {
+            runCatching {
+                castLearning = castLearningStore.load()
+                engine?.setCastFullRows(castLearning.trackRows)
+            }
+        }
+        castScope.launch {
+            CaptureBus.analysisPaused.collect { paused ->
+                engine?.setAnalysisPaused(paused)
+            }
+        }
+        castScope.launch {
+            CaptureBus.analysisLowPriority.collect { low ->
+                engine?.setAnalysisLowPriority(low)
+            }
+        }
+        castScope.launch {
+            runCatching {
+                releasePrefs.calibrationFlow().collect { cal ->
+                    val point = NormPoint(
+                        x = ((cal.button.x + cal.button.w / 2f) / 100f).coerceIn(0f, 1f),
+                        y = ((cal.button.y + cal.button.h / 2f) / 100f).coerceIn(0f, 1f),
+                    )
+                    calibratedHoldPoint = point
+                    calibratedButtonRoi = cal.button.toNormRect()
+                    calibratedBagRoi = cal.bag.toNormRect()
+                    CaptureBus.buttonPoint.value = point
+                    Log.i(TAG, "titik tombol lempar -> ${point.x},${point.y}")
+                }
+            }.onFailure { Log.e(TAG, "titik tombol lempar gagal dibaca", it) }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        startForegroundNow()
+
+        if (engine != null) return START_NOT_STICKY
+        val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
+        val resultData = intent?.let {
+            IntentCompat.getParcelableExtra(it, EXTRA_RESULT_DATA, Intent::class.java)
+        }
+        if (resultCode == 0 || resultData == null) {
+            Log.e(TAG, "izin MediaProjection tidak valid")
+            CaptureBus.message.value = "izin capture tidak valid"
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        CaptureBus.message.value = "menyiapkan capture..."
+        CaptureBus.auto.value = "auto: menunggu game"
+        engine = CaptureEngine(this, resultCode, resultData, this).also {
+            it.setCastFullRows(castLearning.trackRows)
+            it.setAnalysisPaused(CaptureBus.analysisPaused.value)
+            it.setAnalysisLowPriority(CaptureBus.analysisLowPriority.value)
+            it.start()
+        }
+        return START_NOT_STICKY
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onDestroy() {
+        driveController(null, null, SystemClock.uptimeMillis())
+        releaseCast(BackendManager.current(), SystemClock.uptimeMillis())
+        debugSaver?.close()
+        debugSaver = null
+        CaptureBus.auto.value = "auto: berhenti"
+        val current = engine
+        engine = null
+        current?.stop()
+        CaptureBus.running.value = false
+        CaptureBus.preview.value = null
+        CaptureBus.message.value = "capture berhenti"
+        Session.captureStopped()
+        castScope.cancel()
+        super.onDestroy()
+    }
+
+    override fun onFrame(
+        frame: Frame,
+        timestampNanos: Long,
+        castRatio: Float?,
+        castFullRows: Float,
+        bigBite: BigBiteCandidate?,
+        bigBiteExcluded: List<com.fishbot.vision.ExcludedBigBite>,
+    ) {
+        val tsMs = timestampNanos / 1_000_000L
+        if (lastFrameTsMs > 0L && tsMs > lastFrameTsMs) {
+            castFrameGaps.addLast(tsMs - lastFrameTsMs)
+            if (castFrameGaps.size > 120) castFrameGaps.removeFirst()
+        }
+        lastFrameTsMs = tsMs
+        val base = detector.detectState(frame, calibratedButtonRoi)
+        val orange = detector.isBite(frame, calibratedButtonRoi)
+        // Orange on the action button is a bite only while WAITING; elsewhere
+        // it is the casting "Lepas!" button.
+        val raw = when {
+            base == GameState.RESULT -> GameState.RESULT
+            orange && lastNonOrange == GameState.WAITING -> GameState.WAITING
+            orange -> GameState.CASTING
+            else -> base
+        }
+        if (!orange) lastNonOrange = raw
+        val previousState = lastConfirmedState
+        val state = stabilizer.update(raw)
+        lastConfirmedState = state
+        val bar = if (raw == GameState.MINIGAME || state == GameState.MINIGAME) {
+            detector.readBar(frame)
+        } else {
+            null
+        }
+        val castFill = if (castActive || castPlanner.startMs >= 0L || state == GameState.CASTING) {
+            castRatio
+        } else {
+            null
+        }
+
+        val now = SystemClock.uptimeMillis()
+        val nowRealtime = SystemClock.elapsedRealtime()
+        val features = FeatureSettings.snapshot()
+        var running = BotSettings.running
+        val justStarted = running && !botWasRunning
+        if (!running && botWasRunning) {
+            SessionClock.stop(nowRealtime)
+            autoFisher.reset()
+            bagChecks.reset()
+            bigBiteScheduler.reset()
+            hudBaseline = null
+            releaseHold()
+            releaseCast(BackendManager.current(), now)
+        } else if (running && !botWasRunning) {
+            SessionClock.startIfIdle(nowRealtime)
+            Session.onBotStarted()
+            autoFisher.reset()
+            bagChecks.reset()
+            bigBiteScheduler.reset()
+            bigBiteStopGate.reset()
+            BotSettings.bigBiteStop = false
+            hudBaseline = null
+            BotSettings.error = null
+        }
+        botWasRunning = running
+
+        // Saat bot OFF karena tas penuh, cek ulang tiap 3 detik; kalau tas sudah
+        // kosong, lepas latch supaya pil kembali normal (bot tetap OFF).
+        if (!running && Session.bagFull && features.bagPenuh &&
+            nowRealtime - lastBagRecheckMs >= BAG_RECHECK_MS
+        ) {
+            lastBagRecheckMs = nowRealtime
+            val reading = detector.readBag(frame, calibratedBagRoi)
+            if (reading.templateScore > 0f && !detector.isBagFull(reading)) {
+                Log.i(TAG, "tas kosong lagi, latch tas penuh dilepas")
+                Session.bagEmptied()
+            }
+        }
+
+        var bagStopped = false
+        if (!running || !features.bagPenuh) {
+            bagChecks.reset()
+        } else {
+            if (state == GameState.IDLE &&
+                (previousState != GameState.IDLE || justStarted)
+            ) {
+                bagChecks.arm(now)
+            }
+            if (bagChecks.pending) {
+                if (state != GameState.IDLE) {
+                    bagChecks.abort()
+                } else {
+                    val scanStart = System.nanoTime()
+                    val reading = detector.readBag(frame, calibratedBagRoi)
+                    val scanMs = (System.nanoTime() - scanStart) / 1_000_000f
+                    val outcome = bagChecks.onFrame(
+                        now = now,
+                        full = detector.isBagFull(reading),
+                        readable = reading.templateScore > 0f,
+                    )
+                    if (features.debug) {
+                        Log.d(
+                            TAG,
+                            "bag check border=%.2f template=%.2f %.1fms -> $outcome".format(
+                                reading.borderRatio,
+                                reading.templateScore,
+                                scanMs,
+                            ),
+                        )
+                    }
+                    when (outcome) {
+                        BagCheckOutcome.FULL -> {
+                            stopForFullBag(now)
+                            bagStopped = true
+                        }
+                        BagCheckOutcome.UNREADABLE -> Log.d(TAG, "bag check tidak terbaca")
+                        else -> {}
+                    }
+                }
+            }
+        }
+
+        if (state == GameState.WAITING && !bigBiteScheduler.active && hudBaseline == null) {
+            hudBaseline = hudSignature(frame)
+        }
+
+        var bigBiteEnabled = running && !bagStopped && features.minigame
+        var bigBiteStopped = false
+        if (!bigBiteEnabled) {
+            if (bigBiteScheduler.active) bigBiteScheduler.reset()
+        } else if (BigBiteTuning.BIG_BITE_ACTION == BigBiteResponse.STOP_AND_ALERT) {
+            if (!bigBiteStopGate.handled && bigBite != null && state == GameState.WAITING) {
+                stopForBigBite(now, nowRealtime)
+                bigBiteStopped = true
+            }
+        } else {
+            when (bigBiteScheduler.onFrame(now, bigBite, bar != null, state == GameState.WAITING)) {
+                BigBiteAction.TAP -> {
+                    if (!tapBigBite(frame, bigBiteScheduler.tapCandidate, now, features)) {
+                        logBigBiteResult("tap_failed", now)
+                        stopForBigBite(now, nowRealtime)
+                        bigBiteStopped = true
+                    }
+                }
+                BigBiteAction.SUCCESS -> {
+                    logBigBiteResult("success", now)
+                    stopForBigBite(now, nowRealtime)
+                    bigBiteStopped = true
+                }
+                BigBiteAction.FAILED -> {
+                    logBigBiteResult("tap_failed", now)
+                    stopForBigBite(now, nowRealtime)
+                    bigBiteStopped = true
+                }
+                BigBiteAction.NONE -> {}
+            }
+        }
+        if (bigBiteStopped) {
+            running = false
+            bigBiteEnabled = false
+        }
+        if (BuildConfig.DEBUG && bigBiteExcluded.isNotEmpty() && now - lastExcludedLogMs > 500) {
+            lastExcludedLogMs = now
+            val e = bigBiteExcluded.first()
+            Log.d(
+                TAG,
+                "big_bite_excluded zone=${e.zone} center=%.1f%%,%.1f%% size=${e.widthPx}x${e.heightPx}"
+                    .format(e.centerXFrac * 100f, e.centerYFrac * 100f),
+            )
+        }
+        engine?.setBigBiteScan(
+            bigBiteEnabled && (state == GameState.WAITING || bigBiteScheduler.active),
+        )
+        engine?.setBigBiteDebug(BuildConfig.DEBUG && features.debug)
+
+        val bite = orange && lastNonOrange == GameState.WAITING
+        val autoBite = bite && !bigBiteScheduler.active
+        val autoTapped = running && !bagStopped && !bagChecks.pending &&
+            driveAuto(state, autoBite, now, tsMs, features)
+        if (!(autoTapped && state == GameState.MINIGAME)) {
+            if (running && !bagStopped && features.minigame) {
+                driveController(state, bar, now, tsMs)
+            } else {
+                driveController(null, null, now, tsMs)
+            }
+        }
+        if (running && !bagStopped && features.lempar) {
+            driveCast(state, castFill, now, tsMs, castRatio, castFullRows)
+        } else if (castActive) {
+            releaseCast(BackendManager.current(), now)
+            castActive = false
+        }
+        if (BuildConfig.DEBUG && features.debug && running && !bagStopped) {
+            val saver = debugSaver ?: DebugSaver(this).also { debugSaver = it }
+            saver.saveIfDue(frame, state, castFill, now)
+            Log.d(
+                TAG,
+                "dbg state=$state raw=$raw bar=$bar cast=$castFill bite=$bite ts=$tsMs",
+            )
+        }
+        if (fpsWindowStart == 0L) fpsWindowStart = now
+        fpsFrames++
+        if (now - fpsWindowStart >= 1000) {
+            fps = fpsFrames * 1000f / (now - fpsWindowStart)
+            fpsFrames = 0
+            fpsWindowStart = now
+        }
+
+        if (now - lastPublish >= PUBLISH_INTERVAL_MS) {
+            lastPublish = now
+            CaptureBus.preview.value = PreviewData(
+                frame = frame.copy(),
+                rawState = raw,
+                state = if (bigBiteStopped ||
+                    (bigBiteScheduler.active && state == GameState.WAITING)
+                ) {
+                    GameState.BIG_BITE
+                } else {
+                    state
+                },
+                bar = bar,
+                castFill = castFill,
+                castDebug = castDebugText(),
+                bite = bite,
+                fps = fps,
+                timestampMs = now,
+                bigBite = if (bigBiteStopped || bigBiteScheduler.active) {
+                    bigBiteScheduler.tapCandidate ?: bigBite
+                } else {
+                    null
+                },
+                bigBiteExcluded = bigBiteExcluded,
+            )
+            CaptureBus.running.value = true
+        }
+    }
+
+    override fun onCaptureStarted(width: Int, height: Int) {
+        mainHandler.post {
+            CaptureBus.message.value = "capture ${width}x${height}"
+            lastConfirmedState = null
+            Session.captureStarted()
+        }
+    }
+
+    override fun onCaptureError(message: String) {
+        Log.e(TAG, "capture error: $message")
+        mainHandler.post {
+            CaptureBus.message.value = "capture error: $message"
+            CaptureBus.running.value = false
+            Session.captureStopped()
+            stopSelf()
+        }
+    }
+
+    override fun onCaptureStopped() {
+        mainHandler.post {
+            if (engine != null) {
+                CaptureBus.running.value = false
+                CaptureBus.message.value = "capture berhenti"
+                stopSelf()
+            }
+        }
+    }
+
+    /** Holds/releases the Tarik button while MINIGAME is detected. */
+    private fun driveController(
+        state: GameState?,
+        bar: BarReading?,
+        now: Long,
+        tsMs: Long = now,
+    ) {
+        val backend = BackendManager.current()
+        if (state != GameState.MINIGAME || bar == null || backend == null) {
+            releaseHold()
+            return
+        }
+        val wanted = controller.update(bar, now)
+        if (wanted == holdApplied) return
+        val point = screenPoint(holdPoint()) ?: return
+        val started = SystemClock.uptimeMillis()
+        try {
+            if (wanted) backend.down(point.first, point.second) else backend.up()
+            holdApplied = wanted
+            Log.i(
+                TAG,
+                "controller ${if (wanted) "DOWN" else "UP"} " +
+                    "inject=${SystemClock.uptimeMillis() - started}ms",
+            )
+        } catch (t: Throwable) {
+            holdApplied = false
+            controller.reset()
+            Log.e(TAG, "controller gagal inject: ${t.message}", t)
+        }
+    }
+
+    /** Runs one full fishing cycle; returns true if it injected a tap. */
+    private fun driveAuto(
+        state: GameState?,
+        bite: Boolean,
+        now: Long,
+        tsMs: Long,
+        features: AutoFeatures,
+    ): Boolean {
+        val backend = BackendManager.current() ?: return false
+        val decision = autoFisher.update(state, bite, now, features)
+        if (state != lastAutoState) {
+            lastAutoState = state
+            if (!autoFisher.stopped) {
+                CaptureBus.auto.value = "auto: ${state?.name ?: "cari layar"}"
+            }
+        }
+        when (decision.action) {
+            AutoAction.TAP_BUTTON -> {
+                val point = screenPoint(holdPoint()) ?: return false
+                val castPress = state == GameState.IDLE && BotSettings.castMode == CastMode.HOLD
+                if (castPress) {
+                    backend.down(point.first, point.second)
+                    beginCast(now, tsMs, holding = true)
+                    CaptureBus.auto.value = "auto: IDLE tekan (hold)"
+                    Log.w(TAG, "cast DOWN (hold)")
+                } else {
+                    backend.tap(point.first, point.second)
+                    if (state == GameState.IDLE) beginCast(now, tsMs, holding = false)
+                    CaptureBus.auto.value = "auto: ${state?.name ?: "?"} tap"
+                    Log.i(TAG, "auto tap ${state?.name ?: "?"} @ ${point.first},${point.second}")
+                }
+                return true
+            }
+
+            AutoAction.TAP_POPUP -> {
+                val popup = Calibration.Default.popup
+                val point = screenPoint(
+                    NormPoint((popup.left + popup.right) / 2f, (popup.top + popup.bottom) / 2f),
+                ) ?: return false
+                backend.tap(point.first, point.second)
+                CaptureBus.auto.value = "auto: RESULT tap popup"
+                Log.i(TAG, "auto tap popup")
+                return true
+            }
+
+            AutoAction.STOP -> {
+                releaseHold()
+                releaseCast(backend, now)
+                val reason = decision.reason ?: "berhenti"
+                BotSettings.running = false
+                BotSettings.error = reason
+                CaptureBus.auto.value = "auto berhenti: $reason"
+                updateNotification("Auto berhenti: $reason")
+                mainHandler.post {
+                    Toast.makeText(this, "FishBot auto berhenti: $reason", Toast.LENGTH_LONG)
+                        .show()
+                }
+                Log.w(TAG, "auto berhenti: $reason")
+            }
+
+            null -> {}
+        }
+        return false
+    }
+
+    /**
+     * Bag full: release held touches/cast and switch the bot OFF only. Capture
+     * and the overlay stay alive so the user still sees the "Tas penuh" alert
+     * (SPEC: master bot OFF, bukan ERROR).
+     */
+    private fun stopForFullBag(now: Long) {
+        val backend = BackendManager.current()
+        if (holdApplied) {
+            runCatching { backend?.up() }
+            holdApplied = false
+        }
+        releaseCast(backend, now)
+        releaseHold()
+        BotSettings.running = false
+        BotSettings.error = null
+        SessionClock.stop(SystemClock.elapsedRealtime())
+        Session.onBagFull()
+        lastBagRecheckMs = SystemClock.elapsedRealtime()
+        // Overlay compares against elapsedRealtime(); keep the same clock.
+        BotSettings.bagAlertUntil = SystemClock.elapsedRealtime() + 10_000
+        autoFisher.reset()
+        bagChecks.reset()
+        CaptureBus.auto.value = "auto: tas penuh, berhenti"
+        updateNotification("Tas penuh, bot berhenti")
+        notifyBagFull()
+        Log.w(TAG, "tas penuh (cek tiap 3x tutup hasil), bot OFF")
+        mainHandler.post {
+            Toast.makeText(this, "Tas penuh, bot berhenti", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun notifyBagFull() {
+        val notification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle("FishBot berhenti")
+            .setContentText("Tas penuh, bot berhenti")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setAutoCancel(true)
+            .setVibrate(longArrayOf(0, 250, 120, 250))
+            .build()
+        getSystemService(NotificationManager::class.java).notify(ALERT_NOTIFICATION_ID, notification)
+    }
+
+    /** Casting: hybrid predicted + observed release of the power bar. */
+    private fun driveCast(
+        state: GameState?,
+        fill: Float?,
+        now: Long,
+        tsMs: Long,
+        ratio: Float?,
+        fullRows: Float,
+    ) {
+        val backend = BackendManager.current() ?: return
+        if (ratio != null) lastRatioSeenMs = tsMs
+
+        if (awaitingGone) {
+            val gone = ratio == null || ratio < 0.02f
+            if (tsMs >= castTWriteMs && gone) {
+                finishCast(tsMs)
+            } else if (tsMs - castReleasedTsMs > 1_200L) {
+                awaitingGone = false
+                castActive = false
+                Log.w(TAG, "bar tidak hilang setelah lepas, pembelajaran dilewati")
+            }
+            return
+        }
+
+        if (state == GameState.CASTING) {
+            if (!castActive) {
+                beginCast(now, tsMs)
+                if (castHoldDown) {
+                    screenPoint(holdPoint())?.let {
+                        backend.down(it.first, it.second)
+                        Log.w(TAG, "cast DOWN (hold, late)")
+                    }
+                }
+            }
+            if (fullRows > 0f && castFullRowsUsed <= 0f) castFullRowsUsed = fullRows
+            if (!BotSettings.castPredictive) {
+                if (ratio != null) {
+                    if (ratio >= CastTuning.FULL_RATIO) castPlanner.markFull(tsMs)
+                    ratioAtRelease = ratio
+                }
+                castPeakRows = maxOf(castPeakRows, (ratio ?: 0f) * fullRows)
+                val holdMs = BotSettings.castDelay.value.coerceIn(
+                    CastTuning.HOLD_MIN_MS.toLong(),
+                    CastTuning.HOLD_MAX_MS.toLong(),
+                )
+                if (tsMs - castStartTsMs >= holdMs) {
+                    releaseByPlanner(
+                        CastPlanner.Decision(true, CastPlanner.Mode.MANUAL, ratio),
+                        backend,
+                        now,
+                        tsMs,
+                    )
+                }
+                return
+            }
+            val decision = castPlanner.update(ratio, tsMs)
+            castPeakRows = maxOf(castPeakRows, (decision.ratio ?: 0f) * fullRows)
+            if (decision.release) {
+                releaseByPlanner(decision, backend, now, tsMs)
+            } else if (castPlanner.startMs >= 0L && ratio == null &&
+                tsMs - lastRatioSeenMs > CANCEL_NO_BAR_MS
+            ) {
+                cancelCast(backend, now, "bar hilang sebelum lepas")
+            }
+            return
+        }
+
+        if (!castActive) return
+        val finished = state == GameState.WAITING || state == GameState.MINIGAME ||
+            state == GameState.RESULT ||
+            (state == GameState.IDLE && now - castStartedAt > CAST_NO_BAR_TIMEOUT_MS)
+        if (!finished) return
+        if (castReleasedAt == 0L) {
+            releaseByPlanner(
+                CastPlanner.Decision(true, CastPlanner.Mode.FALLBACK, ratio),
+                backend,
+                now,
+                tsMs,
+            )
+        } else if (castHoldDown) {
+            runCatching { backend.up() }
+        }
+        castActive = false
+        castHoldDown = false
+        if (!awaitingGone) castReleasedAt = 0L
+    }
+
+    private fun beginCast(now: Long, tsMs: Long, holding: Boolean = true) {
+        castActive = true
+        castHoldDown = BotSettings.castMode == CastMode.HOLD
+        castStartedAt = now
+        castStartTsMs = if (tsMs > 0L) tsMs else now
+        castReleasedAt = 0L
+        awaitingGone = false
+        ratioAtRelease = null
+        castMode = null
+        castPeakRows = 0f
+        castFullRowsUsed = castLearning.trackRows
+        if (!BotSettings.castPredictive) {
+            castPlanner.start(
+                holdStartMs = castStartTsMs,
+                durationMs = BotSettings.castDelay.value.coerceIn(
+                    CastTuning.HOLD_MIN_MS.toLong(),
+                    CastTuning.HOLD_MAX_MS.toLong(),
+                ),
+                latencyMs = 0L,
+                offsetMs = 0L,
+                trimMs = 0L,
+            )
+            return
+        }
+        val trim = 0L
+        val baseLatency = if (castLearning.peaks.isEmpty()) {
+            CastTuning.INITIAL_L_MS
+        } else {
+            castLearning.latencyMs
+        }
+        castPlanner.start(
+            holdStartMs = castStartTsMs,
+            durationMs = castLearning.durationMs,
+            latencyMs = baseLatency,
+            offsetMs = CastTuning.TARGET_OFFSET_MS,
+            trimMs = trim,
+        )
+    }
+
+    private fun releaseByPlanner(
+        decision: CastPlanner.Decision,
+        backend: InputBackend,
+        now: Long,
+        tsMs: Long,
+    ) {
+        if (castReleasedAt != 0L) return
+        castMode = decision.mode
+        ratioAtRelease = decision.ratio ?: castPlanner.lastRatio
+        val written = runCatching {
+            if (castHoldDown) {
+                backend.up()
+            } else {
+                screenPoint(holdPoint())
+                    ?.let { backend.tap(it.first, it.second) } ?: 0L
+            }
+        }.getOrDefault(0L)
+        castTWriteMs = if (written > 0L) {
+            written / 1_000_000L
+        } else {
+            SystemClock.elapsedRealtimeNanos() / 1_000_000L
+        }
+        castReleasedTsMs = tsMs
+        castReleasedAt = now
+        awaitingGone = true
+        if (castHoldDown) castHoldDown = false
+        castPlanner.markReleased()
+        Log.w(
+            TAG,
+            "cast release mode=${decision.mode} ratio=${ratioAtRelease?.let { "%.2f".format(it) }} " +
+                "send=${castPlanner.sendAtMs} gone=wait",
+        )
+    }
+
+    private fun cancelCast(backend: InputBackend, now: Long, note: String) {
+        runCatching {
+            if (castHoldDown) {
+                backend.up()
+            } else {
+                screenPoint(holdPoint())?.let { backend.tap(it.first, it.second) }
+            }
+        }
+        awaitingGone = false
+        castActive = false
+        castHoldDown = false
+        castReleasedAt = now
+        Log.w(TAG, "cast batal ($note), pembelajaran dilewati")
+    }
+
+    private fun finishCast(goneTsMs: Long) {
+        awaitingGone = false
+        castActive = false
+        castReleasedAt = 0L
+        val tStart = castPlanner.startMs
+        val reachedFull = castPlanner.fullAtMs >= 0L
+        val lastRatio = (ratioAtRelease ?: castPlanner.lastRatio ?: 0f).coerceAtLeast(0.01f)
+        if (tStart < 0L) return
+        val lReal = goneTsMs - castTWriteMs
+        val dObs = if (reachedFull) {
+            castPlanner.fullAtMs - tStart
+        } else {
+            ((goneTsMs - tStart) / lastRatio).toLong()
+        }
+        var learn = castLearning
+        if (lReal in 0L..2_000L) learn = learn.withLatency(lReal)
+        learn = learn.withDuration(dObs, halfWeight = !reachedFull)
+        learn = learn.withPeak(castPeakRows)
+        castLearning = learn
+        castScope.launch { runCatching { castLearningStore.save(learn) } }
+        engine?.setCastFullRows(learn.trackRows)
+        castId++
+        if (BuildConfig.DEBUG) logCast(learn, goneTsMs, lReal, reachedFull, dObs)
+    }
+
+    private fun logCast(
+        learn: CastLearning,
+        goneTsMs: Long,
+        lReal: Long,
+        reachedFull: Boolean,
+        dObs: Long,
+    ) {
+        val wall = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
+        val holdFull = if (reachedFull) {
+            (castReleasedTsMs - castPlanner.fullAtMs).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+        val row = listOf(
+            castId.toString(),
+            wall,
+            castPlanner.startMs.toString(),
+            castPlanner.durationMs.toString(),
+            castPlanner.latencyMs.toString(),
+            castPlanner.offsetMs.toString(),
+            BotSettings.castDelay.value.toString(),
+            castPlanner.sendAtMs.toString(),
+            goneTsMs.toString(),
+            lReal.toString(),
+            "%.3f".format(ratioAtRelease ?: 0f),
+            if (reachedFull) "1" else "0",
+            holdFull.toString(),
+            dObs.toString(),
+            castMode?.name?.lowercase(Locale.US)?.replace('_', '-') ?: "fallback",
+            "%.1f".format(fpsMedian()),
+            "%.1f".format(learn.trackRows),
+            if (castPlanner.released) "" else "state berubah",
+        ).joinToString(",")
+        castSink?.log(row)
+    }
+
+    private fun fpsMedian(): Float {
+        val gaps = castFrameGaps.toList().sorted()
+        if (gaps.isEmpty()) return 0f
+        val median = gaps[gaps.size / 2]
+        return if (median <= 0L) 0f else 1_000f / median
+    }
+
+    private fun castDebugText(): String? {
+        if (!castActive && !awaitingGone) return null
+        val ratio = castPlanner.lastRatio ?: ratioAtRelease
+        val send = castPlanner.sendAtMs
+        return "cast ${ratio?.let { "%.2f".format(it) } ?: "-"} " +
+            "send=${if (send > 0) "${send - castStartTsMs}ms" else "-"} " +
+            "D=${castPlanner.durationMs} L=${castPlanner.latencyMs}"
+    }
+
+    /** Immediate release for stop/bag/timeout paths; skips learning. */
+    private fun releaseCast(backend: InputBackend?, now: Long, tapIfNeeded: Boolean = true) {
+        if (!castActive && !awaitingGone) return
+        if (castHoldDown) {
+            runCatching { backend?.up() }
+        } else if (tapIfNeeded && castReleasedAt == 0L) {
+            runCatching {
+                screenPoint(holdPoint())?.let { backend?.tap(it.first, it.second) }
+            }
+        }
+        Log.w(
+            TAG,
+            "cast UP fill=${(ratioAtRelease ?: castPlanner.lastRatio)?.let { "%.2f".format(it) } ?: "-"} " +
+                "hold=${now - castStartedAt}ms reason=stop",
+        )
+        awaitingGone = false
+        castActive = false
+        castHoldDown = false
+        castReleasedAt = 0L
+    }
+
+    private fun releaseHold() {
+        if (holdApplied) {
+            runCatching { BackendManager.current()?.up() }
+            holdApplied = false
+            Log.i(TAG, "controller UP (keluar minigame)")
+        }
+        controller.reset()
+    }
+
+    private fun holdPoint(): NormPoint =
+        CaptureBus.buttonPoint.value ?: calibratedHoldPoint ?: Calibration.Default.holdPoint
+
+    private fun screenPoint(point: NormPoint): Pair<Float, Float>? {
+        val size = screenSize() ?: return null
+        val px = point.x * (size.x - 1)
+        val py = point.y * (size.y - 1)
+        Log.d(TAG, "tap point norm=${point.x},${point.y} -> px=$px,$py screen=${size.x}x${size.y}")
+        return px to py
+    }
+
+    private fun screenSize(): Point? {
+        val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY) ?: return null
+        val size = Point()
+        @Suppress("DEPRECATION")
+        display.getRealSize(size)
+        return size
+    }
+
+    private fun tapBigBite(
+        frame: Frame,
+        candidate: BigBiteCandidate?,
+        now: Long,
+        features: AutoFeatures,
+    ): Boolean {
+        val backend = BackendManager.current()
+        val size = screenSize()
+        if (candidate == null || backend == null || size == null) {
+            bigBiteScheduler.onTapFailed(now)
+            return false
+        }
+        val scaleX = (size.x - 1).toFloat() / frame.width
+        val scaleY = (size.y - 1).toFloat() / frame.height
+        val radius = candidate.widthPx * 0.5f * scaleX * BigBiteTuning.TAP_JITTER_FRACTION
+        val x = candidate.centerX * scaleX + (Random.nextFloat() * 2f - 1f) * radius
+        val y = candidate.centerY * scaleY + (Random.nextFloat() * 2f - 1f) * radius
+        val hold = Random.nextLong(BigBiteTuning.TAP_HOLD_MIN_MS, BigBiteTuning.TAP_HOLD_MAX_MS + 1)
+        val at = SystemClock.elapsedRealtimeNanos()
+        try {
+            backend.tap(x, y, hold)
+        } catch (t: Throwable) {
+            bigBiteScheduler.onTapFailed(now)
+            Log.e(TAG, "big_bite inject gagal: ${t.message}", t)
+            return false
+        }
+        if (BuildConfig.DEBUG && features.debug) {
+            Log.d(
+                TAG,
+                "big_bite_tap center=%.1f%%,%.1f%% size=%.1f%% hue=${candidate.medianHue} " +
+                    "rgb=${candidate.avgR}/${candidate.avgG}/${candidate.avgB} " +
+                    "attempt=${bigBiteScheduler.attempts} hold=${hold}ms " +
+                    "inject=${(SystemClock.elapsedRealtimeNanos() - at) / 1_000_000f}ms",
+            )
+        }
+        return true
+    }
+
+    /**
+     * Big fish cannot be finished by the bot. Alert first, then use the same
+     * stop path as the manual toggle: release held input, stop the timer, keep
+     * capture/overlay alive. History reads [BotSettings.bigBiteStop].
+     */
+    private fun stopForBigBite(now: Long, nowRealtime: Long) {
+        if (!bigBiteStopGate.claim()) return
+        notifyBigBite()
+        vibrateBigBite()
+        val backend = BackendManager.current()
+        if (holdApplied) {
+            runCatching { backend?.up() }
+            holdApplied = false
+        }
+        releaseCast(backend, now, tapIfNeeded = false)
+        releaseHold()
+        BotSettings.error = null
+        BotSettings.bigBiteStop = true
+        BotSettings.running = false
+        SessionClock.stop(nowRealtime)
+        autoFisher.reset()
+        bagChecks.reset()
+        bigBiteScheduler.reset()
+        CaptureBus.auto.value = "auto: ikan besar, bot OFF"
+        updateNotification("Ikan besar, bot OFF")
+        Log.w(TAG, "big bite: bot OFF, tarik manual")
+    }
+
+    private fun notifyBigBite() {
+        val notification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setContentTitle("Ikan besar menyangkut!")
+            .setContentText("Bot dimatikan, tarik manual.")
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setAutoCancel(true)
+            .setTimeoutAfter(15_000L)
+            .build()
+        getSystemService(NotificationManager::class.java)
+            .notify(BIG_BITE_NOTIFICATION_ID, notification)
+    }
+
+    private fun vibrateBigBite() {
+        val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
+        runCatching {
+            vibrator.vibrate(
+                VibrationEffect.createWaveform(
+                    longArrayOf(0, 500, 150, 500, 150, 500),
+                    intArrayOf(0, 255, 0, 255, 0, 255),
+                    -1,
+                ),
+            )
+        }
+    }
+
+    private fun logBigBiteResult(kind: String, now: Long) {
+        if (!BuildConfig.DEBUG) return
+        val event = bigBiteScheduler.lastEvent ?: return
+        val hud = hudBaseline?.let { "hud=%.1f".format(it) } ?: "hud=-"
+        val hudNow = hudSignature(CaptureBus.preview.value?.frame)?.let { "%.1f".format(it) }
+        Log.d(
+            TAG,
+            "big_bite_$kind reason=${event.reason} attempts=${event.attempts} " +
+                "age=${event.ageMs}ms $hud->${hudNow ?: "-"} " +
+                "fps=%.1f".format(fpsMedian()),
+        )
+    }
+
+    private fun hudSignature(frame: Frame?): Float? {
+        frame ?: return null
+        var sum = 0L
+        var n = 0
+        BigBiteTuning.EXCLUSION_ZONES.forEachIndexed { index, zone ->
+            if (index != 4 && index != 5) return@forEachIndexed
+            var y = (zone.top * frame.height).toInt()
+            val yEnd = (zone.bottom * frame.height).toInt()
+            while (y < yEnd) {
+                var x = (zone.left * frame.width).toInt()
+                val xEnd = (zone.right * frame.width).toInt()
+                while (x < xEnd) {
+                    val argb = frame.argb[y * frame.width + x]
+                    sum += ((argb ushr 16 and 0xFF) + (argb ushr 8 and 0xFF) + (argb and 0xFF))
+                    n++
+                    x += 16
+                }
+                y += 16
+            }
+        }
+        return if (n == 0) null else sum.toFloat() / (n * 3)
+    }
+
+    private fun startForegroundNow() {
+        val notification = buildNotification()
+        ServiceCompat.startForeground(
+            this,
+            NOTIFICATION_ID,
+            notification,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+            } else {
+                0
+            },
+        )
+    }
+
+    private fun updateNotification(text: String) {
+        notificationText = text
+        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, buildNotification())
+    }
+
+    private fun createChannel() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                "Capture layar FishBot",
+                NotificationManager.IMPORTANCE_LOW,
+            ),
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                ALERT_CHANNEL_ID,
+                "Peringatan FishBot",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 250, 120, 250)
+            },
+        )
+    }
+
+    private fun buildNotification(): Notification {
+        val stopIntent = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, CaptureService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setContentTitle("FishBot capture")
+            .setContentText(notificationText)
+            .setOngoing(true)
+            .addAction(0, "Stop", stopIntent)
+            .build()
+    }
+
+    companion object {
+        private const val TAG = "FishBot"
+        private const val CHANNEL_ID = "fishbot_capture"
+        private const val ALERT_CHANNEL_ID = "fishbot_alert"
+        private const val NOTIFICATION_ID = 2
+        private const val ALERT_NOTIFICATION_ID = 4
+        private const val BIG_BITE_NOTIFICATION_ID = 5
+        private const val PUBLISH_INTERVAL_MS = 150L
+        private const val BAG_RECHECK_MS = 3_000L
+        private const val CAST_NO_BAR_TIMEOUT_MS = 2_500L
+        private const val CANCEL_NO_BAR_MS = 250L
+
+        private const val ACTION_STOP = "com.fishbot.capture.STOP"
+        private const val EXTRA_RESULT_CODE = "result_code"
+        private const val EXTRA_RESULT_DATA = "result_data"
+
+        fun start(context: Context, resultCode: Int, resultData: Intent) {
+            val intent = Intent(context, CaptureService::class.java)
+                .putExtra(EXTRA_RESULT_CODE, resultCode)
+                .putExtra(EXTRA_RESULT_DATA, resultData)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun stop(context: Context) {
+            context.stopService(Intent(context, CaptureService::class.java))
+        }
+    }
+}

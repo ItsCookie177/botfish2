@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FishBot – Overlay Floating Button</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ===== TOKENS ===== */
+:root{--surface:#FFF4DF;--surface2:#F3E2BD;--outline:#FBF1DC;--ink:#4A3524;--ink2:#7B6A58;--g1:#47A851;--g2:#236F2D;--r1:#EE6A55;--r2:#B8392B;--b1:#3A92F0;--b2:#0E4FB5;--neutral:#93A1AE;--track:#C9BBA0;--chip:#FFE9A8;
+--q:cubic-bezier(.22,1,.36,1);--d1:120ms;--d2:240ms;--e1:0 3px 0 rgba(120,90,50,.3);--e2:0 8px 24px rgba(0,0,0,.4)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#07202c}
+body{font:700 14px Nunito,system-ui,sans-serif;color:var(--ink)}
+button{font:inherit;color:inherit;cursor:pointer;padding:0}button:focus-visible{outline:3px solid var(--b1);outline-offset:2px}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.stage{color:var(--ink);position:fixed;left:0;top:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;background:linear-gradient(#2F94C0,#1f6f96)}
+.g{position:absolute}.pier{left:22%;top:34%;width:34%;height:46%;background:repeating-linear-gradient(115deg,#7a5a3c 0 14px,#5e432b 14px 18px);transform:skewX(-28deg);border-radius:6px;opacity:.9}
+.hud{background:var(--surface);border-radius:99px;height:30px;box-shadow:0 3px 0 rgba(0,0,0,.2);opacity:.9}
+.joy{left:3%;bottom:8%;width:84px;height:84px;border-radius:50%;background:rgba(255,255,255,.25);border:3px solid rgba(255,255,255,.4)}
+.act{right:3%;bottom:8%;width:84px;height:84px;border-radius:50%;background:linear-gradient(#ffb04a,#f07a1a);border:4px solid var(--outline)}
+.hring{position:absolute;right:calc(3% - 12px);bottom:calc(8% - 12px);width:108px;height:108px;border-radius:50%;border:4px dashed var(--chip);display:none;pointer-events:none}.hring.on{display:block;animation:hr 2.4s ease-out forwards}
+.stage[data-theme=gelap]{--surface:#2A2F36;--surface2:#39404A;--outline:#454D58;--ink:#F2EDE4;--ink2:#B7B0A5;--track:#5E6772}
+.stage[data-theme=laut]{--surface:#E3F1F7;--surface2:#C7E1EE;--outline:#D5EAF3;--ink:#1D3B4D;--ink2:#4D7084;--track:#9CB9C9}
+.stage.noanim *{animation:none!important;transition:none!important}
+/* ===== FloatingPill: Kecil 44/34, Sedang 52/42, Besar 58/48 (tinggi / tombol) ===== */
+.fl{position:absolute;z-index:2;display:flex;align-items:center;gap:2px;--ph:52px;--pb:42px;--pf:14px;--ps:10.5px;--ch:28px;height:var(--ph);padding:2px;background:var(--surface);border:3px solid var(--outline);border-radius:99px;box-shadow:var(--e1);touch-action:none;transition:opacity .4s}
+.fl.sz0{--ph:44px;--pb:34px;--pf:12px;--ps:9.5px;--ch:24px}.fl.sz2{--ph:58px;--pb:48px;--pf:15px;--ps:11px;--ch:32px}.fl.dim{opacity:.5}
+.fl.snap{transition:left .3s var(--q)}
+.fb,.mb{position:relative;width:var(--pb);height:var(--pb);border-radius:50%;border:0;display:grid;place-items:center;flex:none}
+.fb::after,.mb::after{content:"";position:absolute;inset:calc((var(--pb) - 48px)/2)}
+.fb{background:var(--neutral);color:#fff}.fb.on{background:linear-gradient(var(--g1),var(--g2));animation:pu 1.8s infinite}.fb svg{fill:currentColor;stroke:none;width:20px;height:20px}
+.mb{background:none;color:var(--ink)}.mb.on{background:var(--surface2)}.mb svg{width:20px;height:20px}
+.fi{display:flex;flex-direction:column;padding:0 6px;line-height:1.15}.fi b{font-size:var(--pf);font-variant-numeric:tabular-nums}.fi small{display:none;font-size:var(--ps);color:var(--ink2)}
+.sq{display:none;gap:4px;padding-right:2px}.sc3{display:flex;align-items:center;gap:4px;background:var(--surface2);border-radius:14px;height:var(--ch);padding:0 8px;font-size:calc(var(--ps) + .5px);font-weight:800;white-space:nowrap}.sc3 svg{width:14px;height:14px}
+.fl.stats .fi small{display:block}.fl.stats .sq{display:flex}
+.scrim{position:absolute;inset:0;z-index:3;background:rgba(5,25,38,.6);backdrop-filter:blur(var(--bl,12px));-webkit-backdrop-filter:blur(var(--bl,12px));opacity:0;pointer-events:none;transition:opacity var(--d2)}.scrim.on{opacity:1;pointer-events:auto}
+/* ===== CenterPanel 520x300 + NavRail ===== */
+.pn{position:absolute;z-index:4;left:50%;top:50%;width:min(520px,calc(100% - 24px));height:min(300px,calc(100% - 24px));display:grid;grid-template-columns:120px 1fr;gap:8px;padding:8px;background:var(--surface);border:4px solid var(--outline);border-radius:22px;box-shadow:var(--e2);opacity:0;transform:translate(-50%,-50%) scale(.94);pointer-events:none;transition:opacity var(--d2) var(--q),transform var(--d2) var(--q)}
+.pn.open{opacity:1;transform:translate(-50%,-50%);pointer-events:auto}
+.rail{background:var(--surface2);border-radius:16px;padding:8px;display:flex;flex-direction:column;justify-content:space-between;min-height:0}
+.brand{display:flex;align-items:center;gap:6px;font-weight:800;font-size:14px;padding:0 2px}.brand i{width:30px;height:30px;border-radius:10px;background:linear-gradient(var(--g1),var(--g2));color:#fff;display:grid;place-items:center}.brand i svg{width:18px;height:18px}
+.brand small{display:block;font-size:10px;color:var(--ink2);font-weight:700;line-height:1}
+.navs{display:flex;flex-direction:column;gap:4px}.nv{min-height:44px;border:0;border-radius:14px;background:none;display:flex;align-items:center;gap:8px;padding:0 8px;font-weight:800;font-size:13px;color:var(--ink);transition:background var(--d1)}
+.nv svg{width:18px;height:18px}.nv.on{background:linear-gradient(var(--g1),var(--g2));color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.3);box-shadow:var(--e1)}
+.ver{font-size:10.5px;color:var(--ink2);padding:0 4px}
+.ct{display:flex;flex-direction:column;min-width:0;min-height:0}
+.hd2{display:flex;justify-content:space-between;align-items:flex-start;padding:0 0 6px 4px}.hd2 h2{margin:0;font-size:17px;line-height:1.2}.hd2 p{margin:0;font-size:12px;color:var(--ink2)}
+.cx{width:48px;height:48px;margin:-6px -6px 0 0;border:0;background:none;display:grid;place-items:center;flex:none}.cx i{width:32px;height:32px;border-radius:50%;background:var(--surface2);display:grid;place-items:center}.cx svg{width:16px;height:16px}
+.pgs{flex:1;min-height:0;overflow:auto}section{display:flex;flex-direction:column;gap:6px}section[hidden]{display:none}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:52px;background:var(--surface2);border-radius:14px;padding:4px 6px 4px 12px}.row b{font-size:13px;display:block}.row small{font-size:11px;color:var(--ink2)}.ok{color:var(--g2)}.no{color:var(--r2)}
+/* Button */
+.btn{position:relative;min-height:48px;width:100%;border-radius:18px;border:3px solid var(--outline);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px;text-shadow:0 2px 0 rgba(0,0,0,.35);box-shadow:0 4px 0 rgba(0,0,0,.2),inset 0 2px 3px rgba(255,255,255,.3);transition:transform var(--d1) var(--q)}
+.btn.sm{width:auto;min-height:44px;padding:0 12px;font-size:13px;flex:none}.btn.sm::after{content:"";position:absolute;inset:-2px}
+.btn.p{background:linear-gradient(var(--g1),var(--g2))}.btn.d{background:linear-gradient(var(--r1),var(--r2))}.btn.i{background:linear-gradient(var(--b1),var(--b2))}.btn.s{background:var(--outline);color:var(--ink);text-shadow:none;box-shadow:0 4px 0 rgba(120,90,50,.3)}
+.btn:active,.tile:active,.fb:active,.mb:active{transform:scale(.94) translateY(2px)}.btn.sm svg{width:18px;height:18px}
+/* Switch: trek 44x26, knob 20, inset 3 => geser 18 */
+.sw{position:relative;width:52px;height:48px;border:0;background:none;flex:none}
+.sw .tr{position:absolute;left:4px;top:11px;width:44px;height:26px;border-radius:13px;background:var(--track);transition:background var(--d2)}
+.sw .kn{position:absolute;left:7px;top:14px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform var(--d2) var(--q)}
+.sw[aria-checked=true] .tr{background:linear-gradient(var(--g1),var(--g2))}.sw[aria-checked=true] .kn{transform:translateX(18px)}
+/* Tile */
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.tile{position:relative;isolation:isolate;min-height:52px;border-radius:14px;border:3px solid var(--outline);background:var(--surface2);color:var(--ink2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:800;white-space:nowrap;box-shadow:var(--e1);transition:transform var(--d1) var(--q)}
+.tile::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:11px;opacity:0;background:linear-gradient(var(--g1),var(--g2));transition:opacity var(--d1)}
+.tile[aria-pressed=true]{color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.35)}.tile[aria-pressed=true]::before{opacity:1}.tile[aria-pressed=true]::after{content:"";position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:#fff}
+.tile[aria-disabled=true]{opacity:.45}.tile.nd{animation:nd .24s}.tile svg{width:20px;height:20px}
+/* Slider */
+.dl{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-top:2px}.chip{color:#4A3524;background:var(--chip);border-radius:99px;padding:2px 12px;font-variant-numeric:tabular-nums}
+.sl{display:flex;align-items:center;gap:2px}.sl .ic{width:40px;height:40px;border:0;border-radius:50%;background:var(--surface2);display:grid;place-items:center;flex:none}
+input[type=range]{-webkit-appearance:none;appearance:none;flex:1;min-width:0;height:44px;margin:0;background:transparent;touch-action:pan-y}
+input[type=range]::-webkit-slider-runnable-track{height:10px;border-radius:99px;border:2px solid var(--outline);background:linear-gradient(to right,var(--g1) var(--p,50%),var(--surface2) var(--p,50%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-8px;border-radius:50%;border:3px solid var(--outline);background:linear-gradient(var(--b1),var(--b2));box-shadow:0 3px 0 rgba(0,0,0,.2)}
+input[type=range]::-moz-range-track{height:10px;border-radius:99px;background:var(--surface2)}input[type=range]::-moz-range-progress{height:10px;border-radius:99px;background:var(--g1)}input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;border:3px solid var(--outline);background:var(--b1)}
+.sec{display:flex;flex-direction:column;gap:6px}.sec[hidden]{display:none}
+.seg{display:flex;gap:4px;background:var(--surface2);border-radius:16px;padding:4px}.seg button{flex:1;min-height:44px;border:0;border-radius:12px;background:none;font-weight:800;font-size:13px;color:var(--ink)}
+.seg button.on{background:linear-gradient(var(--g1),var(--g2));color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.3);box-shadow:var(--e1)}.seg.sm2{padding:2px}.seg.sm2 button{min-height:44px;padding:0 10px}
+.row.col{flex-direction:column;align-items:stretch;gap:0;padding:6px 8px 0 12px}.note{margin:2px 4px;font-size:11.5px;color:var(--ink2);line-height:1.4}.lbl{font-size:12px;color:var(--ink2);margin:2px 4px 4px}
+.tgs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.tg{min-height:48px;border-radius:14px;border:3px solid var(--outline);background:var(--surface2);color:var(--ink);font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;gap:4px;transition:transform var(--d1) var(--q)}
+.tg svg{display:none;width:16px;height:16px}.tg[aria-pressed=true]{background:linear-gradient(var(--g1),var(--g2));color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.3)}.tg[aria-pressed=true] svg{display:block}.tg:active{transform:scale(.94)}
+.themes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.th{position:relative;min-height:92px;border-radius:14px;border:3px solid var(--outline);padding:8px;display:flex;flex-direction:column;justify-content:flex-end;gap:4px;text-align:left;font-weight:800;font-size:13px}
+.th .bar{display:block;height:8px;border-radius:4px}.th .bar.s{width:60%}.th[aria-pressed=true]{border-color:var(--g1)}.th .ck{display:none;position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;background:var(--g1);color:#fff;place-items:center}.th .ck svg{width:14px;height:14px;stroke-width:3}.th[aria-pressed=true] .ck{display:grid}
+/* Dialog + DS */
+.mod{position:absolute;inset:0;z-index:9;background:rgba(5,25,38,.6);display:none;place-items:center;padding:16px}.mod.on{display:grid}
+.dlg{background:var(--surface);border:4px solid var(--outline);border-radius:22px;padding:16px;max-width:300px;width:100%;animation:in var(--d2) var(--q);max-height:100%;overflow:auto}.dlg h3{margin:0 0 4px;font-size:17px}.dlg p,.dlg li{font-size:13px;line-height:1.45;color:var(--ink2)}.dlg p{margin:0 0 12px}.dlg.big{max-width:560px}
+.dlg h4{margin:12px 0 4px;font-size:13px}.dlg ul{margin:0 0 6px;padding-left:18px}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.sw8{display:flex;flex-wrap:wrap;gap:6px}.sw8 span{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2);width:48%}.sw8 i{width:20px;height:20px;border-radius:6px;border:2px solid var(--outline);flex:none}
+.dsb{position:absolute;right:8px;top:8px;z-index:6;width:44px;height:44px;border-radius:50%;border:3px solid var(--outline);background:var(--surface);font-weight:800;font-size:12px}
+.toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:8;background:#33261A;color:#fff;border-radius:99px;padding:8px 16px;font-size:13px;transition:opacity .4s;pointer-events:none;white-space:nowrap}
+@keyframes pu{50%{box-shadow:0 0 0 6px rgba(71,168,81,.35)}}@keyframes in{from{opacity:0;transform:scale(.9)}}@keyframes nd{25%,75%{transform:translateX(-4px)}50%{transform:translateX(4px)}}@keyframes hr{0%{opacity:0;transform:scale(1.4)}15%{opacity:1;transform:scale(1)}85%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="stage" id="st">
+ <div class="g pier"></div><div class="g hud" style="left:14%;top:14px;width:150px"></div><div class="g hud" style="left:44%;top:14px;width:210px"></div><div class="g joy"></div><div class="g act"></div><div class="hring" id="hr"></div>
+ <div class="fl" id="fl" role="group" aria-label="Kontrol FishBot">
+  <button class="fb" id="fb"></button>
+  <div class="fi"><b id="ft">0:00:00</b><small id="fg">Idle</small></div>
+  <div class="sq"><span class="sc3" id="sf"></span><span class="sc3" id="sbg"></span></div>
+  <button class="mb" id="mb" aria-label="Buka menu"></button>
+ </div>
+ <button class="dsb" id="dsb" aria-label="Lihat design system">DS</button>
+ <div class="scrim" id="sc"></div>
+ <aside class="pn" id="pn" role="dialog" aria-label="Menu FishBot">
+  <nav class="rail"><div><div class="brand"><i id="lg"></i><div>FishBot<small>Auto mancing</small></div></div></div><div class="navs" id="nvs"></div><div class="ver">FishBot v1.0.0</div></nav>
+  <div class="ct"><div class="hd2"><div><h2 id="pt"></h2><p id="ps"></p></div><button class="cx" id="cx" aria-label="Tutup menu"><i></i></button></div>
+   <div class="pgs">
+    <section id="p0">
+     <div class="row"><div><b>Bot</b><small id="bs" class="no">Mati</small></div><button class="btn sm p" id="bot"></button></div>
+     <div class="row"><div><b>Capture</b><small id="cs" class="no">Mati</small></div><button class="btn sm s" id="cap"></button></div>
+     <div class="row"><div><b>HUD game</b><small>Posisi tombol lempar</small></div><button class="btn sm i" id="hud"></button></div>
+     <div class="row"><div><b>Backend</b><small class="ok">Root</small></div></div>
+    </section>
+    <section id="p1" hidden>
+     <div class="grid" id="gr"></div>
+     <div class="dl"><span>Durasi tahan lempar</span><span class="chip" id="dv">1400 ms</span></div>
+     <div class="sl"><button class="ic" id="mn" aria-label="Kurangi 25 ms"></button><input type="range" id="rng" min="500" max="2500" step="25" value="1400" aria-label="Durasi tahan lempar"><button class="ic" id="pl" aria-label="Tambah 25 ms"></button></div>
+    </section>
+    <section id="p2" hidden>
+     <div class="seg" id="sub"><button class="on" data-s="0">UI</button><button data-s="1">Tema</button><button data-s="2">Pil</button></div>
+     <div class="sec" id="s0">
+      <div class="row"><div><b>Animasi</b><small>Gerak saat buka dan tutup</small></div><button class="sw" role="switch" aria-checked="true" data-k="An" aria-label="Animasi"><i class="tr"></i><i class="kn"></i></button></div>
+      <div class="row"><div><b>Getar</b><small>Umpan getar saat menempel dan menekan</small></div><button class="sw" role="switch" aria-checked="true" data-k="Hp" aria-label="Getar"><i class="tr"></i><i class="kn"></i></button></div>
+      <div class="row col"><div class="dl"><span>Blur latar</span><span class="chip" id="rv">12 dp</span></div><div class="sl"><input type="range" id="rdp" min="0" max="24" step="2" value="12" aria-label="Blur latar"></div></div>
+     </div>
+     <div class="sec" id="s1" hidden><div class="themes" id="thm"></div><p class="note">Tema hanya mengubah permukaan dan teks. Warna hijau, merah, dan biru tetap agar arti aksi tidak berubah.</p></div>
+     <div class="sec" id="s2" hidden>
+      <div class="row"><div><b>Ukuran pil</b></div><div class="seg sm2" id="psz"><button data-z="0">Kecil</button><button class="on" data-z="1">Sedang</button><button data-z="2">Besar</button></div></div>
+      <div><div class="lbl">Tampil di pil</div><div class="tgs" id="tgs"></div></div>
+      <div class="row"><div><b>Pudar saat diam</b><small>Memudar setelah 3 detik</small></div><button class="sw" role="switch" aria-checked="false" data-k="Fd" aria-label="Pudar saat diam"><i class="tr"></i><i class="kn"></i></button></div>
+     </div>
+    </section>
+    <section id="p3" hidden>
+     <div class="row"><div><b>Versi</b><small>1.0.0 (release)</small></div></div>
+     <div class="row"><div><b>Tutup overlay</b><small>Menghentikan overlay dan bot</small></div><button class="btn sm d" id="shut"></button></div>
+    </section>
+   </div></div>
+ </aside>
+ <div class="mod" id="dg"><div class="dlg" role="alertdialog" aria-labelledby="dt"><h3 id="dt">Tutup overlay?</h3><p>Overlay dan bot akan dihentikan. Yakin ingin menutup?</p><div class="two"><button class="btn s" id="no">Batal</button><button class="btn d" id="yes">Tutup</button></div></div></div>
+ <div class="mod" id="ds"><div class="dlg big" id="dsc"></div></div>
+ <div class="toast" id="ts" style="opacity:0"></div>
+</div>
+<script>
+const I={play:'<path d="M7 4l13 8-13 8z"/>',stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',pow:'<path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/>',tgt:'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',menu:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',mn:'<path d="M6 12h12"/>',pl:'<path d="M12 6v12M6 12h12"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',check:'<path d="M5 12l5 5 9-10"/>',fish:'<path d="M2 12c3-5 10-6 14-2l5-3v10l-5-3c-4 4-11 3-14-2z"/><circle cx="7" cy="11" r=".7" fill="currentColor"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',grid4:'<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',pill:'<rect x="3" y="8" width="18" height="8" rx="4"/><path d="M9 12h.01"/>',
+Lempar:'<path d="M12 3v11a4 4 0 0 1-8 0"/><path d="M3 11l1 3 3-1"/>',Minigame:'<path d="M8 18V6m0 0L5 9m3-3l3 3M16 6v12m0 0l-3-3m3 3l3-3"/>',Boss:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',Tutup:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 9l6 6M15 9l-6 6"/>',Anti:'<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4"/>',Tas:'<path d="M6 8h12l1 12H5z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',Debug:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',Garis:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 4v16M4 12h16"/>'};
+const $=s=>document.querySelector(s),ic=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`,cl=(v,a,z)=>Math.max(a,Math.min(z,v));
+const st=$('#st'),fl=$('#fl'),pn=$('#pn'),sc=$('#sc');let W,H,rot,R;const EM=6,SNAP=48;
+function fit(){const iw=innerWidth,ih=innerHeight;rot=ih>iw;W=rot?ih:iw;H=rot?iw:ih;const s=st.style;s.width=W+'px';s.height=H+'px';s.transformOrigin='0 0';s.transform=rot?`translateX(${iw}px) rotate(90deg)`:'none';R=st.getBoundingClientRect();place()}
+const L=e=>rot?{x:e.clientY-R.top,y:R.right-e.clientX}:{x:e.clientX-R.left,y:e.clientY-R.top};
+const S={run:0,t0:0,last:0,cap:0,T:1,St:1,B:1,x:null,y:70,snap:'R',fish:0,An:1,Hp:1,Fd:0,sz:1,th:'krem',bl:12,touch:0};
+const vib=n=>S.Hp&&navigator.vibrate&&navigator.vibrate(n||12);
+// posisi pil: bebas di mana pun; jika dilepas dalam 48 dp dari tepi samping, menempel dengan jarak 6 dp
+function place(){const fw=fl.offsetWidth,fh=fl.offsetHeight;if(S.x===null)S.x=W-fw-EM;if(S.snap==='L')S.x=EM;else if(S.snap==='R')S.x=W-fw-EM;
+ S.x=cl(S.x,0,Math.max(0,W-fw));S.y=cl(S.y,0,Math.max(0,H-fh));fl.style.left=S.x+'px';fl.style.top=S.y+'px'}
+const fmt=s=>`${Math.floor(s/3600)}:${String(Math.floor(s%3600/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+const GS=['Idle','Melempar','Menunggu','Menunggu','Minigame','Minigame','Hasil'],bagT=()=>S.fish<8?'Lega':S.fish<12?'Hampir penuh':'Penuh';
+function ui(){const f=$('#fb');f.classList.toggle('on',!!S.run);f.innerHTML=ic(S.run?'stop':'play');f.setAttribute('aria-label',S.run?'Hentikan bot':'Jalankan bot');
+ $('#bot').className='btn sm '+(S.run?'d':'p');$('#bot').innerHTML=ic(S.run?'stop':'play')+(S.run?'Hentikan':'Mulai');const b=$('#bs');b.textContent=S.run?'Jalan':'Mati';b.className=S.run?'ok':'no';
+ const c=$('#cs');c.textContent=S.cap?'Aktif':'Mati';c.className=S.cap?'ok':'no';$('#cap').innerHTML=ic('cam')+(S.cap?'Stop':'Mulai');
+ f.style.display=S.B?'grid':'none';fl.querySelector('.fi').style.display=S.T||(S.run&&S.St)?'':'none';fl.classList.toggle('stats',!!(S.run&&S.St));tick();place()}
+function tog(){S.run=!S.run;if(S.run){S.t0=Date.now();S.last=0;S.fish=0}ui()}
+function tick(){if(S.run)S.last=Math.floor((Date.now()-S.t0)/1000);if(S.run&&S.last>0&&S.last%9===0&&!tick.d)tick.d=S.fish++;if(S.last%9)tick.d=0;
+ $('#ft').textContent=fmt(S.last);$('#fg').textContent=GS[S.last%GS.length];$('#sf').innerHTML=ic('fish')+S.fish;$('#sbg').innerHTML=ic('Tas')+bagT();if(S.St&&S.run)place()}setInterval(()=>S.run&&tick(),250);
+function msg(t){const m=$('#ts');m.textContent=t;m.style.opacity=1;clearTimeout(msg.t);msg.t=setTimeout(()=>m.style.opacity=0,2600)}
+let f=null;
+fl.onpointerdown=e=>{S.touch=Date.now();const p=L(e);f={dx:p.x-S.x,dy:p.y-S.y,x0:p.x,y0:p.y,m:0,b:e.target.closest('#fb')?'fb':e.target.closest('#mb')?'mb':''};fl.setPointerCapture(e.pointerId);fl.classList.remove('snap')};
+fl.onpointermove=e=>{if(!f)return;const p=L(e);if(!f.m&&Math.hypot(p.x-f.x0,p.y-f.y0)>6){f.m=1;S.snap=null}if(f.m){S.x=p.x-f.dx;S.y=p.y-f.dy;place()}};
+fl.onpointerup=()=>{if(!f)return;const d=f;f=null;if(d.m){const fw=fl.offsetWidth;S.snap=S.x<SNAP?'L':(S.x+fw>W-SNAP?'R':null);if(S.snap){vib(14);fl.classList.add('snap');place();setTimeout(()=>fl.classList.remove('snap'),340)}}else if(d.b==='fb')tog();else if(d.b==='mb')openPn()};
+fl.onpointercancel=()=>{f=null};
+// panel di tengah layar dengan rel navigasi di kiri
+const PG=[['Kontrol','Jalankan bot, capture, dan deteksi HUD','menu'],['Fitur','Atur fitur dan durasi tahan lempar','grid4'],['Pengaturan','UI, tema, dan ukuran pil','gear'],['Info','Versi dan penutupan overlay','info']];
+$('#nvs').innerHTML=PG.map((p,i)=>`<button class="nv${i?'':' on'}" data-p="${i}">${ic(p[2])}${p[0]}</button>`).join('');$('#lg').innerHTML=ic('fish');$('#cx').firstElementChild.innerHTML=ic('x');
+function page(i){document.querySelectorAll('.nv').forEach((b,j)=>b.classList.toggle('on',j===i));PG.forEach((_,j)=>$('#p'+j).hidden=j!==i);$('#pt').textContent=PG[i][0];$('#ps').textContent=PG[i][1]}
+$('#nvs').onclick=e=>{const b=e.target.closest('.nv');if(b)page(+b.dataset.p)};page(0);
+function openPn(){pn.classList.add('open');sc.classList.add('on');$('#mb').classList.add('on')}
+function closePn(){pn.classList.remove('open');sc.classList.remove('on');$('#mb').classList.remove('on')}
+sc.onpointerdown=e=>{e.preventDefault();closePn()};$('#cx').onclick=closePn;addEventListener('keydown',e=>e.key==='Escape'&&closePn());
+$('#bot').onclick=tog;$('#cap').onclick=()=>{S.cap=!S.cap;ui()};
+document.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{const v=b.getAttribute('aria-checked')!=='true';b.setAttribute('aria-checked',v);S[b.dataset.k]=v?1:0;if(b.dataset.k==='Hp'&&v)vib(20);ui();apply()});
+// pengaturan: UI, tema, ukuran pil
+function apply(){st.classList.toggle('noanim',!S.An);st.dataset.theme=S.th;st.style.setProperty('--bl',S.bl+'px');fl.classList.remove('sz0','sz1','sz2');fl.classList.add('sz'+S.sz);place()}
+$('#sub').onclick=e=>{const b=e.target.closest('button');if(!b)return;document.querySelectorAll('#sub button').forEach(x=>x.classList.toggle('on',x===b));[0,1,2].forEach(i=>$('#s'+i).hidden=i!==+b.dataset.s)};
+$('#psz').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.sz=+b.dataset.z;document.querySelectorAll('#psz button').forEach(x=>x.classList.toggle('on',x===b));apply();ui()};
+$('#rdp').oninput=e=>{S.bl=+e.target.value;$('#rv').textContent=S.bl+' dp';apply()};
+const TH=[['krem','Krem','#FFF4DF','#F3E2BD','#4A3524'],['gelap','Gelap','#2A2F36','#39404A','#F2EDE4'],['laut','Laut','#E3F1F7','#C7E1EE','#1D3B4D']];
+$('#thm').innerHTML=TH.map(x=>`<button class="th" data-t="${x[0]}" aria-pressed="${x[0]==='krem'}" style="background:${x[2]};color:${x[4]}"><span class="bar" style="background:${x[3]}"></span><span class="bar s" style="background:${x[3]}"></span><b>${x[1]}</b><i class="ck">${ic('check')}</i></button>`).join('');
+$('#thm').onclick=e=>{const b=e.target.closest('.th');if(!b)return;S.th=b.dataset.t;document.querySelectorAll('.th').forEach(x=>x.setAttribute('aria-pressed',x===b));apply()};
+$('#tgs').innerHTML=[['T','Timer'],['St','Statistik'],['B','Tombol bot']].map(x=>`<button class="tg" aria-pressed="true" data-k="${x[0]}">${ic('check')}${x[1]}</button>`).join('');
+$('#tgs').onclick=e=>{const b=e.target.closest('.tg');if(!b)return;const v=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',v);S[b.dataset.k]=v?1:0;ui()};
+setInterval(()=>fl.classList.toggle('dim',!!S.Fd&&!pn.classList.contains('open')&&Date.now()-S.touch>3000),500);
+$('#hud').innerHTML=ic('tgt')+'Deteksi';
+$('#hud').onclick=()=>{if(!S.cap){msg('Mulai capture dulu');return}if(S.run){msg('Matikan bot dulu');return}closePn();fl.style.visibility='hidden';msg('Mendeteksi HUD\u2026');
+ setTimeout(()=>{fl.style.visibility='';const r=$('#hr');r.classList.remove('on');void r.offsetWidth;r.classList.add('on');msg('Tombol lempar ditemukan dan tersimpan')},1100)};
+const F=[['Lempar','Lempar',1],['Minigame','Minigame',1],['Boss','Boss',1],['Tutup','Tutup hasil',1],['Anti','Anti-stuck',1],['Tas','Tas penuh',1],['Debug','Debug',0],['Garis','Garis',0]],on={};F.forEach(x=>on[x[0]]=x[2]);
+$('#gr').innerHTML=F.map(x=>`<button class="tile" data-k="${x[0]}" aria-pressed="${!!on[x[0]]}">${ic(x[0])}${x[1]}</button>`).join('');
+const bs=()=>document.querySelector('[data-k=Boss]').setAttribute('aria-disabled',!on.Minigame);bs();
+$('#gr').onclick=e=>{const b=e.target.closest('.tile');if(!b)return;const k=b.dataset.k;if(b.getAttribute('aria-disabled')==='true'){b.classList.remove('nd');void b.offsetWidth;b.classList.add('nd');return}on[k]=!on[k];b.setAttribute('aria-pressed',!!on[k]);bs()};
+const r=$('#rng');function ud(){r.style.setProperty('--p',(r.value-r.min)/(r.max-r.min)*100+'%');$('#dv').textContent=r.value+' ms'}r.oninput=ud;ud();
+$('#mn').innerHTML=ic('mn');$('#pl').innerHTML=ic('pl');$('#mn').onclick=()=>{r.value=+r.value-25;ud()};$('#pl').onclick=()=>{r.value=+r.value+25;ud()};
+$('#mb').innerHTML=ic('menu');$('#shut').innerHTML=ic('pow')+'Tutup';$('#shut').onclick=()=>$('#dg').classList.add('on');$('#no').onclick=()=>$('#dg').classList.remove('on');
+$('#yes').onclick=()=>{$('#dg').classList.remove('on');closePn();S.run=0;ui();[fl,$('#dsb')].forEach(x=>x.style.display='none');msg('Overlay ditutup')};
+// design system
+const TOK=[['surface','#FFF4DF','panel, pil, dialog'],['surface-2','#F3E2BD','rel, baris, tile OFF'],['outline','#FBF1DC','border'],['on-surface','#4A3524','teks utama'],['on-surface-2','#7B6A58','teks sekunder'],['primary','#47A851 / #236F2D','aksi utama, ON, menu terpilih'],['danger','#EE6A55 / #B8392B','berhenti, merusak'],['info','#3A92F0 / #0E4FB5','alat (Deteksi), thumb slider'],['neutral','#93A1AE','bot mati'],['track','#C9BBA0','trek saklar OFF'],['highlight','#FFE9A8','chip nilai, penanda']];
+const CMP=[['FloatingPill','tiga ukuran (tinggi / tombol): Kecil 44/34, Sedang 52/42, Besar 58/48; area sentuh tombol selalu 48. Bagian: tombol bot, timer (+ tahap saat mancing), statistik (ikan, status tas) saat bot jalan, tombol menu.'],['Aturan posisi pil','bebas di mana pun; geser > 6 dp. Dilepas dalam 48 dp dari tepi samping = menempel dengan jarak 6 dp (anchor dipertahankan saat lebar berubah). Opsi Pudar saat diam: opacity 0.5 setelah 3 detik.'],['CenterPanel','520x300 (rasio 1.73), di tengah layar, radius 22, border 4. Rel navigasi 120 di kiri (Kontrol, Fitur, Pengaturan, Info), konten di kanan. Tap area luar menutup.'],['Pengaturan','tiga sub-tab (UI, Tema, Pil) dalam kontrol segmen 44. UI: Animasi, Getar, Blur latar (0-24 dp; redup latar tetap 60%). Tema: Krem, Gelap, Laut. Pil: ukuran, isi pil, pudar.'],['Tema','hanya mengubah surface, surface-2, outline, on-surface, on-surface-2, track. Warna semantik (hijau, merah, biru) dan teks pada gradient tidak berubah. Kartu tema menandai pilihan dengan ceklis, bukan hanya warna.'],['SettingRow','min 52, radius 14; label + keterangan kiri, kontrol kanan (tombol 44, saklar, kontrol segmen).'],['Switch','trek 44x26, knob 20, inset 3, geser 18; knob selalu di dalam trek.'],['ToggleChip','min 48; ON = hijau + ceklis; dipakai untuk pilihan ganda singkat.'],['Tile','min 52, radius 14; ON = hijau + titik putih.'],['Slider','trek 10, thumb 22, tombol -/+ 40 (area 48), langkah 25.']];
+const RUL=['Satu aksi utama (primary) per area; aksi merusak dipisah dan dikonfirmasi.','Status tidak hanya dengan warna: selalu teks, ikon, atau titik.','Target sentuh min 48 dp (visual boleh lebih kecil bila area sentuh diperluas). Grid 4 dp.','Semua nilai dari token. Animasi easeOutQuint (0.22, 1, 0.36, 1): 120 dan 240 ms. Reduced motion = tanpa gerak.','Teks Indonesia, kapital di awal; tanpa emoji; satu set ikon stroke 2.2.','Tiap komponen punya keadaan: default, ditekan, nonaktif, fokus.','Tema hanya mengubah permukaan dan teks; arti warna aksi tidak boleh berubah.'];
+$('#dsc').innerHTML=`<h3>Design system overlay</h3><h4>Warna</h4><div class="sw8">${TOK.map(t=>`<span><i style="background:${t[1].split(' ')[0]}"></i><b style="color:var(--ink)">${t[0]}</b> ${t[1]}<br>${t[2]}</span>`).join('')}</div><h4>Dasar</h4><ul><li>Spasi 4, 8, 12, 16, 24 dp. Radius: tile dan baris 14, tombol 18, panel 22, pil penuh. edgeMargin 6, snap 48.</li><li>Bayangan e1 = 0 3 0 rgba(120,90,50,.3); e2 = 0 8 24 rgba(0,0,0,.4). Font Nunito 800/700.</li></ul><h4>Komponen</h4><ul>${CMP.map(c=>`<li><b style="color:var(--ink)">${c[0]}</b>: ${c[1]}</li>`).join('')}</ul><h4>Aturan</h4><ul>${RUL.map(x=>`<li>${x}</li>`).join('')}</ul><button class="btn s" id="dsx">Tutup</button>`;
+$('#dsb').onclick=()=>$('#ds').classList.add('on');$('#dsc').addEventListener('click',e=>{if(e.target.id==='dsx')$('#ds').classList.remove('on')});
+fit();addEventListener('resize',fit);ui();apply();setTimeout(()=>msg('Geser pil ke mana saja. Tap ikon menu untuk membuka panel.'),400);
+</script>
+</body>
+</html>

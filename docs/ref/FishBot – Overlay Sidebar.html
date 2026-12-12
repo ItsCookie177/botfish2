@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FishBot – Overlay Sidebar</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--cream:#FFF4DF;--ring:#FBF1DC;--ink:#4A3524;--sand:#F3E2BD;--chip:#FFE9A8;--g1:#47A851;--g2:#236F2D;--r1:#EE6A55;--r2:#B8392B;--b1:#3A92F0;--b2:#0E4FB5;--mut:#7B6A58;--sp:cubic-bezier(.22,1,.36,1)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#07202c}
+body{font:700 14px Nunito,system-ui,sans-serif;color:var(--ink)}
+button{font:inherit;color:inherit;cursor:pointer;padding:0}button:focus-visible{outline:3px solid var(--b1);outline-offset:2px}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.stage{position:fixed;left:0;top:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;background:linear-gradient(#2F94C0,#1f6f96)}
+.g{position:absolute}.pier{left:22%;top:34%;width:34%;height:46%;background:repeating-linear-gradient(115deg,#7a5a3c 0 14px,#5e432b 14px 18px);transform:skewX(-28deg);border-radius:6px;opacity:.9}
+.hud{background:var(--cream);border-radius:99px;height:30px;box-shadow:0 3px 0 rgba(0,0,0,.2);opacity:.9}
+.joy{left:3%;bottom:8%;width:84px;height:84px;border-radius:50%;background:rgba(255,255,255,.25);border:3px solid rgba(255,255,255,.4)}
+.act{right:3%;bottom:8%;width:84px;height:84px;border-radius:50%;background:linear-gradient(#ffb04a,#f07a1a);border:4px solid var(--ring)}
+/* handle */
+.hdl{position:absolute;left:0;top:var(--hy,40%);width:40px;height:120px;z-index:3}.hdl.R{left:calc(100% - 40px)}
+/* floating */
+.fl{position:absolute;z-index:2;display:flex;align-items:center;gap:4px;background:var(--cream);border:4px solid var(--ring);border-radius:99px;padding:2px;box-shadow:0 4px 0 rgba(0,0,0,.22);touch-action:none}
+.fb{width:48px;height:48px;border-radius:50%;border:0;background:#93A1AE;color:#fff;display:grid;place-items:center}.fb.on{background:linear-gradient(var(--g1),var(--g2));animation:pu 1.8s infinite}
+.fb svg{fill:currentColor;stroke:none}.ft{padding:0 12px 0 6px;font-variant-numeric:tabular-nums;font-weight:800}.fl.nb .ft{padding:0 12px}
+/* panel */
+.scrim{position:absolute;inset:0;z-index:4;background:rgba(5,25,38,.5);opacity:0;pointer-events:none;transition:opacity .22s}.scrim.on{opacity:1;pointer-events:auto}
+.pn{position:absolute;z-index:5;left:4px;top:var(--py,25%);width:4px;height:72px;background:var(--cream);border:0 solid var(--ring);border-radius:99px;box-shadow:0 2px 8px rgba(0,0,0,.35);overflow:hidden;padding:0;opacity:.85;pointer-events:none;transition:left .4s var(--sp),top .4s var(--sp),width .4s var(--sp),height .4s var(--sp),border-radius .35s var(--sp),border-width .2s,padding .3s,opacity .2s,transform .25s var(--sp)}
+.pn.R{left:calc(100% - 8px)}
+.pn.hint:not(.open){animation:hp 1.2s ease-in-out 3}
+.pn.open{left:max(var(--ins,0px),12px);top:16px;width:340px;height:calc(100% - 32px);border-width:4px;border-radius:22px;opacity:1;padding:6px 10px 10px;pointer-events:auto;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.pn.R.open{left:calc(100% - 352px)}
+.pn.drag{transition:none;opacity:1;transform:scale(1.3);box-shadow:0 6px 18px rgba(0,0,0,.55)}
+.cam{position:absolute;left:12px;top:50%;margin-top:-10px;width:20px;height:20px;border-radius:50%;background:#000;z-index:1;box-shadow:0 0 0 3px rgba(0,0,0,.35)}
+.band{position:absolute;left:0;top:0;bottom:0;width:var(--ins,0px);background:rgba(0,0,0,.28);z-index:1}
+.pn>.in{display:flex;flex-direction:column;height:100%;min-width:312px;opacity:0;pointer-events:none;transition:opacity .12s}
+.pn.open>.in{opacity:1;pointer-events:auto;transition:opacity .22s .14s}
+.tabs{display:flex;align-items:center;gap:6px;min-height:48px;touch-action:none}
+.tab{flex:1;min-height:44px;border:0;border-radius:14px;background:none;font-weight:800;color:var(--mut)}.tab.on{background:var(--sand);color:var(--ink);box-shadow:0 3px 0 rgba(120,90,50,.28)}
+.ic{width:44px;height:44px;border:0;border-radius:50%;background:none;display:grid;place-items:center;color:var(--mut)}
+.pg{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px;padding-top:6px;overflow:auto}.pg[hidden]{display:none}
+.hero{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;background:var(--sand);border-radius:18px;padding:8px}
+.stat{text-align:center;line-height:1.2}.stat small{display:block;font-size:11px;color:var(--mut)}.stat b{font-size:13px}.ok{color:#236F2D}.no{color:var(--r2)}
+.ring{width:100px;height:100px;border-radius:50%;border:6px solid #C9BBA0;background:var(--cream);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;transition:border-color .2s}
+.ring.on{border-color:var(--g1);animation:pu 1.8s infinite}.ring span{font-size:11px;color:var(--mut)}.ring b{font-size:21px;font-variant-numeric:tabular-nums}.ring svg{width:18px;height:18px;fill:currentColor;stroke:none;color:var(--g2)}.ring.on svg{color:var(--r2)}
+.btn{min-height:48px;width:100%;border-radius:18px;border:3px solid var(--ring);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px;text-shadow:0 2px 0 rgba(0,0,0,.35);background:linear-gradient(var(--g1),var(--g2));box-shadow:0 4px 0 rgba(0,0,0,.2),inset 0 2px 3px rgba(255,255,255,.3);transition:transform .2s var(--sp)}
+.btn.r{background:linear-gradient(var(--r1),var(--r2))}.btn.b{background:linear-gradient(var(--b1),var(--b2))}.btn.s{background:var(--sand);color:var(--ink);text-shadow:none;box-shadow:0 4px 0 rgba(120,90,50,.3)}.btn:active,.tile:active{transform:scale(.94) translateY(2px);transition-duration:.06s}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sc{background:var(--sand);border-radius:16px;padding:6px 4px 6px 10px;min-height:60px}.sc div{display:flex;align-items:center;justify-content:space-between}.sc b{font-size:13px}.sc small{font-size:11px;color:var(--mut)}
+.sw{width:52px;height:44px;border:0;background:none;position:relative}.sw::before{content:"";position:absolute;left:4px;top:9px;width:44px;height:26px;border-radius:13px;background:#C9BBA0;transition:background .2s}
+.sw::after{content:"";position:absolute;top:12px;left:7px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:left .2s var(--sp)}.sw[aria-checked=true]::before{background:linear-gradient(var(--g1),var(--g2))}.sw[aria-checked=true]::after{left:27px}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.tile{position:relative;isolation:isolate;min-height:54px;border-radius:14px;border:3px solid var(--ring);background:var(--sand);color:#6b5a45;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:10.5px;font-weight:800;white-space:nowrap;box-shadow:0 3px 0 rgba(120,90,50,.3);transition:transform .2s var(--sp)}
+.tile::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:11px;opacity:0;background:linear-gradient(var(--g1),var(--g2));transition:opacity .18s}.tile[aria-pressed=true]{color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.35)}.tile[aria-pressed=true]::before{opacity:1}
+.tile[aria-disabled=true]{opacity:.45}.tile.nd{animation:nd .24s}.tile svg{width:22px;height:22px}
+.dl{display:flex;justify-content:space-between;align-items:center;font-size:13px}.chip{background:var(--chip);border-radius:99px;padding:2px 12px;font-variant-numeric:tabular-nums}
+.sl{display:flex;align-items:center;gap:2px}.sl .ic{background:var(--sand);color:var(--ink);width:40px;height:40px}
+input[type=range]{-webkit-appearance:none;appearance:none;flex:1;min-width:0;height:44px;margin:0;background:transparent;touch-action:pan-y}
+input[type=range]::-webkit-slider-runnable-track{height:10px;border-radius:99px;border:2px solid var(--ring);background:linear-gradient(to right,var(--g1) var(--p,50%),var(--sand) var(--p,50%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-8px;border-radius:50%;border:3px solid var(--ring);background:linear-gradient(var(--b1),var(--b2));box-shadow:0 3px 0 rgba(0,0,0,.2)}
+input[type=range]::-moz-range-track{height:10px;border-radius:99px;background:var(--sand)}input[type=range]::-moz-range-progress{height:10px;border-radius:99px;background:var(--g1)}input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;border:3px solid var(--ring);background:var(--b1)}
+.ghost{width:100%;min-height:44px;border:0;border-top:2px solid var(--sand);background:none;color:var(--r2);font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px;margin-top:auto}
+.hring{position:absolute;right:calc(3% - 12px);bottom:calc(8% - 12px);width:108px;height:108px;border-radius:50%;border:4px dashed var(--chip);z-index:2;display:none;pointer-events:none}.hring.on{display:block;animation:hr 2.4s ease-out forwards}
+.mod{position:absolute;inset:0;z-index:9;background:rgba(5,25,38,.6);display:none;place-items:center;padding:16px}.mod.on{display:grid}
+.dlg{background:var(--cream);border:4px solid var(--ring);border-radius:22px;padding:16px;max-width:300px;width:100%;animation:in .26s var(--sp);max-height:100%;overflow:auto}.dlg h3{margin:0 0 4px;font-size:17px}.dlg p,.dlg li{font-size:13px;line-height:1.4;color:var(--mut)}.dlg p{margin:0 0 12px}.dlg ul{margin:0 0 10px;padding-left:18px}.dlg.big{max-width:520px}
+.nbtn{position:absolute;right:8px;top:8px;z-index:3;width:44px;height:44px;border-radius:50%;border:3px solid var(--ring);background:var(--cream);display:grid;place-items:center}
+.toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:8;background:var(--ink);color:#fff;border-radius:99px;padding:8px 16px;font-size:13px;transition:opacity .4s;pointer-events:none}
+@keyframes hr{0%{opacity:0;transform:scale(1.4)}15%{opacity:1;transform:scale(1)}85%{opacity:1}100%{opacity:0}}@keyframes hp{50%{opacity:1;transform:scaleY(1.15) translateX(2px)}}@keyframes pu{50%{box-shadow:0 0 0 6px rgba(71,168,81,.35)}}@keyframes in{from{opacity:0;transform:scale(.86)}}@keyframes nd{25%,75%{transform:translateX(-4px)}50%{transform:translateX(4px)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="stage" id="st">
+ <div class="g pier"></div><div class="band"></div><div class="cam" title="Kamera (HP miring ke kiri)"></div><div class="g hud" style="left:14%;top:14px;width:150px"></div><div class="g hud" style="left:44%;top:14px;width:210px"></div><div class="g joy"></div><div class="g act"></div><div class="hring" id="hr"></div>
+ <div class="fl" id="fl"><button class="fb" id="fb" aria-label="Jalankan bot"></button><span class="ft" id="ft">0:00:00</span></div>
+ <div class="hdl" id="hd" aria-label="Geser dari tepi kiri untuk membuka menu"></div>
+ <button class="nbtn" id="nb" aria-label="Catatan desain"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg></button>
+ <div class="scrim" id="sc"></div>
+ <aside class="pn hint" id="pn" aria-label="Menu overlay FishBot"><div class="in">
+  <div class="tabs" id="tb"><button class="tab on" data-t="0">Kontrol</button><button class="tab" data-t="1">Fitur</button></div>
+  <div class="pg" id="p0">
+   <div class="hero"><div class="stat"><small>Capture</small><b id="cs" class="no">Mati</b></div>
+    <button class="ring" id="rg" aria-label="Jalankan bot"><span id="rs">Bot mati</span><b id="rt">0:00:00</b><i id="ri"></i></button>
+    <div class="stat"><small>Backend</small><b class="ok">Shizuku</b></div></div>
+   <div class="two"><button class="btn" id="cap"></button><button class="btn b" id="hud"></button></div>
+   <div class="two">
+    <div class="sc"><div><b>Timer</b><button class="sw" role="switch" aria-checked="true" data-k="T" aria-label="Tampilkan timer di layar"></button></div><small>Tampil di layar</small></div>
+    <div class="sc"><div><b>Tombol bot</b><button class="sw" role="switch" aria-checked="true" data-k="B" aria-label="Tampilkan tombol bot di layar"></button></div><small>Bisa digeser</small></div>
+   </div></div>
+  <div class="pg" id="p1" hidden>
+   <div class="grid" id="gr"></div>
+   <div class="dl"><span>Durasi tahan lempar</span><span class="chip" id="dv">1400 ms</span></div>
+   <div class="sl"><button class="ic" id="mn" aria-label="Kurangi 25 ms"></button><input type="range" id="rng" min="500" max="2500" step="25" value="1400" aria-label="Durasi tahan lempar"><button class="ic" id="pl" aria-label="Tambah 25 ms"></button></div>
+   <button class="ghost" id="shut"></button></div>
+ </div></aside>
+ <div class="mod" id="dg"><div class="dlg" role="alertdialog" aria-labelledby="dt"><h3 id="dt">Tutup overlay?</h3><p>Overlay dan bot akan dihentikan. Yakin ingin menutup?</p><div class="two"><button class="btn s" id="no">Batal</button><button class="btn r" id="yes">Tutup</button></div></div></div>
+ <div class="mod" id="nt"><div class="dlg big"><h3>Catatan implementasi</h3><ul>
+  <li>Dua window overlay (TYPE_APPLICATION_OVERLAY, FLAG_NOT_FOCUSABLE): grup melayang (tombol bot + timer) dan window sidebar. Saat tertutup, window sidebar hanya seukuran area sentuh pill (40×120 dp). Saat terbuka, window diperbesar ke layar penuh (scrim + panel) lalu dikecilkan lagi setelah animasi tutup selesai.</li>
+  <li>Layar penuh: hitung posisi dari WindowMetrics.getMaximumWindowMetrics (termasuk cutout dan nav bar), pakai FLAG_LAYOUT_IN_SCREEN, FLAG_LAYOUT_NO_LIMITS, layoutInDisplayCutoutMode = ALWAYS. Baca ulang batas saat rotasi.</li>
+  <li>Gestur Back sistem dari tepi kiri bentrok dengan geser: taruh handle di x = systemGestureInsets.left, dan tap pada handle juga membuka menu.</li>
+  <li>Pill tipis (4×72 dp, krem) adalah keadaan tertutup dari panel yang sama: saat dibuka, lebar, tinggi, dan radius sudutnya dianimasikan (±340 ms, spring) menjadi latar menu, dan isinya muncul setelahnya. Geser ke kanan lebih dari 16 dp atau tap langsung membuka otomatis, tanpa perlu menahan. Tutup lewat tap area kosong (scrim), geser kiri di bar tab, atau Back.</li>
+  <li>Tahan pil ±380 ms (getar singkat), lalu geser bebas atas-bawah dan kanan-kiri. Saat dilepas, pil menempel ke tepi terdekat dan posisinya disimpan per orientasi. Pil di tepi kanan membuka menu dengan geser ke kiri, dan menu terbuka dari kanan.</li>
+  <li>Deteksi HUD (tab Kontrol, di samping Mulai capture): tutup menu dulu karena scrim mengubah warna di hasil capture, sembunyikan grup melayang sementara, tunggu ±450 ms, ambil frame bersih, deteksi tombol lempar, simpan ROI "Tombol" otomatis, lalu tampilkan cincin penanda 2 detik. Butuh capture aktif dan bot mati.</li>
+  <li>Kamera: saat HP dimiringkan, ambil inset dari WindowInsets.displayCutout (safeInsetLeft/Right) lalu geser menu terbuka sebesar inset + 8 dp agar tidak tertutup kamera. Letakkan pil di luar area kamera dan hitung ulang tiap rotasi.</li>
+  <li>Kurva animasi: easeOutQuint = cubic-bezier(0.22, 1, 0.36, 1), di Android PathInterpolator(0.22f, 1f, 0.36f, 1f).</li>
+  <li>Grup melayang: tap membalik bot, geser (ambang 6 dp) memindahkan, posisi disimpan per orientasi. Timer dan tombol bisa disembunyikan sendiri-sendiri; kalau keduanya mati, grup hilang tapi handle tetap ada.</li>
+  <li>Area di luar window menembus sentuhan ke game.</li></ul><button class="btn s" id="nx">Tutup</button></div></div>
+ <div class="toast" id="ts">Geser dari tepi kiri untuk membuka menu</div>
+</div>
+<script>
+const I={play:'<path d="M7 4l13 8-13 8z"/>',stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',pow:'<path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/>',lt:'<path d="M15 6l-6 6 6 6"/>',mn:'<path d="M6 12h12"/>',pl:'<path d="M12 6v12M6 12h12"/>',
+Lempar:'<path d="M12 3v11a4 4 0 0 1-8 0"/><path d="M3 11l1 3 3-1"/>',Minigame:'<path d="M8 18V6m0 0L5 9m3-3l3 3M16 6v12m0 0l-3-3m3 3l3-3"/>',Boss:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',Tutup:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 9l6 6M15 9l-6 6"/>',Anti:'<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4"/>',Tas:'<path d="M6 8h12l1 12H5z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',Debug:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',Garis:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 4v16M4 12h16"/>',tgt:'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>'};
+const $=s=>document.querySelector(s),ic=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`;
+const st=$('#st'),pn=$('#pn'),sc=$('#sc'),fl=$('#fl'),hd=$('#hd');let W,H,rot,R,PW=340;
+function fit(){const iw=innerWidth,ih=innerHeight;rot=ih>iw;W=rot?ih:iw;H=rot?iw:ih;const s=st.style;s.width=W+'px';s.height=H+'px';s.transformOrigin='0 0';s.transform=rot?`translateX(${iw}px) rotate(90deg)`:'none';R=st.getBoundingClientRect();place();pillApply()}
+const L=e=>rot?{x:e.clientY-R.top,y:R.right-e.clientX}:{x:e.clientX-R.left,y:e.clientY-R.top},cl=(v,a,z)=>Math.max(a,Math.min(z,v));
+const S={run:0,t0:0,cap:0,T:1,B:1,x:null,y:68};
+function place(){if(S.x===null)S.x=W-190;S.x=cl(S.x,0,Math.max(0,W-fl.offsetWidth));S.y=cl(S.y,0,Math.max(0,H-fl.offsetHeight));fl.style.left=S.x+'px';fl.style.top=S.y+'px'}
+const fmt=s=>`${Math.floor(s/3600)}:${String(Math.floor(s%3600/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+function ui(){const r=$('#rg');r.classList.toggle('on',!!S.run);r.setAttribute('aria-label',S.run?'Hentikan bot':'Jalankan bot');$('#rs').textContent=S.run?'Bot jalan':'Bot mati';$('#ri').innerHTML=ic(S.run?'stop':'play');
+ const f=$('#fb');f.classList.toggle('on',!!S.run);f.innerHTML=ic(S.run?'stop':'play');f.setAttribute('aria-label',S.run?'Hentikan bot':'Jalankan bot');
+ const c=$('#cs');c.textContent=S.cap?'Aktif':'Mati';c.className=S.cap?'ok':'no';$('#cap').className='btn'+(S.cap?' r':'');$('#cap').innerHTML=ic('cam')+(S.cap?'Stop capture':'Mulai capture');
+ fl.style.display=(S.T||S.B)?'flex':'none';f.style.display=S.B?'grid':'none';$('#ft').style.display=S.T?'':'none';fl.classList.toggle('nb',!S.B);place()}
+function tog(){S.run=!S.run;if(S.run){S.t0=Date.now();S.last=0}ui();tick()}
+function tick(){if(S.run)S.last=Math.floor((Date.now()-S.t0)/1000);const t=fmt(S.last||0);$('#ft').textContent=t;$('#rt').textContent=t}
+setInterval(()=>S.run&&tick(),250);
+$('#rg').onclick=tog;$('#cap').onclick=()=>{S.cap=!S.cap;ui()};
+function msg(t){const m=$('#ts');m.style.pointerEvents='none';m.textContent=t;m.style.opacity=1;clearTimeout(msg.t);msg.t=setTimeout(()=>m.style.opacity=0,2600)}
+/* Deteksi HUD: tutup menu (scrim mengubah warna di capture), sembunyikan grup melayang, tunggu frame bersih, deteksi, tandai */
+$('#hud').innerHTML=ic('tgt')+'Deteksi HUD';
+$('#hud').onclick=()=>{if(!S.cap){msg('Mulai capture dulu');return}if(S.run){msg('Matikan bot dulu');return}
+ close();fl.style.visibility='hidden';msg('Mendeteksi HUD…');
+ setTimeout(()=>{fl.style.visibility='';const r=$('#hr');r.classList.remove('on');void r.offsetWidth;r.classList.add('on');msg('Tombol lempar ditemukan (90%, 82%) dan tersimpan')},1100)};
+document.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{const v=b.getAttribute('aria-checked')!=='true';b.setAttribute('aria-checked',v);S[b.dataset.k]=v?1:0;ui()});
+// panel
+const CUT=36,P={side:'L',y:null};
+function pillApply(){if(P.y===null)P.y=Math.round(H*.25-36);P.y=cl(P.y,8,H-80);const l=P.side==='L';pn.classList.toggle('R',!l);hd.classList.toggle('R',!l);
+ st.style.setProperty('--py',P.y+'px');st.style.setProperty('--hy',(P.y-24)+'px');st.style.setProperty('--ins',CUT+'px')}
+const open=()=>{pn.classList.remove('hint');pn.classList.add('open');sc.classList.add('on')},close=()=>{pn.classList.remove('open');sc.classList.remove('on')};
+sc.onpointerdown=e=>{e.preventDefault();close()};addEventListener('keydown',e=>e.key==='Escape'&&close());
+// geser ke arah dalam > 16 dp (atau tap) langsung membuka; tahan ~380 ms lalu geser = pindahkan pil
+let d=null;
+hd.onpointerdown=e=>{const p=L(e);d={x0:p.x,y0:p.y,m:0,g:0,done:0};hd.setPointerCapture(e.pointerId);
+ d.tm=setTimeout(()=>{if(d&&!d.m){d.g=1;d.px=P.side==='L'?6:W-6;d.py=P.y;pn.classList.add('drag');navigator.vibrate&&navigator.vibrate(12)}},380)};
+hd.onpointermove=e=>{if(!d||d.done)return;const p=L(e);
+ if(d.g){d.px=cl(p.x,0,W);d.py=cl(p.y-36,8,H-80);pn.style.left=(d.px-2)+'px';pn.style.top=d.py+'px';return}
+ const dx=p.x-d.x0,dy=p.y-d.y0;if(Math.hypot(dx,dy)>10){d.m=1;clearTimeout(d.tm)}
+ const inw=P.side==='L'?dx:-dx;if(inw>16&&Math.abs(dy)<inw){d.done=1;open()}};
+hd.onpointerup=()=>{if(!d)return;clearTimeout(d.tm);if(d.g){P.side=d.px<W/2?'L':'R';P.y=d.py;pn.style.left=pn.style.top='';pn.classList.remove('drag');pillApply()}else if(!d.m&&!d.done)open();d=null};
+hd.onpointercancel=()=>{if(d){clearTimeout(d.tm);if(d.g){pn.style.left=pn.style.top='';pn.classList.remove('drag')}}d=null};
+// swipe-left on tabs bar
+let t=null;$('#tb').onpointerdown=e=>{if(e.target.closest('button'))return;t={x0:L(e).x};e.currentTarget.setPointerCapture(e.pointerId)};$('#tb').onpointerup=e=>{if(t&&(P.side==='L'?1:-1)*(L(e).x-t.x0)<-40)close();t=null};
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on',x===b));$('#p0').hidden=b.dataset.t!=='0';$('#p1').hidden=b.dataset.t!=='1'});
+// floating drag
+let f=null;fl.onpointerdown=e=>{const p=L(e);f={dx:p.x-S.x,dy:p.y-S.y,x0:p.x,y0:p.y,m:0,b:!!e.target.closest('#fb')};fl.setPointerCapture(e.pointerId)};
+fl.onpointermove=e=>{if(!f)return;const p=L(e);if(Math.hypot(p.x-f.x0,p.y-f.y0)>6)f.m=1;if(f.m){S.x=p.x-f.dx;S.y=p.y-f.dy;place()}};
+fl.onpointerup=fl.onpointercancel=()=>{if(f&&!f.m&&f.b)tog();f=null};
+// features
+const F=[['Lempar','Lempar',1],['Minigame','Minigame',1],['Boss','Boss',1],['Tutup','Tutup hasil',1],['Anti','Anti-stuck',1],['Tas','Tas penuh',1],['Debug','Debug',0],['Garis','Garis',0]],on={};F.forEach(f=>on[f[0]]=f[2]);
+$('#gr').innerHTML=F.map(f=>`<button class="tile" data-k="${f[0]}" aria-pressed="${!!on[f[0]]}">${ic(f[0])}${f[1]}</button>`).join('');
+const bs=()=>document.querySelector('[data-k=Boss]').setAttribute('aria-disabled',!on.Minigame);bs();
+$('#gr').onclick=e=>{const b=e.target.closest('.tile');if(!b)return;const k=b.dataset.k;if(b.getAttribute('aria-disabled')==='true'){b.classList.remove('nd');void b.offsetWidth;b.classList.add('nd');return}on[k]=!on[k];b.setAttribute('aria-pressed',!!on[k]);bs()};
+const r=$('#rng');function ud(){r.style.setProperty('--p',(r.value-r.min)/(r.max-r.min)*100+'%');$('#dv').textContent=r.value+' ms'}r.oninput=ud;ud();
+$('#mn').innerHTML=ic('mn');$('#pl').innerHTML=ic('pl');$('#mn').onclick=()=>{r.value=+r.value-25;ud()};$('#pl').onclick=()=>{r.value=+r.value+25;ud()};
+// close overlay dialog + notes
+$('#shut').innerHTML=ic('pow')+'Tutup overlay';$('#shut').onclick=()=>$('#dg').classList.add('on');$('#no').onclick=()=>$('#dg').classList.remove('on');
+$('#yes').onclick=()=>{$('#dg').classList.remove('on');close();S.run=0;ui();[fl,hd,pn,$('#nb')].forEach(x=>x.style.display='none');const m=$('#ts');m.style.opacity=1;m.innerHTML='Overlay ditutup. <a href="" style="color:#fff" onclick="location.reload();return false">Buka lagi</a>';m.style.pointerEvents='auto'};
+$('#nb').onclick=()=>$('#nt').classList.add('on');$('#nx').onclick=()=>$('#nt').classList.remove('on');
+fit();addEventListener('resize',fit);ui();setTimeout(()=>{$('#ts').style.opacity=0},3800);
+</script>
+</body>
+</html>

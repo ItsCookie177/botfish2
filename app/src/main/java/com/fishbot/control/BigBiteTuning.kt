@@ -1,0 +1,65 @@
+package com.fishbot.control
+
+enum class BigBiteResponse { STOP_AND_ALERT, TAP_THEN_STOP }
+
+/** All tunables for the big-fish (epic+) tap button, in one place. */
+object BigBiteTuning {
+    /** Default: big fish cannot be finished by the bot, so stop and alert. */
+    val BIG_BITE_ACTION: BigBiteResponse = BigBiteResponse.STOP_AND_ALERT
+
+    // Detector: 4x downscale on both axes, one pass over the RGBA buffer.
+    const val SAMPLE_STEP = 4
+    const val MIN_RED = 190
+    const val MIN_SATURATION = 0.45f
+    const val MAX_SATURATION = 0.80f
+    const val MIN_HUE_Q_NUM = 83
+    const val MAX_HUE_Q_NUM = 367
+    const val HUE_Q_DEN = 1_000
+    const val CLOSE_ITERATIONS = 2
+    const val MAX_MEDIAN_HUE = 20
+
+    // Component shape filters, relative to the capture frame.
+    const val MIN_WIDTH_FRAC_OF_HEIGHT = 0.11f
+    const val MAX_WIDTH_FRAC_OF_HEIGHT = 0.21f
+    const val MIN_ASPECT = 0.85f
+    const val MAX_ASPECT = 1.18f
+    const val MIN_EXTENT = 0.40f
+    const val FRAME_ASPECT_WARN = 16f / 9f
+    const val FRAME_ASPECT_TOLERANCE = 0.02f
+
+    // Scheduler: button lives ~1 s, keep the whole retry chain under 900 ms.
+    const val CONFIRM_FRAMES = 2
+    const val GONE_AREA_FRACTION = 0.30f
+    const val RETRY_DELAY_MS = 150L
+    const val MAX_ATTEMPTS = 3
+    const val TOTAL_BUDGET_MS = 900L
+
+    // Tap jitter/hold.
+    const val TAP_JITTER_FRACTION = 0.10f
+    const val TAP_HOLD_MIN_MS = 40L
+    const val TAP_HOLD_MAX_MS = 70L
+
+    data class Zone(val left: Float, val top: Float, val right: Float, val bottom: Float) {
+        fun contains(x: Float, y: Float): Boolean =
+            x in left..right && y in top..bottom
+    }
+
+    /** HUD areas that must not be tapped, as fractions of the frame. */
+    val EXCLUSION_ZONES: List<Zone> = listOf(
+        Zone(0.000f, 0.000f, 0.375f, 0.156f),
+        Zone(0.000f, 0.156f, 0.297f, 0.715f),
+        Zone(0.741f, 0.000f, 1.000f, 0.128f),
+        Zone(0.9375f, 0.128f, 1.000f, 0.368f),
+        Zone(0.753f, 0.389f, 1.000f, 0.542f),
+        Zone(0.241f, 0.757f, 0.753f, 1.000f),
+        Zone(0.869f, 0.715f, 1.000f, 1.000f),
+    )
+
+    /** 1-based zone number, 0 when the point is outside every zone. */
+    fun zoneAt(xFraction: Float, yFraction: Float): Int {
+        EXCLUSION_ZONES.forEachIndexed { index, zone ->
+            if (zone.contains(xFraction, yFraction)) return index + 1
+        }
+        return 0
+    }
+}

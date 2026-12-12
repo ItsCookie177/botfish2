@@ -1,0 +1,137 @@
+package com.fishbot.input
+
+import android.content.pm.PackageManager
+import android.os.IBinder
+import android.os.SystemClock
+import android.util.Log
+import android.view.InputDevice
+import android.view.InputEvent
+import android.view.MotionEvent
+import org.lsposed.hiddenapibypass.HiddenApiBypass
+import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuBinderWrapper
+import rikka.shizuku.SystemServiceHelper
+import java.lang.reflect.Method
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+
+/**
+ * Shizuku backend: injects MotionEvents through InputManager via the Shizuku
+ * binder. Works with Shizuku in both shell (uid 2000) and root (uid 0) mode,
+ * and with Shizuku-compatible providers (Sui, Shizuku Next, ...).
+ */
+class ShizukuBackend private constructor() : InputBackend {
+
+    override val name: String = "Shizuku (uid ${Shizuku.getUid()})"
+
+    private val executor: ExecutorService =
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "FishBot-shizuku-inject").apply { isDaemon = true }
+        }
+
+    private val inputManager: Any
+    private val injectMethod: Method
+
+    @Volatile
+    private var lastDownX = 0f
+
+    @Volatile
+    private var lastDownY = 0f
+
+    @Volatile
+    private var downTime = 0L
+
+    init {
+        HiddenApiBypass.addHiddenApiExemptions("")
+        val binder = SystemServiceHelper.getSystemService("input")
+            ?: throw IllegalStateException("Service input tidak ditemukan.")
+        val stub = Class.forName("android.hardware.input.IInputManager\$Stub")
+        inputManager = stub
+            .getMethod("asInterface", IBinder::class.java)
+            .invoke(null, ShizukuBinderWrapper(binder))
+            ?: throw IllegalStateException("Gagal membuat IInputManager.")
+        injectMethod = Class.forName("android.hardware.input.IInputManager")
+            .getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
+    }
+
+    override fun down(x: Float, y: Float): Long {
+        val at = SystemClock.elapsedRealtimeNanos()
+        executor.execute {
+            lastDownX = x
+            lastDownY = y
+            downTime = SystemClock.uptimeMillis()
+            inject(MotionEvent.ACTION_DOWN, x, y, downTime)
+            Log.i(TAG, "shizuku DOWN $x,$y")
+        }
+        return at
+    }
+
+    override fun up(): Long {
+        val at = SystemClock.elapsedRealtimeNanos()
+        executor.execute {
+            val time = SystemClock.uptimeMillis()
+            inject(MotionEvent.ACTION_UP, lastDownX, lastDownY, time)
+            downTime = 0L
+            Log.i(TAG, "shizuku UP $lastDownX,$lastDownY")
+        }
+        return at
+    }
+
+    override fun tap(x: Float, y: Float): Long = tap(x, y, TAP_HOLD_MS)
+
+    override fun tap(x: Float, y: Float, holdMs: Long): Long {
+        val at = SystemClock.elapsedRealtimeNanos()
+        executor.execute {
+            val start = SystemClock.uptimeMillis()
+            lastDownX = x
+            lastDownY = y
+            downTime = start
+            inject(MotionEvent.ACTION_DOWN, x, y, start)
+            Thread.sleep(holdMs)
+            inject(MotionEvent.ACTION_UP, x, y, SystemClock.uptimeMillis())
+            downTime = 0L
+            Log.i(TAG, "shizuku TAP $x,$y")
+        }
+        return at
+    }
+
+    override fun close() {
+        executor.shutdownNow()
+    }
+
+    private fun inject(action: Int, x: Float, y: Float, eventTime: Long) {
+        val event = MotionEvent.obtain(downTime, eventTime, action, x, y, 0)
+        try {
+            event.source = InputDevice.SOURCE_TOUCHSCREEN
+            injectMethod.invoke(inputManager, event, INJECT_MODE_ASYNC)
+        } catch (t: Throwable) {
+            Log.e(TAG, "inject gagal: ${t.message}", t)
+        } finally {
+            event.recycle()
+        }
+    }
+
+    companion object {
+        private const val TAG = "FishBot"
+        private const val TAP_HOLD_MS = 40L
+        private const val INJECT_MODE_ASYNC = 0
+
+        fun isReady(): Boolean {
+            if (!Shizuku.pingBinder() || Shizuku.isPreV11()) return false
+            return runCatching {
+                Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+            }.getOrDefault(false)
+        }
+
+        fun create(): ShizukuBackend {
+            check(Shizuku.pingBinder()) {
+                "Shizuku binder tidak hidup. Jalankan Shizuku/Sui dulu."
+            }
+            check(!Shizuku.isPreV11()) { "Versi Shizuku terlalu lama (butuh v11+)." }
+            check(Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                "Izin Shizuku belum diberikan."
+            }
+            return ShizukuBackend()
+        }
+    }
+}

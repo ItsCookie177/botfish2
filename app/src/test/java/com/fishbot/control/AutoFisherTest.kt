@@ -1,0 +1,124 @@
+package com.fishbot.control
+
+import com.fishbot.vision.GameState
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AutoFisherTest {
+
+    private fun fisher(tapAngkatOnBite: Boolean = false) = AutoFisher(
+        tapAngkatOnBite = tapAngkatOnBite,
+        idleRetryMs = 3_000,
+        resultDelayMs = 600,
+        resultRetryMs = 2_000,
+        waitingTimeoutMs = 90_000,
+        minigameTimeoutMs = 90_000,
+        maxRecoveries = 2,
+    )
+
+    @Test
+    fun idleTapsThenRetriesThenStops() {
+        val fisher = fisher()
+        assertEquals(AutoAction.TAP_BUTTON, fisher.update(GameState.IDLE, bite = false, now = 0).action)
+        assertNull(fisher.update(GameState.IDLE, bite = false, now = 1_000).action)
+        assertEquals(AutoAction.TAP_BUTTON, fisher.update(GameState.IDLE, bite = false, now = 3_000).action)
+        assertEquals(AutoAction.TAP_BUTTON, fisher.update(GameState.IDLE, bite = false, now = 6_000).action)
+        val stop = fisher.update(GameState.IDLE, bite = false, now = 9_000)
+        assertEquals(AutoAction.STOP, stop.action)
+        assertTrue(stop.reason!!.contains("IDLE"))
+        assertTrue(fisher.stopped)
+    }
+
+    @Test
+    fun waitingOnlyTimesOut() {
+        val fisher = fisher()
+        assertNull(fisher.update(GameState.WAITING, bite = false, now = 0).action)
+        assertNull(fisher.update(GameState.WAITING, bite = false, now = 89_000).action)
+        assertEquals(AutoAction.STOP, fisher.update(GameState.WAITING, bite = false, now = 90_001).action)
+    }
+
+    @Test
+    fun minigameDoesNotTap() {
+        val fisher = fisher()
+        assertNull(fisher.update(GameState.MINIGAME, bite = false, now = 0).action)
+        assertNull(fisher.update(GameState.MINIGAME, bite = false, now = 5_000).action)
+    }
+
+    @Test
+    fun resultWaitsThenTapsAndRetries() {
+        val fisher = fisher()
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 0).action)
+        assertEquals(AutoAction.TAP_POPUP, fisher.update(GameState.RESULT, bite = false, now = 600).action)
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 1_500).action)
+        assertEquals(AutoAction.TAP_POPUP, fisher.update(GameState.RESULT, bite = false, now = 2_600).action)
+        assertEquals(AutoAction.TAP_POPUP, fisher.update(GameState.RESULT, bite = false, now = 4_600).action)
+        assertEquals(AutoAction.STOP, fisher.update(GameState.RESULT, bite = false, now = 6_600).action)
+    }
+
+    @Test
+    fun tapsOnceOnBiteWhenEnabled() {
+        val fisher = fisher(tapAngkatOnBite = true)
+        assertNull(fisher.update(GameState.WAITING, bite = false, now = 0).action)
+        assertEquals(AutoAction.TAP_BUTTON, fisher.update(GameState.MINIGAME, bite = false, now = 1_000).action)
+        assertNull(fisher.update(GameState.MINIGAME, bite = false, now = 1_500).action)
+    }
+
+    @Test
+    fun noBiteTapWhenDisabled() {
+        val fisher = fisher(tapAngkatOnBite = false)
+        assertNull(fisher.update(GameState.WAITING, bite = false, now = 0).action)
+        assertNull(fisher.update(GameState.MINIGAME, bite = false, now = 1_000).action)
+    }
+
+    @Test
+    fun tapsOnOrangeBiteOnceThenRunsController() {
+        val fisher = fisher(tapAngkatOnBite = true)
+        assertNull(fisher.update(GameState.WAITING, bite = false, now = 0).action)
+        assertEquals(
+            AutoAction.TAP_BUTTON,
+            fisher.update(GameState.WAITING, bite = true, now = 500).action,
+        )
+        assertNull(fisher.update(GameState.WAITING, bite = true, now = 700).action)
+        assertNull(fisher.update(GameState.MINIGAME, bite = false, now = 1_000).action)
+    }
+
+    @Test
+    fun lemparOffWaitsInIdle() {
+        val fisher = fisher()
+        assertNull(fisher.update(GameState.IDLE, bite = false, now = 0, AutoFeatures(lempar = false)).action)
+        assertNull(fisher.update(GameState.IDLE, bite = false, now = 10_000, AutoFeatures(lempar = false)).action)
+    }
+
+    @Test
+    fun tutupOffLeavesPopupAlone() {
+        val fisher = fisher()
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 0, AutoFeatures(tutup = false)).action)
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 5_000, AutoFeatures(tutup = false)).action)
+    }
+
+    @Test
+    fun antiStuckOffNeverStops() {
+        val fisher = fisher()
+        assertNull(fisher.update(GameState.WAITING, bite = false, now = 0, AutoFeatures(antiStuck = false)).action)
+        assertNull(
+            fisher.update(GameState.WAITING, bite = false, now = 200_000, AutoFeatures(antiStuck = false)).action,
+        )
+        assertEquals(
+            AutoAction.TAP_BUTTON,
+            fisher.update(GameState.IDLE, bite = false, now = 0, AutoFeatures(antiStuck = false)).action,
+        )
+        val retry = fisher.update(GameState.IDLE, bite = false, now = 50_000, AutoFeatures(antiStuck = false))
+        assertEquals(AutoAction.TAP_BUTTON, retry.action)
+    }
+
+    @Test
+    fun transitionResetsRecoveries() {
+        val fisher = fisher()
+        assertEquals(AutoAction.TAP_BUTTON, fisher.update(GameState.IDLE, bite = false, now = 0).action)
+        assertEquals(AutoAction.TAP_BUTTON, fisher.update(GameState.IDLE, bite = false, now = 3_000).action)
+        assertNull(fisher.update(GameState.WAITING, bite = false, now = 4_000).action)
+        assertEquals(AutoAction.TAP_BUTTON, fisher.update(GameState.IDLE, bite = false, now = 5_000).action)
+    }
+}

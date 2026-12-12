@@ -1,0 +1,157 @@
+package com.fishbot.vision
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.BufferedInputStream
+import java.io.DataInputStream
+import java.util.zip.GZIPInputStream
+
+class DetectorTest {
+
+    private val detector = Detector()
+
+    @Test
+    fun detectsIdleFromReference() {
+        assertEquals(GameState.IDLE, detector.detectState(frame("IDLE")))
+    }
+
+    @Test
+    fun detectsWaitingFromReference() {
+        assertEquals(GameState.WAITING, detector.detectState(frame("WAITING")))
+    }
+
+    @Test
+    fun detectsMinigameFromReference() {
+        assertEquals(GameState.MINIGAME, detector.detectState(frame("MINIGAME")))
+    }
+
+    @Test
+    fun detectsOrangeBiteFlash() {
+        val frame = frame("BITE")
+        assertTrue(detector.isBite(frame))
+        assertNull(detector.detectState(frame))
+    }
+
+    @Test
+    fun readsCastFillFromReference() {
+        val fill = detector.readCastFill(frame("CASTING"))
+        assertNotNull(fill)
+        assertTrue("fill=$fill", fill!! in 0.82f..0.97f)
+    }
+
+    @Test
+    fun resultWinsOverVisibleMancingButton() {
+        assertEquals(GameState.RESULT, detector.detectState(frame("RESULT")))
+    }
+
+    @Test
+    fun detectsRareResultPopup() {
+        assertEquals(GameState.RESULT, detector.detectState(frame("RESULT_RARE")))
+    }
+
+    @Test
+    fun readsBoxAndFishFromMinigameBar() {
+        val bar = detector.readBar(frame("MINIGAME"))
+        assertNotNull(bar)
+        val reading = bar!!
+        assertTrue("boxTop=${reading.boxTop}", reading.boxTop in 85..125)
+        assertTrue("boxBottom=${reading.boxBottom}", reading.boxBottom in 100..140)
+        assertTrue("fishY=${reading.fishY}", (reading.fishY ?: -1) in 75..110)
+        assertTrue(reading.boxTop < reading.boxBottom)
+        assertTrue(reading.boxConfidence > 0.4f)
+        assertTrue(reading.fishConfidence > 0.2f)
+    }
+
+    @Test
+    fun stateChangeNeedsConsecutiveFrames() {
+        val stabilizer = StateStabilizer(framesRequired = 3)
+        assertNull(stabilizer.update(GameState.IDLE))
+        assertNull(stabilizer.update(GameState.IDLE))
+        assertEquals(GameState.IDLE, stabilizer.update(GameState.IDLE))
+
+        assertEquals(GameState.IDLE, stabilizer.update(GameState.WAITING))
+        assertEquals(GameState.IDLE, stabilizer.update(GameState.WAITING))
+        assertEquals(GameState.WAITING, stabilizer.update(GameState.WAITING))
+    }
+
+    @Test
+    fun unknownColorKeepsPreviousState() {
+        val stabilizer = StateStabilizer(framesRequired = 2)
+        stabilizer.update(GameState.IDLE)
+        assertEquals(GameState.IDLE, stabilizer.update(GameState.IDLE))
+        assertEquals(GameState.IDLE, stabilizer.update(null))
+    }
+
+    @Test
+    fun readsTintedBarRegardlessOfWeather() {
+        // Colours sampled from docs/ref/bar-minigame-cuaca.png (aurora, senja).
+        assertTintedBar(
+            syntheticBar(
+                track = Rgb(25, 90, 110),
+                box = Rgb(83, 152, 121),
+                fish = Rgb(10, 25, 20),
+            ),
+        )
+        assertTintedBar(
+            syntheticBar(
+                track = Rgb(108, 139, 124),
+                box = Rgb(163, 184, 107),
+                fish = Rgb(64, 49, 26),
+            ),
+        )
+    }
+
+    private fun assertTintedBar(frame: Frame) {
+        val bar = detector.readBar(frame)
+        assertNotNull(bar)
+        val reading = bar!!
+        val roi = Calibration.Default.barTrack.toPixels(frame.width, frame.height)
+        val rows = roi.height
+        val expectedBoxTop = roi.top + rows * 55 / 100
+        val expectedBoxBottom = roi.top + rows * 90 / 100
+        val expectedFishY = roi.top + (rows * 65 / 100 + rows * 80 / 100) / 2
+        assertTrue("boxTop=${reading.boxTop}", kotlin.math.abs(reading.boxTop - expectedBoxTop) <= 4)
+        assertTrue("boxBottom=${reading.boxBottom}", kotlin.math.abs(reading.boxBottom - expectedBoxBottom) <= 4)
+        assertTrue("fishY=${reading.fishY}", kotlin.math.abs((reading.fishY ?: -1) - expectedFishY) <= 4)
+        assertTrue(reading.boxConfidence > 0.4f)
+        assertTrue(reading.fishConfidence > 0.2f)
+    }
+
+    private fun syntheticBar(track: Rgb, box: Rgb, fish: Rgb): Frame {
+        val width = 120
+        val height = 400
+        val pixels = IntArray(width * height)
+        val roi = Calibration.Default.barTrack.toPixels(width, height)
+        val rows = roi.height
+        val boxTop = roi.top + rows * 55 / 100
+        val boxBottom = roi.top + rows * 90 / 100
+        val fishTop = roi.top + rows * 65 / 100
+        val fishBottom = roi.top + rows * 80 / 100
+        for (y in roi.top..roi.bottom) {
+            val color = when {
+                y in fishTop..fishBottom -> fish
+                y in boxTop..boxBottom -> box
+                else -> track
+            }
+            val argb = (0xFF shl 24) or (color.r shl 16) or (color.g shl 8) or color.b
+            for (x in roi.left..roi.right) pixels[y * width + x] = argb
+        }
+        return Frame(width, height, pixels)
+    }
+
+    private fun frame(name: String): Frame {
+        // ARGB fixtures generated from docs/ref/*.jpg, scaled to 400x180 (nearest neighbor).
+        val resource = "/ref/$name.argb.gz"
+        val stream = javaClass.getResourceAsStream(resource)
+        assertNotNull("fixture tidak ada: $resource", stream)
+        DataInputStream(GZIPInputStream(BufferedInputStream(stream!!))).use { input ->
+            val width = input.readInt()
+            val height = input.readInt()
+            val pixels = IntArray(width * height) { input.readInt() }
+            return Frame(width, height, pixels)
+        }
+    }
+}

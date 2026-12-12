@@ -1,0 +1,24 @@
+package com.fishbot.overlay
+
+import com.fishbot.control.AutoFeatures
+
+data class OverlayUi(
+    val botRunning: Boolean = false,
+    val captureRunning: Boolean = false,
+    val backend: String? = null,
+    val elapsedMs: Long = 0L,
+    val features: AutoFeatures = AutoFeatures(),
+    val delayMs: Int = OverlayTokens.DEFAULT_DELAY_MS,
+    val settings: OverlaySettings = OverlaySettings(),
+    val stageLabel: String = "Siap",
+    val errorText: String? = null,
+    val fishCount: Int = 0,
+    val bagFull: Boolean = false,
+    val blurSupported: Boolean = true,
+    val blurNote: String? = null,
+    val versionName: String = "1.0.0",
+    val menuOpen: Boolean = false,
+    val detectingHud: Boolean = false,
+)
+
+enum class MenuPhase { Closed, Opening, Open, Closing }

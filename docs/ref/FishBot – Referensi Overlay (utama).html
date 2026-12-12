@@ -1,0 +1,341 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FishBot: referensi overlay (utama)</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--cream:#FFF4DF;--ring:#FBF1DC;--ink:#4A3524;--sand:#F3E2BD;--chip:#FFE9A8;
+  --sea:#2A87B2;--shadow:rgba(60,40,20,.28);
+  --gray1:#93A1AE;--gray2:#5B6B7A;--green1:#47A851;--green2:#236F2D;--red1:#EE6A55;--red2:#B8392B;--blue1:#3A92F0;--blue2:#0E4FB5;
+  --spring:cubic-bezier(.34,1.56,.64,1);--out:cubic-bezier(.2,.8,.2,1)}
+*{box-sizing:border-box}
+body{margin:0;padding:max(18px,env(safe-area-inset-top,0px)) 18px max(18px,env(safe-area-inset-bottom,0px));background:var(--sea);font-family:Nunito,system-ui,sans-serif;font-weight:700;color:var(--ink)}
+button{font-family:inherit}
+h1,h2{margin:0 0 10px;color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.3);font-weight:800}
+h1{font-size:22px}h2{font-size:16px;margin-top:24px}
+.note{font-size:13px;color:#EAF6FF;max-width:62ch;line-height:1.45;font-weight:600;margin:0 0 10px}
+
+/* ---- tombol dasar: animasi tekan (turun + mengecil, lepas = memantul) ---- */
+.dot,.sl,.x,.tile,#bar,.card,.chip{transition:transform .2s var(--spring),box-shadow .2s var(--spring),opacity .2s,color .18s,text-shadow .18s}
+.dot:active,.sl:active,.x:active{transform:scale(.9) translateY(1px);transition-duration:.06s}
+.tile:active{transform:scale(.93) translateY(2px);box-shadow:0 1px 0 rgba(120,90,50,.3);transition-duration:.06s}
+
+/* ---- pill + lingkaran ON/OFF ---- */
+.pill{display:inline-flex;align-items:center;gap:10px;background:var(--cream);border-radius:999px;padding:5px 6px 5px 5px;
+  font-size:14px;font-weight:800;box-shadow:0 4px 0 rgba(120,90,50,.25),0 6px 10px var(--shadow)}
+#bar{cursor:grab;touch-action:none;user-select:none}
+#bar:active{cursor:grabbing}
+#bar.lift{transform:scale(1.05);box-shadow:0 8px 0 rgba(120,90,50,.18),0 16px 22px var(--shadow)}
+#st{display:inline-block}
+.chip{background:var(--chip);border-radius:999px;padding:2px 9px;font-size:13px}
+.dot{width:38px;height:38px;border-radius:50%;border:3px solid var(--ring);display:grid;place-items:center;padding:0;cursor:pointer;flex:none;
+  background:radial-gradient(circle at 50% 25%,var(--b1),var(--b2) 80%);
+  box-shadow:0 3px 0 rgba(0,0,0,.2),inset 0 2px 4px rgba(255,255,255,.35)}
+.dot svg{width:16px;height:16px;fill:#fff;filter:drop-shadow(0 1px 0 rgba(0,0,0,.35));animation:spin .24s var(--out)}
+.dot.off{--b1:var(--gray1);--b2:var(--gray2)}
+.dot.run{--b1:var(--green1);--b2:var(--green2);animation:pulse 1.8s ease-in-out infinite}
+.dot.err{--b1:var(--red1);--b2:var(--red2)}
+.sl{width:30px;height:30px;border-radius:50%;border:3px solid var(--ring);background:var(--sand);display:grid;place-items:center;padding:0;cursor:pointer;
+  box-shadow:0 3px 0 rgba(120,90,50,.3)}
+.sl svg{width:16px;height:16px;fill:none;stroke:var(--ink);stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;transition:transform .28s var(--spring)}
+.sl.on{background:radial-gradient(circle at 50% 25%,var(--blue1),var(--blue2) 85%)}
+.sl.on svg{stroke:#fff;transform:rotate(90deg)}
+
+/* ---- kartu fitur ---- */
+.card{background:var(--cream);border:4px solid var(--ring);border-radius:22px;padding:10px 12px 12px;width:292px;transform-origin:100% 0;
+  box-shadow:0 5px 0 rgba(120,90,50,.28),0 10px 18px var(--shadow)}
+.card.lift{transform:scale(1.03);box-shadow:0 9px 0 rgba(120,90,50,.2),0 18px 26px var(--shadow)}
+.card.in{animation:cardIn .26s var(--spring)}
+.card.out{animation:cardOut .14s ease-in forwards}
+.hide{display:none}
+.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;cursor:grab;touch-action:none;user-select:none}
+.top:active{cursor:grabbing}
+.top b{font-size:15px;font-weight:800}
+.grip{flex:1;height:14px;margin:0 8px;background:radial-gradient(circle,#C9B48E 1.6px,transparent 2.2px) 0 0/8px 7px}
+.x{width:26px;height:26px;border-radius:50%;border:3px solid var(--ring);background:radial-gradient(circle at 50% 25%,var(--red1),var(--red2));
+  color:#fff;font:800 14px/1 Nunito,sans-serif;box-shadow:0 3px 0 rgba(0,0,0,.2);cursor:pointer;padding:0}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.tile{position:relative;isolation:isolate;height:68px;border-radius:18px;border:3px solid var(--ring);background:var(--sand);color:var(--ink);cursor:pointer;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:0;
+  font:800 11px/1 Nunito,sans-serif;text-shadow:0 2px 0 rgba(0,0,0,0);box-shadow:0 3px 0 rgba(120,90,50,.3)}
+.tile::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:15px;opacity:0;transition:opacity .18s;
+  background:radial-gradient(circle at 50% 25%,var(--green1),var(--green2) 85%)}
+.tile.on{color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.35)}
+.tile.on::before{opacity:1}
+.tile svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.tile.dis{opacity:.45;cursor:not-allowed}
+
+/* ---- baris Fitur extra + expand ---- */
+.xr{width:100%;height:40px;display:flex;align-items:center;justify-content:space-between;padding:0 6px 0 12px;border-radius:16px;border:3px solid var(--ring);background:var(--sand);color:var(--ink);font:800 13px Nunito,sans-serif;cursor:pointer;box-shadow:0 3px 0 rgba(120,90,50,.3);transition:transform .2s var(--spring),box-shadow .2s var(--spring)}
+.xr:active{transform:scale(.96) translateY(2px);box-shadow:0 1px 0 rgba(120,90,50,.3);transition-duration:.06s}
+.xr i{font-style:normal;font-weight:700;opacity:.6;margin-left:6px}
+.chev{width:24px;height:24px;box-shadow:0 2px 0 rgba(120,90,50,.3);pointer-events:none}
+.chev svg{width:14px;height:14px}
+.sl.chev.on svg{transform:rotate(180deg)}
+.fold{display:grid;grid-template-rows:0fr;transition:grid-template-rows .26s var(--out)}
+.fold.open{grid-template-rows:1fr}
+.fold>div{overflow:hidden;min-height:0;padding:0 4px;margin:0 -4px}
+.fold .grid{padding:8px 0 5px}
+
+/* ---- aksi + slider delay ---- */
+.acts{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.btn{height:44px;border-radius:18px;border:3px solid var(--ring);color:#fff;font:800 12.5px Nunito,sans-serif;display:flex;align-items:center;justify-content:center;gap:6px;padding:0 4px;cursor:pointer;white-space:nowrap;text-shadow:0 2px 0 rgba(0,0,0,.35);box-shadow:0 3px 0 rgba(0,0,0,.2),inset 0 2px 4px rgba(255,255,255,.3);transition:transform .2s var(--spring),box-shadow .2s var(--spring)}
+.btn:active{transform:scale(.93) translateY(2px);box-shadow:0 1px 0 rgba(0,0,0,.2);transition-duration:.06s}
+.btn svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 0 rgba(0,0,0,.3))}
+.btn.g{background:radial-gradient(circle at 50% 25%,var(--green1),var(--green2) 85%)}
+.btn.r{background:radial-gradient(circle at 50% 25%,var(--red1),var(--red2) 85%)}
+.btn.s{background:var(--sand);color:var(--ink);text-shadow:none;box-shadow:0 3px 0 rgba(120,90,50,.3)}
+.dl{display:flex;align-items:center;justify-content:space-between;margin-top:10px;font-size:13px;font-weight:800}
+#rng{-webkit-appearance:none;appearance:none;display:block;width:100%;height:34px;margin:0;background:transparent;cursor:pointer}
+#rng::-webkit-slider-runnable-track{height:10px;border-radius:999px;border:2px solid var(--ring);background:linear-gradient(to right,var(--green1) var(--p,50%),var(--sand) var(--p,50%))}
+#rng::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;margin-top:-6px;border-radius:50%;border:3px solid var(--ring);background:radial-gradient(circle at 50% 25%,var(--blue1),var(--blue2) 85%);box-shadow:0 3px 0 rgba(0,0,0,.2)}
+#rng::-moz-range-track{height:10px;border-radius:999px;border:2px solid var(--ring);background:var(--sand)}
+#rng::-moz-range-progress{height:10px;border-radius:999px;background:var(--green1)}
+#rng::-moz-range-thumb{width:20px;height:20px;border-radius:50%;border:3px solid var(--ring);background:var(--blue1)}
+
+/* ---- dialog konfirmasi ---- */
+.scrim{position:absolute;inset:0;z-index:5;display:grid;place-items:center;background:rgba(10,40,60,.5)}
+.dwrap{transform:scale(var(--sc,.62))}
+.dlg{width:260px;transform-origin:50% 50%}
+.dlg h3{margin:0 0 4px;font-size:17px;font-weight:800}
+.dlg p{margin:0 0 12px;font-size:13px;line-height:1.4;font-weight:600;opacity:.8}
+.dlg .acts{margin-top:0}
+.gone-msg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;align-items:center;gap:8px;color:#fff;font-size:13px;text-shadow:0 2px 0 rgba(0,0,0,.3)}
+.gone-msg .btn{padding:0 18px;height:36px;font-size:12px}
+.scrim.hide,.gone-msg.hide{display:none}
+
+/* ---- keyframes ---- */
+@keyframes pulse{50%{box-shadow:0 3px 0 rgba(0,0,0,.2),0 0 0 6px rgba(71,168,81,.35),inset 0 2px 4px rgba(255,255,255,.35)}}
+@keyframes pop{35%{transform:scale(.88)}70%{transform:scale(1.07)}}
+@keyframes nudge{20%,60%{transform:translateX(-4px)}40%,80%{transform:translateX(4px)}}
+@keyframes bump{40%{transform:scale(1.3)}}
+@keyframes swap{from{opacity:0;transform:translateY(5px)}}
+@keyframes spin{from{opacity:0;transform:rotate(-90deg) scale(.5)}}
+@keyframes cardIn{from{opacity:0;transform:scale(.86) translateY(-8px)}}
+@keyframes cardOut{to{opacity:0;transform:scale(.92) translateY(-6px)}}
+.pop{animation:pop .26s var(--out)}
+.nudge{animation:nudge .24s ease-in-out}
+.bump{animation:bump .2s var(--out)}
+.swap{animation:swap .2s var(--out)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
+
+/* ---- panggung 1600x720 = layar game landscape ---- */
+.stage{position:relative;width:100%;max-width:760px;aspect-ratio:1600/720;border-radius:14px;overflow:hidden;
+  background:linear-gradient(180deg,#2F94C0,#2379A3);box-shadow:0 6px 18px rgba(0,0,0,.3)}
+.zone{position:absolute;border:2px dashed rgba(255,255,255,.7);border-radius:8px;color:#fff;font-size:11px;font-weight:600;
+  padding:3px 5px;background:rgba(255,255,255,.1)}
+.z-btn{left:84.4%;top:65%;width:14.4%;height:32%}
+.z-bar{left:59%;top:26%;width:8.1%;height:57.6%}
+.z-pop{left:28.4%;top:12.5%;width:43%;height:60%}
+.z-cast{left:51%;top:38%;width:5%;height:20%}
+.ovl{position:absolute;left:1.6%;top:3%;display:flex;gap:8px;align-items:flex-start;transform:scale(var(--sc,.62));transform-origin:left top;transition:opacity .16s}
+.ovl.gone{opacity:0;visibility:hidden;pointer-events:none}
+.col{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+
+pre{background:var(--cream);border-radius:12px;padding:12px;font:600 12px/1.5 ui-monospace,monospace;max-width:760px;overflow-x:auto;
+  box-shadow:0 3px 0 rgba(120,90,50,.25)}
+</style>
+</head>
+<body>
+<h1>FishBot: referensi overlay (utama)</h1>
+<p class="note">Satu pill: lingkaran ON/OFF di kiri, status, chip n/8, tombol slider. Kartu: baris "Fitur extra" (expand ke bawah) berisi grid tombol, lalu Mulai capture, Tutup overlay (dengan dialog konfirmasi), dan slider Delay lempar. Coba di demo: tekan, ganti fitur, expand, tutup overlay, geser. Semua animasi di sini adalah acuan untuk implementasi di app.</p>
+
+<div class="stage">
+  <div class="zone z-btn">Mancing / Lepas / Tarik</div>
+  <div class="zone z-bar">bar</div>
+  <div class="zone z-pop">popup hasil</div>
+  <div class="zone z-cast">bar lempar</div>
+  <div class="scrim hide" id="scrim"><div class="dwrap"><div class="card dlg" id="dlg" role="alertdialog" aria-modal="true" aria-labelledby="dt"><h3 id="dt">Tutup overlay?</h3><p>Overlay dan bot akan dihentikan. Yakin ingin menutup?</p><div class="acts"><button class="btn s" id="no">Batal</button><button class="btn r" id="yes">Tutup</button></div></div></div></div>
+  <div class="gone-msg hide" id="gone"><span>Overlay ditutup</span><button class="btn g" id="again">Buka lagi</button></div>
+  <div class="ovl">
+    <div class="col">
+      <span class="pill" id="bar"><button class="dot off" id="fab" aria-label="ON atau OFF bot"></button><span id="st">Bot mati</span><span class="chip" id="cnt">5/6</span>
+        <button class="sl on" id="sl" aria-label="Buka atau tutup fitur"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg></button>
+      </span>
+      <div class="card in" id="panel">
+        <div class="top" id="hd"><b>Fitur</b><span class="grip"></span><button class="x" id="cl" aria-label="Tutup kartu">×</button></div>
+        <button class="xr" id="xr" aria-expanded="false"><span>Fitur extra<i id="xn">6/8</i></span><span class="sl chev" id="chev"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></span></button>
+        <div class="fold" id="fold" inert><div><div class="grid" id="grid"></div></div></div>
+        <div class="acts">
+          <button class="btn g" id="cap"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span id="capt">Mulai capture</span></button>
+          <button class="btn r" id="shut"><svg viewBox="0 0 24 24"><path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/></svg>Tutup overlay</button>
+        </div>
+        <div class="dl"><span>Delay lempar</span><span class="chip" id="dv">240 ms</span></div>
+        <input type="range" id="rng" min="50" max="1000" step="10" value="240" aria-label="Delay lempar">
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>Animasi (acuan implementasi)</h2>
+<pre>Tekan (semua tombol)
+  turun : scale 0.9 (tile 0.93) + geser 1-2dp ke bawah, bayangan mengecil, 60ms
+  lepas : kembali ke 1.0 dengan pantulan (spring), 200ms
+          setara Compose: spring(dampingRatio 0.55, stiffness 600)
+Toggle tile (ON/OFF)
+  warna : crossfade sand &lt;-&gt; hijau 180ms, teks putih/ink ikut
+  pop   : scale 1 -&gt; 0.88 -&gt; 1.07 -&gt; 1, 260ms
+Tile nonaktif ditekan
+  nudge : geser kiri-kanan 4dp, 240ms (tanpa ganti state)
+Chip n/6 berubah
+  bump  : scale 1 -&gt; 1.3 -&gt; 1, 200ms
+Lingkaran ON/OFF ganti state
+  warna : langsung ganti, pop 260ms
+  ikon  : ikon baru masuk dari rotasi -90 derajat + scale 0.5 + fade, 240ms
+  ON    : cincin hijau berdenyut pelan tiap 1.8 dtk (loop)
+Teks status
+  swap  : fade + naik dari 5dp, 200ms
+Tombol slider
+  ikon berputar 90 derajat saat kartu terbuka, 280ms (spring)
+Kartu fitur
+  buka  : scale 0.86 -&gt; 1, naik dari -8dp, fade in, 260ms (spring),
+          origin di pojok kanan atas (dekat tombol slider)
+  tutup : scale 1 -&gt; 0.92, fade out, 140ms, lalu dihapus dari layout
+Geser (pill atau kartu)
+  angkat: scale 1.05 (kartu 1.03) + bayangan membesar saat mulai geser,
+          kembali normal saat dilepas, 150ms (spring)
+Fitur extra (expand)
+  tinggi grid 0 -> penuh 260ms, panah berputar 180 derajat (spring 280ms)
+Dialog konfirmasi
+  muncul : scale 0.86 -> 1 + fade, 260ms (spring); tap di luar = nudge 240ms
+Aksesibilitas
+  hormati pengaturan animasi sistem / reduced motion: matikan gerak,
+  sisakan perubahan warna.</pre>
+
+<h2>Layout, geser, dan fitur</h2>
+<pre>Layout  : SATU pill: [lingkaran ON/OFF 38dp] [status] [chip n/8] [slider].
+          Lingkaran hanya ikon (play / pause / tanda seru), tanpa label.
+          Warna: abu (OFF), hijau berdenyut (ON), merah (ERROR).
+Font    : Nunito, Bold 700 teks biasa, ExtraBold 800 judul dan label.
+Kartu   : krem, border 4dp, radius 22dp, lebar 292dp. Urutan dari atas:
+          header (Fitur, grip, x) / baris "Fitur extra" + panah expand /
+          grid 4 x 2 (terlipat default) / [Mulai capture] [Tutup overlay] /
+          Delay lempar (chip nilai) + slider.
+Extra   : tap baris = expand/lipat grid ke bawah, panah berputar 180 derajat.
+Tutup overlay: JANGAN langsung menutup. Dialog konfirmasi "Tutup overlay?"
+          pesan "Overlay dan bot akan dihentikan. Yakin ingin menutup?"
+          [Batal] (default) / [Tutup] (merah). Tap di luar dialog tidak
+          menutup (cukup nudge). Setelah Tutup: hentikan bot dan capture,
+          lepas overlay dan service dengan bersih.
+Buka    : tombol slider. Tutup: slider lagi, tombol x, atau otomatis
+          8 dtk tanpa sentuhan.
+Geser   : DUA handle terpisah, ambang 6dp (di bawah itu = tap).
+          - Badan pill (di luar tombol): geser seluruh grup.
+          - Header kartu (titik-titik): geser kartu saja.
+          Lingkaran dan slider hanya tap. Posisi disimpan terpisah,
+          ditahan di dalam layar, snap ke tepi hanya untuk pill.
+Simpan  : DataStore, berlaku langsung tanpa restart bot.
+
+Fitur (default) dan arti saat OFF (bot SKIP langkah itu dan menunggu):
+ 1 Lempar   (ON)  OFF: tetap di IDLE, tidak menekan Mancing
+ 2 Minigame (ON)  OFF: tidak menahan/melepas tombol Tarik
+ 3 Boss     (ON)  OFF: bar tetap dan kontrol normal; butuh Minigame ON
+ 4 Tutup    (ON)  OFF: popup hasil dibiarkan terbuka
+ 5 Anti-stuck (ON) OFF: tanpa tap recovery, tanpa stop otomatis
+ 6 Tas penuh (ON)  OFF: (isi sesuai perilaku di app)
+ 7 Debug    (OFF) ON: simpan frame + overlay hasil deteksi, log detail
+ 8 Garis    (OFF) ON: (isi sesuai perilaku di app)</pre>
+
+<script>
+const F=[
+ {k:'Lempar',on:1,i:'<path d="M12 3v11a4 4 0 0 1-8 0"/><path d="M3 11l1 3 3-1"/>'},
+ {k:'Minigame',on:1,i:'<path d="M8 18V6m0 0L5 9m3-3l3 3M16 6v12m0 0l-3-3m3 3l3-3"/>'},
+ {k:'Boss',on:1,dep:1,i:'<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3l-5.6 2.9 1.1-6.2L3 9.6l6.2-.9z"/>'},
+ {k:'Tutup',on:1,i:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 9l6 6M15 9l-6 6"/>'},
+ {k:'Anti-stuck',on:1,i:'<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4"/>'},
+ {k:'Tas penuh',on:1,i:'<path d="M6 8h12l1 12H5z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>'},
+ {k:'Debug',on:0,i:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'},
+ {k:'Garis',on:0,i:'<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 4v16M4 12h16"/>'}];
+const $=id=>document.getElementById(id);
+const grid=$('grid'),cnt=$('cnt'),fab=$('fab'),st=$('st'),panel=$('panel'),sl=$('sl'),bar=$('bar');
+function play(el,c){el.classList.remove(c);void el.offsetWidth;el.classList.add(c);
+  el.addEventListener('animationend',()=>el.classList.remove(c),{once:true})}
+
+/* tile dibuat sekali; hanya class yang diganti supaya transisi berjalan */
+const tiles=F.map(f=>{
+  const b=document.createElement('button');b.className='tile';
+  b.innerHTML='<svg viewBox="0 0 24 24">'+f.i+'</svg>'+f.k;
+  b.onclick=()=>{ if(b.classList.contains('dis')){play(b,'nudge');return}
+    f.on=f.on?0:1;sync();play(b,'pop');touch()};
+  grid.appendChild(b);return b});
+let last=-1;
+function sync(){
+  let n=0;
+  F.forEach((f,i)=>{const dis=f.dep&&!F[1].on,on=f.on&&!dis;
+    tiles[i].classList.toggle('on',!!on);tiles[i].classList.toggle('dis',!!dis);if(on)n++});
+  cnt.textContent=n+'/'+F.length;$('xn').textContent=n+'/'+F.length;
+  if(last!==-1&&last!==n)play(cnt,'bump');last=n}
+sync();
+
+/* lingkaran ON/OFF: ikon saja */
+let run=0,first=true;
+function fd(){
+  fab.className='dot '+(run?'run':'off');
+  fab.innerHTML=run?'<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg>':'<svg viewBox="0 0 24 24"><path d="M7 4l13 8-13 8z"/></svg>';
+  st.textContent=run?'Bot jalan':'Bot mati';
+  if(!first){play(fab,'pop');play(st,'swap')}first=false}
+let justDragged=false;
+fab.onclick=()=>{if(justDragged)return;run=run?0:1;fd();touch()};fd();
+
+/* kartu: buka/tutup beranimasi, tutup otomatis 8 dtk */
+let open=true,timer;
+function touch(){clearTimeout(timer);if(open)timer=setTimeout(()=>setCard(false),8000)}
+function setCard(v){
+  if(v===open)return;open=v;sl.classList.toggle('on',v);
+  if(v){panel.classList.remove('hide','out');play(panel,'in');touch()}
+  else{panel.classList.remove('in');panel.classList.add('out');
+    panel.addEventListener('animationend',()=>{if(!open)panel.classList.add('hide');panel.classList.remove('out')},{once:true})}}
+sl.onclick=()=>setCard(!open);$('cl').onclick=()=>setCard(false);
+panel.classList.remove('in');play(panel,'in');touch();
+
+/* geser: badan pill menggeser grup, header kartu menggeser kartu saja */
+const stage=document.querySelector('.stage'),ovl=document.querySelector('.ovl');let SC=.62;
+function fit(){SC=stage.clientWidth/760*.62;stage.style.setProperty('--sc',SC)}fit();addEventListener('resize',fit);
+function dragger(h,onMove,skip,lift){
+  let a=false,m=false,x=0,y=0;
+  h.addEventListener('pointerdown',e=>{
+    if(skip&&e.target.closest('button'))return;
+    a=true;m=false;x=e.clientX;y=e.clientY;h.setPointerCapture(e.pointerId);touch()});
+  h.addEventListener('pointermove',e=>{
+    if(!a)return;const dx=e.clientX-x,dy=e.clientY-y;
+    if(!m&&Math.hypot(dx,dy)<6)return;
+    if(!m){m=true;lift.classList.add('lift')}
+    x=e.clientX;y=e.clientY;onMove(dx,dy)});
+  const end=()=>{if(a&&m){justDragged=true;setTimeout(()=>justDragged=false,0)}a=false;lift.classList.remove('lift')};
+  h.addEventListener('pointerup',end);h.addEventListener('pointercancel',end);
+}
+dragger(bar,(dx,dy)=>{
+  const s=stage.getBoundingClientRect(),r=ovl.getBoundingClientRect();
+  let l=r.left-s.left+dx,t=r.top-s.top+dy;
+  l=Math.max(0,Math.min(s.width-r.width,l));t=Math.max(0,Math.min(s.height-r.height,t));
+  ovl.style.left=l+'px';ovl.style.top=t+'px'},true,bar);
+let cx=0,cy=0;
+dragger($('hd'),(dx,dy)=>{
+  const px=cx,py=cy;cx+=dx/SC;cy+=dy/SC;panel.style.translate=cx+'px '+cy+'px';
+  const s=stage.getBoundingClientRect(),r=panel.getBoundingClientRect();
+  if(r.left<s.left||r.top<s.top||r.right>s.right||r.bottom>s.bottom){
+    cx=px;cy=py;panel.style.translate=cx+'px '+cy+'px'}},true,panel);
+
+/* fitur extra: expand ke bawah */
+const xr=$('xr'),fold=$('fold'),chev=$('chev');
+xr.onclick=()=>{const o=!fold.classList.contains('open');fold.classList.toggle('open',o);fold.inert=!o;
+  chev.classList.toggle('on',o);xr.setAttribute('aria-expanded',o);touch()};
+/* delay lempar */
+const rng=$('rng'),dv=$('dv');
+function ud(){rng.style.setProperty('--p',(rng.value-rng.min)/(rng.max-rng.min)*100+'%');dv.textContent=rng.value+' ms'}
+rng.oninput=()=>{ud();touch()};ud();
+/* capture */
+let cap=0;const capb=$('cap');
+capb.onclick=()=>{cap=cap?0:1;$('capt').textContent=cap?'Stop capture':'Mulai capture';play(capb,'pop');touch()};
+/* tutup overlay: dialog konfirmasi */
+const scrim=$('scrim'),dlg=$('dlg'),gone=$('gone');
+$('shut').onclick=()=>{clearTimeout(timer);scrim.classList.remove('hide');play(dlg,'in');$('no').focus()};
+$('no').onclick=()=>{scrim.classList.add('hide');touch()};
+scrim.addEventListener('pointerdown',e=>{if(e.target===scrim)play(dlg,'nudge')});
+$('yes').onclick=()=>{scrim.classList.add('hide');run=0;fd();ovl.classList.add('gone');gone.classList.remove('hide')};
+$('again').onclick=()=>{gone.classList.add('hide');ovl.classList.remove('gone');if(open){play(panel,'in');touch()}};
+</script>
+</body>
+</html>
