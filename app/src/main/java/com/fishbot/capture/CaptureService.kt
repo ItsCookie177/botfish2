@@ -56,6 +56,8 @@ import com.fishbot.vision.BigBiteCandidate
 import com.fishbot.vision.Calibration
 import com.fishbot.vision.Detector
 import com.fishbot.vision.Frame
+import com.fishbot.vision.FrameVisionNative
+import com.fishbot.vision.FrameVisionPure
 import com.fishbot.vision.GameState
 import com.fishbot.vision.NormPoint
 import com.fishbot.vision.NormRect
@@ -79,6 +81,9 @@ class CaptureService : Service(), CaptureEngine.Listener {
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val detector = Detector()
+
+    /** Kalibrasi untuk jalur JNI; nilainya tetap sama dengan `Detector()`. */
+    private val nativeCal = FrameVisionPure.calOf(Calibration.Default)
     private val stabilizer = StateStabilizer(framesRequired = 3)
     private val controller = Controller()
     private val autoFisher = AutoFisher()
@@ -90,6 +95,8 @@ class CaptureService : Service(), CaptureEngine.Listener {
     private val releasePrefs by lazy { ReleasePrefs(this) }
     @Volatile private var calibratedHoldPoint: NormPoint? = null
     @Volatile private var calibratedButtonRoi: NormRect? = null
+    /** [calibratedButtonRoi] sebagai `[left, top, right, bottom]` untuk JNI. */
+    @Volatile private var calibratedButtonRoiNative = DoubleArray(0)
     @Volatile private var calibratedBagRoi: NormRect? = null
     private val castSink: CastSink? by lazy { CastSinkFactory.create(this) }
     private val castScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -160,6 +167,9 @@ class CaptureService : Service(), CaptureEngine.Listener {
                     )
                     calibratedHoldPoint = point
                     calibratedButtonRoi = cal.button.toNormRect()
+                    calibratedButtonRoiNative = cal.button.toNormRect().let {
+                        doubleArrayOf(it.left, it.top, it.right, it.bottom)
+                    }
                     calibratedBagRoi = cal.bag.toNormRect()
                     CaptureBus.buttonPoint.value = point
                     Log.i(TAG, "titik tombol lempar -> ${point.x},${point.y}")
@@ -231,24 +241,55 @@ class CaptureService : Service(), CaptureEngine.Listener {
             if (castFrameGaps.size > 120) castFrameGaps.removeFirst()
         }
         lastFrameTsMs = tsMs
-        val base = detector.detectState(frame, calibratedButtonRoi)
-        val orange = detector.isBite(frame, calibratedButtonRoi)
-        // Orange on the action button is a bite only while WAITING; elsewhere
-        // it is the casting "Lepas!" button.
-        val raw = when {
-            base == GameState.RESULT -> GameState.RESULT
-            orange && lastNonOrange == GameState.WAITING -> GameState.WAITING
-            orange -> GameState.CASTING
-            else -> base
-        }
-        if (!orange) lastNonOrange = raw
+        // Satu panggilan JNI menjalankan detectState + isBite + readBar sekaligus.
+        // Kalau `.so` tidak tersedia (ABI lain), jalur Kotlin di bawah dipakai
+        // apa adanya. `previousState` = state terkonfirmasi frame sebelumnya,
+        // sama seperti `readBar` yang tetap jalan saat state masih MINIGAME.
         val previousState = lastConfirmedState
-        val state = stabilizer.update(raw)
-        lastConfirmedState = state
-        val bar = if (raw == GameState.MINIGAME || state == GameState.MINIGAME) {
-            detector.readBar(frame)
+        val nativeResult = if (FrameVisionNative.loaded) {
+            FrameVisionNative.analyze(
+                frame.argb,
+                frame.width,
+                frame.height,
+                calibratedButtonRoiNative,
+                lastNonOrange?.ordinal ?: -1,
+                previousState?.ordinal ?: -1,
+                nativeCal,
+            )
         } else {
             null
+        }
+        val orange: Boolean
+        val raw: GameState?
+        if (nativeResult != null) {
+            raw = GameState.entries.getOrNull(nativeResult[0].toInt())
+            orange = nativeResult[1] != 0.0
+        } else {
+            val base = detector.detectState(frame, calibratedButtonRoi)
+            orange = detector.isBite(frame, calibratedButtonRoi)
+            // Orange on the action button is a bite only while WAITING; elsewhere
+            // it is the casting "Lepas!" button.
+            raw = when {
+                base == GameState.RESULT -> GameState.RESULT
+                orange && lastNonOrange == GameState.WAITING -> GameState.WAITING
+                orange -> GameState.CASTING
+                else -> base
+            }
+        }
+        if (!orange) lastNonOrange = raw
+        val state = stabilizer.update(raw)
+        lastConfirmedState = state
+        val bar = when {
+            raw != GameState.MINIGAME && state != GameState.MINIGAME -> null
+            nativeResult != null && nativeResult[2] >= 0.0 -> BarReading(
+                boxTop = nativeResult[2].toInt(),
+                boxBottom = nativeResult[3].toInt(),
+                fishY = nativeResult[4].takeIf { it >= 0.0 }?.toInt(),
+                boxConfidence = nativeResult[5].toFloat(),
+                fishConfidence = nativeResult[6].toFloat(),
+            )
+            nativeResult != null -> null
+            else -> detector.readBar(frame)
         }
         val castFill = if (castActive || castPlanner.startMs >= 0L || state == GameState.CASTING) {
             castRatio

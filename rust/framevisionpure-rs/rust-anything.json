@@ -1,0 +1,76 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "app/src/main/java/com/fishbot/vision/FrameVisionPure.kt",
+  "language": "kotlin",
+  "kind": "ffi",
+  "crate_name": "framevisionpure-rs",
+  "exports": [
+    {
+      "name": "analyze",
+      "file": "app/src/main/java/com/fishbot/vision/FrameVisionPure.kt",
+      "line": 30,
+      "params": [
+        {
+          "name": "argb",
+          "ts_type": "int[]",
+          "optional": false,
+          "rest": false,
+          "native_type": "int[]"
+        },
+        {
+          "name": "width",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "height",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "buttonRoi",
+          "ts_type": "number[]",
+          "optional": false,
+          "rest": false,
+          "native_type": "double[]"
+        },
+        {
+          "name": "lastNonOrange",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "previousState",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "cal",
+          "ts_type": "number[]",
+          "optional": false,
+          "rest": false,
+          "native_type": "double[]"
+        }
+      ],
+      "returns": "number[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "double[]",
+      "prototype": "com.fishbot.vision.FrameVisionPure.analyze(IntArray argb, Int width, Int height, DoubleArray buttonRoi, Int lastNonOrange, Int previousState, DoubleArray cal)"
+    }
+  ],
+  "classes": [],
+  "js_only": [],
+  "end_state": "bindings"
+}

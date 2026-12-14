@@ -1,0 +1,23 @@
+[package]
+name = "framevision-jni"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.97"
+publish = false
+description = "JNI tipis di atas framevisionpure-rs: tanpa JSON, tanpa salinan piksel"
+
+[lib]
+name = "framevisionjni"
+crate-type = ["cdylib"]
+
+[dependencies]
+jni = "0.21"
+framevisionpure-rs = { path = "../framevisionpure-rs", default-features = false }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }

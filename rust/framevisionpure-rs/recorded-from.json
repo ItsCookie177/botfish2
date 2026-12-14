@@ -1,0 +1,47 @@
+{
+  "unit": "app/src/main/java/com/fishbot/vision/FrameVisionPure.kt",
+  "files": 1,
+  "fingerprint": "059abdea816b9962",
+  "file_sha256": {
+    "app/src/main/java/com/fishbot/vision/FrameVisionPure.kt": "af00cf9394d5936dc060f758829cd26cafab9917fd51339075049fe678c053bd"
+  },
+  "closure": 2,
+  "loosened": {
+    "float_tolerance": null,
+    "ignore_key_order": false,
+    "messages": false,
+    "no_messages": false
+  },
+  "time_zone": {
+    "TZ": null,
+    "localtime": null
+  },
+  "locale": {
+    "LC_ALL": null,
+    "LC_CTYPE": null,
+    "LC_MESSAGES": null,
+    "LANG": "en_US.UTF-8"
+  },
+  "cases": 9,
+  "cases_hash": "a8decd10d087a873",
+  "generated": 43,
+  "dropped": 0,
+  "inapplicable": 34,
+  "explored": [],
+  "sources": true,
+  "runtime": {
+    "program": "java",
+    "version": "openjdk version \"21.0.13.1\" 2026-11-17"
+  },
+  "invocation": {
+    "args": [
+      "record",
+      "rust/framevisionpure-rs",
+      "--count",
+      "4",
+      "--inputs",
+      "/data/data/com.termux/files/home/.cache/fishbot-pure-stubs/inputs-framevision.jsonl"
+    ],
+    "cwd": "../.."
+  }
+}

@@ -9,3 +9,8 @@ captures/
 .cxx/
 *.apk
 *.aab
+
+# Rust: target dir, dan .so hasil build CI (dibuat ulang tiap build)
+rust/*/target/
+app/src/main/jniLibs/
+rust/*/bench/out/
