@@ -64,23 +64,28 @@ adb logcat -s FishBot
   setelah Deteksi HUD supaya service yang sedang jalan ikut ter-update.
 - Unit test: `OverlayMathTest`, `ButtonDetectorTest` (fixture IDLE +
   sintetis). Total 96 test lulus di CI.
-- CI `.github/workflows/build.yml` hijau untuk debug, test, dan release
-  sampai commit `c85b3d9`.
-- Masalah terbuka: user melaporkan tap bot saat IDLE masih di posisi
-  awal setelah Deteksi HUD. Titik hasil deteksi vs titik yang dipakai tap
-  belum terverifikasi karena `adb` tidak tersedia di environment user.
+- Migrasi Rust tahap vision: `FrameVisionPure.analyze` dan
+  `BigBiteDetector.scan` punya port Rust (`rust/framevisionpure-rs`,
+  `rust/bigbitepure-rs`) plus JNI tangan sendiri di
+  `rust/framevision-jni` (`libframevisionjni.so`, arm64-v8a).
+  `CaptureService` / `CaptureEngine` memakai JNI kalau `.so` termuat dan
+  buffer direct, lalu fallback ke Kotlin. Versi 1.11.0 (code 21).
+- `ByteBuffer` tidak bisa lewat wire JSON rust-anything, jadi adapter
+  rekaman `BigBitePure` mengirim base64; jalur produksi tetap JNI tanpa
+  salinan.
+- Masalah tap IDLE sudah ditutup: setelah Deteksi HUD, tap mengikuti
+  `Roi.Button` terverifikasi normal di HP.
 
 ## Langkah selanjutnya
-1. Verifikasi Deteksi HUD: catat koordinat `(x%, y%)` di pesan sukses dan
-   posisi ring kuning. Bandingkan dengan `Calibration.Default.holdPoint`
-   (sekitar 91.3%, 81.4%) dan dengan titik tap aktual.
-2. Kalau ring sudah di tombol tapi tap masih default, cek build yang
-   terpasang (`c85b3d9`) dan jalur action (`CaptureBus.buttonPoint` /
-   `ReleasePrefs.calibrationFlow`). Kalau ring salah, perbaiki
-   `ButtonDetector` (kemungkinan false positive elemen biru lain).
-3. Setelah tap IDLE mengikuti HUD, tes siklus penuh di HP: IDLE -> cast ->
-   WAITING -> bite -> MINIGAME -> RESULT, lalu lanjut tahap berikutnya di
-   SPEC.md.
+1. Cek SPEC.md tahap berikutnya dan pilih unit Rust berikutnya (calon:
+   `CastBarReader.read` atau `BagDetector`), satu unit per putaran dengan
+   pola yang sama: adapter primitif -> record -> port -> diff -> bench ->
+   JNI.
+2. Tes siklus penuh di HP: IDLE -> cast -> WAITING -> bite -> MINIGAME ->
+   RESULT, lalu lanjut tahap berikutnya di SPEC.md.
+3. Kalau ada bug tap/overlay, cek dulu APK terpasang memuat
+   `libframevisionjni.so` (log `libframevisionjni tidak tersedia` = jalur
+   Kotlin).
 
 ## Konteks device
 Isi di SPEC.md bagian "Info device". Kalau RootBackend error, minta

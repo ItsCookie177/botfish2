@@ -17,6 +17,7 @@ import android.view.Display
 import com.fishbot.control.CastTuning
 import com.fishbot.vision.BigBiteCandidate
 import com.fishbot.vision.BigBiteDetector
+import com.fishbot.vision.BigBiteNative
 import com.fishbot.vision.Calibration
 import com.fishbot.vision.CastBarReader
 import com.fishbot.vision.ExcludedBigBite
@@ -51,6 +52,9 @@ class CaptureEngine(
     }
 
     private val bigBiteDetector = BigBiteDetector()
+
+    /** Zona HUD yang dilewati pada scan big bite terakhir. */
+    private var lastExcluded: List<ExcludedBigBite> = emptyList()
 
     @Volatile
     private var bigBiteScan = false
@@ -264,12 +268,30 @@ class CaptureEngine(
             CastBarReader.read(buffer, pixelStride, rowStride, roi, fullRows)
         }.getOrNull()
         bitmap.copyPixelsFromBuffer(buffer)
-        val bigBite = if (bigBiteScan) {
-            bigBiteDetector.scan(buffer, pixelStride, rowStride, width, height)
+        // Jalur JNI membaca direct buffer tanpa salinan; fallback Kotlin dipakai
+        // bila `.so` tidak tersedia.
+        val nativeBigBite = if (bigBiteScan && BigBiteNative.loaded && buffer.isDirect) {
+            // Kalau JNI melempar, frame ini jatuh ke jalur Kotlin, bukan
+            // mematikan loop capture.
+            runCatching {
+                BigBiteNative.scan(buffer, pixelStride, rowStride, width, height)
+            }.getOrNull()
         } else {
             null
         }
-        val excluded = if (bigBiteDebug) bigBiteDetector.excludedSnapshot() else emptyList()
+        val bigBite: BigBiteCandidate?
+        if (nativeBigBite != null) {
+            bigBite = BigBiteNative.candidateOf(nativeBigBite, width, height)
+            lastExcluded = BigBiteNative.excludedOf(nativeBigBite)
+        } else {
+            bigBite = if (bigBiteScan) {
+                bigBiteDetector.scan(buffer, pixelStride, rowStride, width, height)
+            } else {
+                null
+            }
+            if (bigBiteScan) lastExcluded = bigBiteDetector.excludedSnapshot()
+        }
+        val excluded = if (bigBiteDebug) lastExcluded else emptyList()
         val out = pixels!!
         bitmap.getPixels(out, 0, width, 0, 0, width, height)
         if (bigBite != null && bigBiteDebug) {

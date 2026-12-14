@@ -38,6 +38,7 @@ jobs:
           # cargo-ndk ikut menyalin cdylib crate port (dipakai harness), tidak
           # perlu masuk APK.
           rm -f ../../app/src/main/jniLibs/arm64-v8a/libframevisionpure_rs.so
+          rm -f ../../app/src/main/jniLibs/arm64-v8a/libbigbitepure_rs.so
           ls -la ../../app/src/main/jniLibs/arm64-v8a
 
       - name: Benchmark JNI (host)
@@ -47,6 +48,8 @@ jobs:
             rust/framevision-jni/bench/com/fishbot/vision/*.java
           java -Djava.library.path=rust/framevision-jni/target/release \
             -cp rust/framevision-jni/bench/out com.fishbot.vision.Bench | tee bench-jni.txt
+          java -Djava.library.path=rust/framevision-jni/target/release \
+            -cp rust/framevision-jni/bench/out com.fishbot.vision.BigBiteBench | tee bench-bigbite.txt
 
       - name: Build debug + unit tests
         run: ./gradlew assembleDebug test --stacktrace
@@ -105,6 +108,7 @@ jobs:
           path: |
             app/src/main/jniLibs/arm64-v8a/libframevisionjni.so
             bench-jni.txt
+            bench-bigbite.txt
           if-no-files-found: error
 
       - name: Upload test report

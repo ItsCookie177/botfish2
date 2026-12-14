@@ -1,0 +1,61 @@
+{
+  "schema": "rust-anything/bridge@1",
+  "root": "../..",
+  "unit": "app/src/main/java/com/fishbot/vision/BigBitePure.kt",
+  "language": "kotlin",
+  "kind": "ffi",
+  "crate_name": "bigbitepure-rs",
+  "exports": [
+    {
+      "name": "scan",
+      "file": "app/src/main/java/com/fishbot/vision/BigBitePure.kt",
+      "line": 26,
+      "params": [
+        {
+          "name": "bytesBase64",
+          "ts_type": "string",
+          "optional": false,
+          "rest": false,
+          "native_type": "String"
+        },
+        {
+          "name": "pixelStride",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "rowStride",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "width",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        },
+        {
+          "name": "height",
+          "ts_type": "int",
+          "optional": false,
+          "rest": false,
+          "native_type": "int"
+        }
+      ],
+      "returns": "number[]",
+      "is_async": false,
+      "is_generator": false,
+      "type_params": [],
+      "uses_instanceof": false,
+      "native_return": "double[]",
+      "prototype": "com.fishbot.vision.BigBitePure.scan(String bytesBase64, Int pixelStride, Int rowStride, Int width, Int height)"
+    }
+  ],
+  "classes": [],
+  "js_only": []
+}

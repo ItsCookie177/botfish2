@@ -1,13 +1,17 @@
-//! JNI tangan sendiri untuk `FrameVisionPure.analyze`.
+//! JNI tangan sendiri untuk vision Rust: `FrameVisionPure.analyze` dan
+//! `BigBitePure.scan`.
 //!
 //! Bedanya dengan binding rust-anything: tidak ada JSON. `IntArray` dibaca
-//! lewat `GetPrimitiveArrayCritical` (tanpa salin), hasilnya ditulis ke
-//! `double[]` baru. Biaya per panggilan jatuh dari ~1,6 ms ke mikrodetik.
+//! lewat `GetPrimitiveArrayCritical`, `ByteBuffer` langsung lewat alamat
+//! direct buffer (tanpa salin), hasilnya ditulis ke `double[]` baru. Biaya per
+//! panggilan jatuh dari ~1,6 ms ke mikrodetik.
 
+use bigbitepure_rs::port::Scanner;
 use framevisionpure_rs::port::core_api;
 use jni::JNIEnv;
-use jni::objects::{JClass, JDoubleArray, JIntArray, ReleaseMode};
+use jni::objects::{JByteBuffer, JClass, JDoubleArray, JIntArray, ReleaseMode};
 use jni::sys::{jdoubleArray, jint};
+use std::sync::{Mutex, OnceLock};
 
 /// `com.fishbot.vision.FrameVisionNative.analyze(IntArray, Int, Int, DoubleArray, Int, Int, DoubleArray)`.
 #[unsafe(no_mangle)]
@@ -32,25 +36,30 @@ pub extern "system" fn Java_com_fishbot_vision_FrameVisionNative_analyze<'local>
         previous_state,
         &cal,
     ) {
-        Ok(values) => match env.new_double_array(values.len() as i32) {
-            Ok(out) => match env.set_double_array_region(&out, 0, &values) {
-                Ok(()) => out.into_raw(),
-                Err(err) => {
-                    let _ = env.throw_new("java/lang/IllegalStateException", format!("JNI: {err}"));
-                    std::ptr::null_mut()
-                }
-            },
-            Err(err) => {
-                let _ = env.throw_new("java/lang/IllegalStateException", format!("JNI: {err}"));
-                std::ptr::null_mut()
-            }
-        },
+        Ok(values) => to_double_array(&mut env, &values),
         // Sama seperti adapter Kotlin: `require` melempar IllegalArgumentException.
         Err(message) => {
-            let text = message
-                .strip_prefix("IllegalArgumentException: ")
-                .unwrap_or(&message);
-            let _ = env.throw_new("java/lang/IllegalArgumentException", text);
+            throw(&mut env, "java/lang/IllegalArgumentException", &message);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+/// `com.fishbot.vision.BigBiteNative.scan(ByteBuffer, Int, Int, Int, Int)`.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_fishbot_vision_BigBiteNative_scan<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    buffer: JByteBuffer<'local>,
+    pixel_stride: jint,
+    row_stride: jint,
+    width: jint,
+    height: jint,
+) -> jdoubleArray {
+    match big_bite_scan(&mut env, &buffer, pixel_stride, row_stride, width, height) {
+        Ok(values) => to_double_array(&mut env, &values),
+        Err(message) => {
+            throw(&mut env, "java/lang/IllegalArgumentException", &message);
             std::ptr::null_mut()
         }
     }
@@ -88,6 +97,68 @@ fn analyze(
         )
     };
     out
+}
+
+fn big_bite_scan(
+    env: &mut JNIEnv<'_>,
+    buffer: &JByteBuffer<'_>,
+    pixel_stride: jint,
+    row_stride: jint,
+    width: jint,
+    height: jint,
+) -> Result<Vec<f64>, String> {
+    let capacity = env
+        .get_direct_buffer_capacity(buffer)
+        .map_err(|err| format!("JNI: {err}"))?;
+    let address = env
+        .get_direct_buffer_address(buffer)
+        .map_err(|err| format!("JNI: {err}"))?;
+    if address.is_null() {
+        return Err("IllegalArgumentException: buffer bukan direct buffer".to_string());
+    }
+    // SAFETY: alamat dan kapasitas datang dari direct buffer yang hidup selama
+    // panggilan ini; slice hanya dibaca dan tidak melewati `capacity`.
+    let bytes = unsafe { std::slice::from_raw_parts(address, capacity) };
+    let cell = scanner();
+    let mut guard = cell
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.scan(
+        bytes,
+        pixel_stride as i64,
+        row_stride as i64,
+        width as i64,
+        height as i64,
+    )
+}
+
+/// Buffer turunan 4x dipakai ulang antar frame; umurnya tidak memengaruhi hasil.
+fn scanner() -> &'static Mutex<Scanner> {
+    static SCANNER: OnceLock<Mutex<Scanner>> = OnceLock::new();
+    SCANNER.get_or_init(|| Mutex::new(Scanner::new()))
+}
+
+fn to_double_array(env: &mut JNIEnv<'_>, values: &[f64]) -> jdoubleArray {
+    match env.new_double_array(values.len() as i32) {
+        Ok(out) => match env.set_double_array_region(&out, 0, values) {
+            Ok(()) => out.into_raw(),
+            Err(err) => {
+                throw(env, "java/lang/IllegalStateException", &format!("JNI: {err}"));
+                std::ptr::null_mut()
+            }
+        },
+        Err(err) => {
+            throw(env, "java/lang/IllegalStateException", &format!("JNI: {err}"));
+            std::ptr::null_mut()
+        }
+    }
+}
+
+fn throw(env: &mut JNIEnv<'_>, class: &str, message: &str) {
+    let text = message
+        .strip_prefix("IllegalArgumentException: ")
+        .unwrap_or(message);
+    let _ = env.throw_new(class, text);
 }
 
 fn copy_doubles(env: &mut JNIEnv<'_>, array: &JDoubleArray<'_>) -> Result<Vec<f64>, String> {

@@ -1,6 +1,6 @@
 # Rust migration plan: botfish2 (Kotlin)
 
-1 package, 74 source files (11900 lines), 18 test files, 0 UI files, grouped into 10 units.
+1 package, 78 source files (12160 lines), 18 test files, 0 UI files, grouped into 10 units.
 
 | Ready | Caution | Blocked | Keep in source language |
 | ---: | ---: | ---: | ---: |
@@ -21,11 +21,11 @@ Packages come after the workspace packages they use. Inside a package, port by w
 | 0 | `app/src/release/java/com/fishbot/control/` | blocked | 6 | 90 | JNI | Null references (1) |
 | 0 | `app/src/main/java/com/fishbot/` | blocked | 25 | 68 | JNI | Class inheritance (1); Callback-shaped APIs (1) |
 | 0 | `app/src/debug/java/com/fishbot/control/` | blocked | 90 | 26 | JNI | Callback-shaped APIs (2); Integer width and overflow (2) |
-| 0 | `app/src/main/java/com/fishbot/control/` | blocked | 2031 | 0 | JNI | String offsets and slicing (2); Integer width and overflow (200) |
+| 0 | `app/src/main/java/com/fishbot/control/` | blocked | 2252 | 0 | JNI | String offsets and slicing (2); Integer width and overflow (224) |
 | 0 | `app/src/main/java/com/fishbot/input/` | blocked | 583 | 0 | JNI | Concurrency (15); Null references (12) |
 | 1 | `app/src/release/java/com/fishbot/capture/` | blocked | 8 | 80 | JNI | - |
 | 1 | `app/src/debug/java/com/fishbot/capture/` | blocked | 26 | 59 | JNI | Integer width and overflow (11); Clock and random numbers (1) |
-| 1 | `app/src/main/java/com/fishbot/capture/` | blocked | 8265 | 0 | JNI | String offsets and slicing (4); Integer width and overflow (166) |
+| 1 | `app/src/main/java/com/fishbot/capture/` | blocked | 8304 | 0 | JNI | String offsets and slicing (4); Integer width and overflow (172) |
 | 2 | `app/src/debug/java/com/fishbot/overlay/` | blocked | 630 | 0 | JNI | Integer width and overflow (65); Null references (17) |
 | 2 | `app/src/debug/java/com/fishbot/ui/` | blocked | 236 | 0 | JNI | Integer width and overflow (14); Division and modulo (9) |
 
@@ -34,7 +34,7 @@ Packages come after the workspace packages they use. Inside a package, port by w
 | Package | Units | Rust | Fit | Note |
 | --- | ---: | --- | --- | --- |
 | `android.content` | 9 | - | none | The Android framework is the platform the port runs under, not a library it replaces. |
-| `android.util` | 7 | - | none | The Android framework is the platform the port runs under, not a library it replaces. |
+| `android.util` | 8 | - | none | The Android framework is the platform the port runs under, not a library it replaces. |
 | `android.graphics` | 6 | - | none | The Android framework is the platform the port runs under, not a library it replaces. |
 | `android.os` | 6 | - | none | The Android framework is the platform the port runs under, not a library it replaces. |
 | `android.view` | 4 | - | none | The Android framework is the platform the port runs under, not a library it replaces. |
