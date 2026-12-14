@@ -35,6 +35,9 @@ jobs:
           # ke crate-nya; `-o` menulis ke jniLibs di root repo.
           cd rust/framevision-jni
           cargo ndk -t arm64-v8a -o ../../app/src/main/jniLibs build --release
+          # cargo-ndk ikut menyalin cdylib crate port (dipakai harness), tidak
+          # perlu masuk APK.
+          rm -f ../../app/src/main/jniLibs/arm64-v8a/libframevisionpure_rs.so
           ls -la ../../app/src/main/jniLibs/arm64-v8a
 
       - name: Benchmark JNI (host)

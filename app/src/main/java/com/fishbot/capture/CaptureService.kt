@@ -168,7 +168,12 @@ class CaptureService : Service(), CaptureEngine.Listener {
                     calibratedHoldPoint = point
                     calibratedButtonRoi = cal.button.toNormRect()
                     calibratedButtonRoiNative = cal.button.toNormRect().let {
-                        doubleArrayOf(it.left, it.top, it.right, it.bottom)
+                        doubleArrayOf(
+                            it.left.toDouble(),
+                            it.top.toDouble(),
+                            it.right.toDouble(),
+                            it.bottom.toDouble(),
+                        )
                     }
                     calibratedBagRoi = cal.bag.toNormRect()
                     CaptureBus.buttonPoint.value = point
