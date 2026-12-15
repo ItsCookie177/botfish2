@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,6 +24,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -694,52 +698,21 @@ private fun PanelSubTabs(
     onSelect: (Int) -> Unit,
 ) {
     val palette = LocalOverlayPalette.current
+    val list = rememberLazyListState()
+    // Tab aktif digulir ke area terlihat saat berpindah atau panel menyempit.
+    LaunchedEffect(selectedIndex) {
+        runCatching { list.animateScrollToItem(selectedIndex) }
+    }
     Column(Modifier.fillMaxWidth()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp),
+        LazyRow(
+            state = list,
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            options.forEachIndexed { index, label ->
-                val selected = index == selectedIndex
-                val interaction = remember { MutableInteractionSource() }
-                Box(
-                    Modifier
-                        .heightIn(min = OverlayTokens.NAV_ITEM_MIN_DP.dp)
-                        .overlayPress(interaction)
-                        .clip(RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp))
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = null,
-                            role = Role.Tab,
-                            onClick = { onSelect(index) },
-                        )
-                        .semantics {
-                            contentDescription = label
-                            this.selected = selected
-                            stateDescription = if (selected) "Dipilih" else "Tidak dipilih"
-                        }
-                        .padding(horizontal = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        label,
-                        color = if (selected) palette.onSurface else palette.onSurface2,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                    if (selected) {
-                        Box(
-                            Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .height(2.dp)
-                                .background(FishTokens.Accent),
-                        )
-                    }
-                }
+            itemsIndexed(options) { index, label ->
+                PanelSubTab(label, index == selectedIndex) { onSelect(index) }
             }
         }
         Box(
@@ -747,6 +720,51 @@ private fun PanelSubTabs(
                 .fillMaxWidth()
                 .height(OverlayTokens.PANEL_BORDER_DP.dp)
                 .background(palette.outline),
+        )
+    }
+}
+
+/**
+ * Satu tab selebar teksnya sendiri. Garis bawah digambar, bukan view anak,
+ * supaya lebar tab tidak ikut melebar mengikuti baris.
+ */
+@Composable
+private fun PanelSubTab(label: String, selected: Boolean, onClick: () -> Unit) {
+    val palette = LocalOverlayPalette.current
+    val interaction = remember { MutableInteractionSource() }
+    val underline = if (selected) FishTokens.Accent else Color.Transparent
+    Box(
+        Modifier
+            .heightIn(min = OverlayTokens.NAV_ITEM_MIN_DP.dp)
+            .overlayPress(interaction)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .drawBehind {
+                val line = 2.dp.toPx()
+                drawRect(
+                    color = underline,
+                    topLeft = Offset(0f, size.height - line),
+                    size = Size(size.width, line),
+                )
+            }
+            .padding(horizontal = 12.dp)
+            .semantics {
+                contentDescription = label
+                this.selected = selected
+                stateDescription = if (selected) "Dipilih" else "Tidak dipilih"
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            color = if (selected) palette.onSurface else palette.onSurface2,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
         )
     }
 }
@@ -1066,12 +1084,30 @@ private fun PillSettings(
     onFadeIdle: (Boolean) -> Unit,
 ) {
     val palette = LocalOverlayPalette.current
-    SettingRow("Ukuran pil", null) {
+    // Label di atas, segmen selebar isinya di bawah: baris sempit tidak memotong teks.
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp))
+            .background(palette.surface2)
+            .border(
+                OverlayTokens.TILE_BORDER_DP.dp,
+                palette.outline,
+                RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp),
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            "Ukuran pil",
+            color = palette.onSurface,
+            fontSize = OverlayTokens.SETTING_LABEL_SP.sp,
+            fontWeight = FontWeight.ExtraBold,
+        )
+        Spacer(Modifier.height(4.dp))
         SegmentedControl(
             options = PillSize.entries.map { it.name.lowercase().replaceFirstChar(Char::uppercase) },
             selectedIndex = settings.pillSize.ordinal,
             onSelect = { onPillSize(PillSize.entries[it]) },
-            modifier = Modifier.width(132.dp),
         )
     }
     Text(
@@ -1081,10 +1117,10 @@ private fun PillSettings(
         modifier = Modifier.padding(start = 4.dp, top = 2.dp),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        ToggleChip("Timer", settings.showTimer, onShowTimer, Modifier.weight(1f))
-        ToggleChip("Statistik", settings.showStats, onShowStats, Modifier.weight(1f))
+        ToggleChip("Timer", settings.showTimer, onShowTimer)
+        ToggleChip("Statistik", settings.showStats, onShowStats)
     }
-    ToggleChip("Tombol bot", settings.showBotButton, onShowBot, Modifier.fillMaxWidth())
+    ToggleChip("Tombol bot", settings.showBotButton, onShowBot)
     SettingRow("Pudar saat diam", "Memudar setelah 3 detik") {
         FishSwitch(settings.fadeIdle, onFadeIdle, description = "Pudar saat diam")
     }

@@ -393,9 +393,9 @@ fun SegmentedControl(
             val selected = index == selectedIndex
             val shape = RoundedCornerShape(OverlayTokens.SEG_ITEM_RADIUS_DP.dp)
             val interaction = remember(label) { MutableInteractionSource() }
+            // Segmen selebar isinya; tidak dibagi rata supaya teks tidak terpotong.
             Box(
                 modifier = Modifier
-                    .weight(1f)
                     .heightIn(min = OverlayTokens.SEG_ITEM_MIN_DP.dp)
                     .overlayPress(interaction)
                     .overlayFocusRing(shape)
@@ -419,7 +419,7 @@ fun SegmentedControl(
                         this.selected = selected
                         stateDescription = if (selected) "Dipilih" else "Tidak dipilih"
                     }
-                    .padding(horizontal = 6.dp),
+                    .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
