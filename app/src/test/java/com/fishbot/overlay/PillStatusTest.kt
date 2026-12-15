@@ -19,48 +19,56 @@ class PillStatusTest {
     }
 
     @Test
-    fun statusColorsMatchSpec() {
-        assertEquals(Color(0xFF93A1AE), PillStyles.Off.tint)
-        assertEquals(Color(0xFF7F8FA0), PillStyles.Off.rim)
-        assertEquals(0.40f, PillStyles.Off.glowAlpha, 0.001f)
+    fun statusColorsMatchLauncherSpec() {
+        val off = PillStyles.style(PillStatus.OFF, OverlayTheme.Launcher)
+        assertEquals(Color(0xFF2B2B31), off.border)
+        assertEquals(0f, off.ringAlpha, 0.001f)
 
-        assertEquals(Color(0xFF47A851), PillStyles.On.tint)
-        assertEquals(0.42f, PillStyles.On.glowAlpha, 0.001f)
+        val on = PillStyles.style(PillStatus.ON, OverlayTheme.Launcher)
+        assertEquals(Color(0xFFECECF1), on.border)
+        assertEquals(Color(0xFFECECF1), on.ring)
+        assertEquals(0.22f, on.ringAlpha, 0.001f)
 
-        assertEquals(Color(0xFFF5A623), PillStyles.Error.tint)
-        assertEquals(0.50f, PillStyles.Error.glowAlpha, 0.001f)
+        val error = PillStyles.style(PillStatus.ERROR, OverlayTheme.Launcher)
+        assertEquals(Color(0xFFF5A623), error.border)
+        assertEquals(0.22f, error.ringAlpha, 0.001f)
 
-        assertEquals(Color(0xFFF8D2CB), OverlayTheme.BagBorder)
-        assertEquals(Color(0xFF8F2A20), PillStyles.Full.rim)
-        assertEquals(Color(0xFFB8392B), PillStyles.Full.glow)
-        assertEquals(0.50f, PillStyles.Full.glowAlpha, 0.001f)
+        val full = PillStyles.style(PillStatus.FULL, OverlayTheme.Launcher)
+        assertEquals(1f, full.border.red, 0.001f)
+        assertEquals(0.25f, full.border.alpha, 0.001f)
+        assertEquals(Color(0xFFEE6A55), full.ring)
+        assertEquals(Color(0xFFEE6A55), OverlayTheme.DangerLight)
+        assertEquals(Color(0xFFB8392B), OverlayTheme.DangerDark)
     }
 
     @Test
-    fun errorGradientKeepsPrimaryTextReadableOnEveryTheme() {
-        // mix(a, b, t) = a*(1-t) + b*t; top = surface 94% + white, bottom = surface 68% + tint.
-        val themes = listOf(OverlayTheme.Krem, OverlayTheme.Gelap, OverlayTheme.Laut)
-        themes.forEach { palette ->
-            val top = PillStyles.mix(palette.surface, Color.White, 0.06f)
-            val bottom = PillStyles.mix(palette.surface, PillStyles.Error.tint, 0.32f)
-            assertTrue(
-                "teks utama di atas gradient error harus >= 4.5:1",
-                contrast(palette.onSurface, top) >= 4.5,
-            )
-            assertTrue(
-                "teks utama di bawah gradient error harus >= 4.5:1",
-                contrast(palette.onSurface, bottom) >= 4.5,
-            )
+    fun launcherIsDefaultAndUsesNeutralTokens() {
+        assertEquals(OverlayThemeName.LAUNCHER, OverlayThemeName.entries.first())
+        assertEquals(OverlayThemeName.LAUNCHER, OverlaySettings().theme)
+        val palette = OverlayTheme.Launcher
+        assertEquals(Color(0xFF18181C), palette.surface)
+        assertEquals(Color(0xFF2B2B31), palette.surface2)
+        assertEquals(Color(0xFF2B2B31), palette.outline)
+        assertEquals(Color(0xFFF2F2F5), palette.onSurface)
+        assertEquals(Color(0xFF9A9AA6), palette.onSurface2)
+        assertEquals(Color(0xFF3B3B44), palette.track)
+        assertEquals(Color(0xFFECECF1), palette.accent)
+        assertEquals(Color(0xFFCFCFD8), palette.accentDeep)
+        assertEquals(Color(0xFF111111), palette.onAccent)
+        listOf(
+            OverlayThemeName.KREM to OverlayTheme.Krem,
+            OverlayThemeName.GELAP to OverlayTheme.Gelap,
+            OverlayThemeName.LAUT to OverlayTheme.Laut,
+        ).forEach { (name, theme) ->
+            assertEquals(theme, OverlayTheme.palette(name))
         }
-        // Nilai acuan yang sudah diverifikasi saat desain.
-        val kremTop = PillStyles.mix(OverlayTheme.Krem.surface, Color.White, 0.06f)
-        val kremBottom = PillStyles.mix(
-            OverlayTheme.Krem.surface,
-            PillStyles.Error.tint,
-            0.32f,
-        )
-        assertEquals(10.6, contrast(OverlayTheme.Krem.onSurface, kremTop), 0.1)
-        assertEquals(8.6, contrast(OverlayTheme.Krem.onSurface, kremBottom), 0.1)
+    }
+
+    @Test
+    fun launcherTextStaysReadableOnSurface() {
+        val palette = OverlayTheme.Launcher
+        assertTrue(contrast(palette.onSurface, palette.surface) >= 4.5)
+        assertTrue(contrast(palette.onAccent, palette.accent) >= 4.5)
     }
 
     @Test
@@ -73,18 +81,30 @@ class PillStatusTest {
     }
 
     @Test
-    fun spacingAndAnimationTokensMatchRevision() {
-        assertEquals(8, OverlayTokens.PILL_SECTION_GAP_DP)
-        assertEquals(4, OverlayTokens.PILL_STAT_GAP_DP)
-        assertEquals(8, OverlayTokens.PILL_CHIP_PADDING_DP)
+    fun spacingAndAnimationTokensMatchLauncherRevision() {
+        assertEquals(1, OverlayTokens.PILL_BORDER_DP)
+        assertEquals(4, OverlayTokens.PILL_PADDING_DP)
         assertEquals(5, OverlayTokens.PILL_BORDER_DP + OverlayTokens.PILL_PADDING_DP)
+        assertEquals(30, OverlayTokens.PILL_SHADOW_DP)
+        assertEquals(10, OverlayTokens.PILL_SHADOW_OFFSET_DP)
+        assertEquals(0.50f, OverlayTokens.PILL_SHADOW_ALPHA, 0.001f)
+        assertEquals(3, OverlayTokens.PILL_RING_DP)
+        assertEquals(0.22f, OverlayTokens.PILL_RING_ALPHA, 0.001f)
+        assertEquals(6, OverlayTokens.PILL_PULSE_RING_DP)
+        assertEquals(0.35f, OverlayTokens.PILL_PULSE_RING_ALPHA, 0.001f)
+
+        assertEquals(44, OverlayTokens.PILL_SMALL_HEIGHT_DP)
+        assertEquals(34, OverlayTokens.PILL_SMALL_BUTTON_DP)
+        assertEquals(52, OverlayTokens.PILL_MEDIUM_HEIGHT_DP)
+        assertEquals(42, OverlayTokens.PILL_MEDIUM_BUTTON_DP)
+        assertEquals(58, OverlayTokens.PILL_LARGE_HEIGHT_DP)
+        assertEquals(48, OverlayTokens.PILL_LARGE_BUTTON_DP)
+        assertEquals(48, OverlayTokens.PILL_TOUCH_DP)
 
         assertEquals(120, OverlayTokens.DURATION_FAST_MS)
         assertEquals(240, OverlayTokens.DURATION_BASE_MS)
         assertEquals(4, OverlayTokens.PILL_TEXT_BLUR_DP)
         assertEquals(6, OverlayTokens.PILL_TEXT_RISE_DP)
-        assertEquals(4, OverlayTokens.PILL_RIM_OFFSET_DP)
-        assertEquals(9, OverlayTokens.PILL_GLOW_DP)
     }
 
     private fun contrast(a: Color, b: Color): Double {

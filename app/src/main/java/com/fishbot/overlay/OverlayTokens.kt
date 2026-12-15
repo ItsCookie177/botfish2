@@ -18,7 +18,7 @@ object OverlayTokens {
     const val BUTTON_BORDER_DP = FishTokens.BORDER_DP
     const val TILE_BORDER_DP = FishTokens.BORDER_DP
     const val PANEL_BORDER_DP = FishTokens.BORDER_DP
-    const val PILL_BORDER_DP = 3
+    const val PILL_BORDER_DP = 1
     const val TOUCH_TARGET_DP = 48
     const val DISABLED_ALPHA = 0.45f
     const val PRESS_SCALE = 0.94f
@@ -119,7 +119,7 @@ object OverlayTokens {
     const val PILL_LARGE_TIMER_SP = 15f
     const val PILL_LARGE_STAGE_SP = 11f
     const val PILL_LARGE_CHIP_DP = 32
-    const val PILL_PADDING_DP = 2
+    const val PILL_PADDING_DP = 4
     const val PILL_BLUR_STEPS = 6
     const val PILL_TOUCH_DP = 48
     const val PILL_ICON_DP = 20
@@ -129,8 +129,13 @@ object OverlayTokens {
     const val PILL_CHIP_PADDING_DP = 8
     const val PILL_CHIP_RADIUS_DP = 14
     const val PILL_OUTER_PAD_DP = 10
-    const val PILL_GLOW_DP = 9
-    const val PILL_RIM_OFFSET_DP = 4
+    const val PILL_SHADOW_DP = 30
+    const val PILL_SHADOW_OFFSET_DP = 10
+    const val PILL_SHADOW_ALPHA = 0.50f
+    const val PILL_RING_DP = 3
+    const val PILL_RING_ALPHA = 0.22f
+    const val PILL_PULSE_RING_DP = 6
+    const val PILL_PULSE_RING_ALPHA = 0.35f
     const val PILL_TEXT_BLUR_DP = 4
     const val PILL_TEXT_RISE_DP = 6
     const val PILL_SHORT_ERROR_MAX = 18

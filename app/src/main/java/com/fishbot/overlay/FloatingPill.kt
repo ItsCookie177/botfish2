@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
@@ -35,6 +36,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -62,7 +64,7 @@ fun FloatingPill(
     val motion = LocalOverlayMotion.current
     val errorText = PillStyles.shortError(ui.errorText)
     val status = PillStyles.of(ui.bagFull, errorText != null, ui.botRunning)
-    val style = PillStyles.style(status)
+    val style = PillStyles.style(status, palette)
     val full = status == PillStatus.FULL
     val running = status == PillStatus.ON
 
@@ -72,7 +74,7 @@ fun FloatingPill(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                tween(1_800, easing = LinearEasing),
+                tween(900, easing = LinearEasing),
                 RepeatMode.Reverse,
             ),
             label = "pill-pulse-value",
@@ -100,7 +102,7 @@ fun FloatingPill(
 
     val shape = RoundedCornerShape(99.dp)
     val background = PillStyles.background(palette, status)
-    val borderColor = if (full) OverlayTheme.BagBorder else palette.outline
+    val borderColor = style.border
     val contentColor = if (full) Color.White else palette.onSurface
     val secondaryColor = if (full) Color.White else palette.onSurface2
     val chipBackground = if (full) {
@@ -108,156 +110,199 @@ fun FloatingPill(
     } else {
         palette.surface2
     }
-    val glowColor = style.glow.copy(alpha = style.glowAlpha)
     val infoText = when {
         full -> OverlayTokens.BAG_FULL_LABEL
         errorText != null -> errorText
         else -> ui.stageLabel
     }
     val showInfo = full || errorText != null || ui.botRunning
+    val shadowColor = Color.Black.copy(alpha = OverlayTokens.PILL_SHADOW_ALPHA)
 
-    // Padding transparan memberi ruang untuk cahaya + cincin tas penuh.
+    // Padding transparan memberi ruang untuk cincin status dan cincin tas penuh.
     Box(
         Modifier
             .graphicsLayer { alpha = blinkAlpha }
             .padding(OverlayTokens.PILL_OUTER_PAD_DP.dp)
             .drawBehind {
-                if (ringAlpha <= 0f) return@drawBehind
-                val expand = ringExpandDp.dp.toPx()
-                drawRoundRect(
-                    color = OverlayTheme.DangerLight.copy(alpha = ringAlpha),
-                    topLeft = Offset(-expand, -expand),
-                    size = Size(size.width + 2 * expand, size.height + 2 * expand),
-                    cornerRadius = CornerRadius(size.height / 2f + expand),
-                    style = Stroke(width = OverlayTokens.BAG_RING_STROKE_DP.dp.toPx()),
-                )
-            },
-    ) {
-        Box(
-            Modifier
-                .height(outerHeight.dp)
-                .shadow(
-                    elevation = OverlayTokens.PILL_GLOW_DP.dp,
-                    shape = shape,
-                    clip = false,
-                    ambientColor = glowColor,
-                    spotColor = glowColor,
-                )
-                .drawBehind {
-                    val shift = OverlayTokens.PILL_RIM_OFFSET_DP.dp.toPx()
+                if (full) {
+                    if (ringAlpha <= 0f) return@drawBehind
+                    val expand = ringExpandDp.dp.toPx()
                     drawRoundRect(
-                        color = style.rim,
-                        topLeft = Offset(0f, shift),
-                        size = Size(size.width, size.height),
-                        cornerRadius = CornerRadius(size.height / 2f),
+                        color = OverlayTheme.DangerLight.copy(alpha = ringAlpha),
+                        topLeft = Offset(-expand, -expand),
+                        size = Size(size.width + 2 * expand, size.height + 2 * expand),
+                        cornerRadius = CornerRadius(size.height / 2f + expand),
+                        style = Stroke(width = OverlayTokens.BAG_RING_STROKE_DP.dp.toPx()),
+                    )
+                } else if (style.ringAlpha > 0f) {
+                    val stroke = OverlayTokens.PILL_RING_DP.dp.toPx()
+                    val half = stroke / 2f
+                    drawRoundRect(
+                        color = style.ring.copy(alpha = style.ringAlpha),
+                        topLeft = Offset(-half, -half),
+                        size = Size(size.width + stroke, size.height + stroke),
+                        cornerRadius = CornerRadius(size.height / 2f + half),
+                        style = Stroke(width = stroke),
                     )
                 }
-                .clip(shape)
-                .background(background)
-                .border(OverlayTokens.PILL_BORDER_DP.dp, borderColor, shape)
-                .semantics { contentDescription = "Kontrol FishBot" },
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(
+            },
+    ) {
+        Box {
+            // Bayangan lembut 30 dp hitam 50%, digeser 10 dp ke bawah.
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .offset(y = OverlayTokens.PILL_SHADOW_OFFSET_DP.dp)
+                    .shadow(
+                        elevation = OverlayTokens.PILL_SHADOW_DP.dp,
+                        shape = shape,
+                        clip = false,
+                        ambientColor = shadowColor,
+                        spotColor = shadowColor,
+                    ),
+            )
+            Box(
                 Modifier
                     .height(outerHeight.dp)
-                    .padding(OverlayTokens.PILL_PADDING_DP.dp),
-                horizontalArrangement = Arrangement.spacedBy(OverlayTokens.PILL_SECTION_GAP_DP.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .background(background, shape)
+                    .border(OverlayTokens.PILL_BORDER_DP.dp, borderColor, shape)
+                    .semantics { contentDescription = "Kontrol FishBot" },
+                contentAlignment = Alignment.Center,
             ) {
-                if (ui.settings.showBotButton) {
-                    PillButton(
-                        visualSize = pill.buttonDp,
-                        description = if (ui.botRunning) "Hentikan bot" else "Jalankan bot",
-                        onClick = onToggleBot,
-                    ) {
-                        Box(
-                            Modifier
-                                .size(pill.buttonDp.dp)
-                                .graphicsLayer {
-                                    if (pulse > 0f) {
-                                        val s = 1f + pulse * 0.04f
-                                        scaleX = s
-                                        scaleY = s
-                                    }
-                                }
-                                .clip(CircleShape)
-                                .background(
-                                    if (ui.botRunning) OverlayTheme.PrimaryBrush
-                                    else SolidColor(OverlayTheme.Neutral),
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(
-                                    if (ui.botRunning) R.drawable.ic_stop else R.drawable.ic_play,
-                                ),
-                                contentDescription = null,
-                                tint = OverlayTheme.OnAction,
-                                modifier = Modifier.size(OverlayTokens.PILL_ICON_DP.dp),
+                Row(
+                    Modifier
+                        .height(outerHeight.dp)
+                        .padding(OverlayTokens.PILL_PADDING_DP.dp),
+                    horizontalArrangement = Arrangement.spacedBy(OverlayTokens.PILL_SECTION_GAP_DP.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (ui.settings.showBotButton) {
+                        val playBackground: Brush = when {
+                            full -> SolidColor(Color.White.copy(alpha = OverlayTokens.BAG_CHIP_WHITE_ALPHA))
+                            running -> Brush.verticalGradient(
+                                listOf(palette.accent, palette.accentDeep),
                             )
+                            else -> SolidColor(palette.surface2)
+                        }
+                        val playTint = when {
+                            full -> Color.White
+                            running -> palette.onAccent
+                            else -> palette.onSurface
+                        }
+                        PillButton(
+                            visualSize = pill.buttonDp,
+                            description = if (ui.botRunning) "Hentikan bot" else "Jalankan bot",
+                            onClick = onToggleBot,
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(pill.buttonDp.dp)
+                                    .drawBehind {
+                                        if (running && pulse > 0f) {
+                                            val ring = OverlayTokens.PILL_PULSE_RING_DP.dp.toPx() * pulse
+                                            if (ring > 0f) {
+                                                val radius = minOf(size.width, size.height) / 2f
+                                                drawCircle(
+                                                    color = palette.accent.copy(
+                                                        alpha = OverlayTokens.PILL_PULSE_RING_ALPHA,
+                                                    ),
+                                                    radius = radius + ring / 2f,
+                                                    style = Stroke(width = ring),
+                                                )
+                                            }
+                                        }
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(pill.buttonDp.dp)
+                                        .clip(CircleShape)
+                                        .background(playBackground, CircleShape),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        painter = painterResource(
+                                            if (ui.botRunning) R.drawable.ic_stop else R.drawable.ic_play,
+                                        ),
+                                        contentDescription = null,
+                                        tint = playTint,
+                                        modifier = Modifier.size(OverlayTokens.PILL_ICON_DP.dp),
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-                if (ui.settings.showTimer) {
-                    Column {
-                        Text(
-                            text = formatSessionTime(ui.elapsedMs),
-                            style = TextStyle(
-                                color = contentColor,
-                                fontSize = pill.timerSp.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontFeatureSettings = "tnum",
+                    if (ui.settings.showTimer) {
+                        Column {
+                            Text(
+                                text = formatSessionTime(ui.elapsedMs),
+                                style = TextStyle(
+                                    color = contentColor,
+                                    fontSize = pill.timerSp.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontFeatureSettings = "tnum",
+                                ),
+                                maxLines = 1,
+                            )
+                            if (showInfo) {
+                                AnimatedLabel(
+                                    text = infoText,
+                                    color = secondaryColor,
+                                    fontSizeSp = pill.stageSp,
+                                    fontWeight = FontWeight.Bold,
+                                    motion = motion,
+                                )
+                            }
+                        }
+                    }
+                    if (ui.settings.showStats && (ui.botRunning || full)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(
+                                OverlayTokens.PILL_STAT_GAP_DP.dp,
                             ),
-                            maxLines = 1,
-                        )
-                        if (showInfo) {
-                            AnimatedLabel(
-                                text = infoText,
-                                color = if (full) Color.White else secondaryColor,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            PillStatChip(
+                                icon = R.drawable.ic_fish,
+                                text = ui.fishCount.toString(),
+                                heightDp = pill.chipDp,
                                 fontSizeSp = pill.stageSp,
-                                fontWeight = FontWeight.Bold,
+                                contentColor = contentColor,
+                                background = chipBackground,
                                 motion = motion,
                             )
                         }
                     }
-                }
-                if (ui.settings.showStats && (ui.botRunning || full)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(
-                            OverlayTokens.PILL_STAT_GAP_DP.dp,
-                        ),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PillStatChip(
-                            icon = R.drawable.ic_fish,
-                            text = ui.fishCount.toString(),
-                            heightDp = pill.chipDp,
-                            fontSizeSp = pill.stageSp,
-                            contentColor = contentColor,
-                            background = chipBackground,
-                            motion = motion,
-                        )
+                    val menuBackground = when {
+                        full -> Color.White.copy(alpha = OverlayTokens.BAG_CHIP_WHITE_ALPHA)
+                        ui.menuOpen -> palette.accent
+                        else -> palette.surface2
                     }
-                }
-                PillButton(
-                    visualSize = pill.buttonDp,
-                    description = "Buka menu",
-                    onClick = onOpenMenu,
-                ) {
-                    Box(
-                        Modifier
-                            .size(pill.buttonDp.dp)
-                            .clip(CircleShape)
-                            .background(chipBackground),
-                        contentAlignment = Alignment.Center,
+                    val menuTint = when {
+                        full -> Color.White
+                        ui.menuOpen -> palette.onAccent
+                        else -> palette.onSurface
+                    }
+                    PillButton(
+                        visualSize = pill.buttonDp,
+                        description = "Buka menu",
+                        onClick = onOpenMenu,
                     ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_menu),
-                            contentDescription = null,
-                            tint = contentColor,
-                            modifier = Modifier.size(OverlayTokens.PILL_ICON_DP.dp),
-                        )
+                        Box(
+                            Modifier
+                                .size(pill.buttonDp.dp)
+                                .clip(CircleShape)
+                                .background(menuBackground, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_menu),
+                                contentDescription = null,
+                                tint = menuTint,
+                                modifier = Modifier.size(OverlayTokens.PILL_ICON_DP.dp),
+                            )
+                        }
                     }
                 }
             }

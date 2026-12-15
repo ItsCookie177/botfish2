@@ -38,6 +38,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -219,136 +220,141 @@ fun OverlayMenu(
                 ),
         )
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Box(
-                Modifier
-                    .width(panelWidth)
-                    .height(panelHeight)
-                    .graphicsLayer {
-                        val scale = OverlayTokens.MENU_OPEN_SCALE +
-                            (1f - OverlayTokens.MENU_OPEN_SCALE) * progress.value
-                        scaleX = scale
-                        scaleY = scale
-                        this.alpha = progress.value
-                        transformOrigin = TransformOrigin.Center
-                    }
-                    .shadow(if (resizing) 0.dp else 10.dp, shape)
-                    .clip(shape)
-                    .background(LocalOverlayPalette.current.surface.copy(alpha = alpha), shape)
-                    .border(OverlayTokens.PANEL_BORDER_DP.dp, LocalOverlayPalette.current.outline, shape)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = {},
-                    ),
+            // Panel memakai warna panel; dialog di luar provider ini tetap ikut tema aktif.
+            CompositionLocalProvider(
+                LocalOverlayPalette provides OverlayTheme.panelPalette(panel.color),
             ) {
-                Row(Modifier.fillMaxSize()) {
-                    NavRail(
-                        page = page,
-                        version = ui.versionName,
-                        width = OverlayMetrics.sidebarWidthDp(panelWidth.value).dp,
-                        query = query,
-                        onQuery = { query = it },
-                        onClearSearch = { query = "" },
-                        onPage = {
-                            query = ""
-                            page = it
-                        },
-                    )
-                    Box(
-                        Modifier
-                            .width(OverlayTokens.PANEL_BORDER_DP.dp)
-                            .fillMaxHeight()
-                            .background(LocalOverlayPalette.current.outline),
-                    )
-                    Column(Modifier.weight(1f).fillMaxHeight()) {
-                        MenuHeader(
-                            title = if (query.isNotBlank()) "Pencarian" else page.title,
-                            subtitle = if (query.isNotBlank()) {
-                                "${filterEntries(query).size} hasil"
-                            } else {
-                                page.subtitle
-                            },
-                            onClose = onClose,
-                        )
-                        if (page == MenuPage.PENGATURAN && query.isBlank()) {
-                            PanelSubTabs(
-                                options = listOf("UI", "Tema", "Pil", "Panel"),
-                                selectedIndex = settingsTab,
-                                onSelect = { settingsTab = it },
-                            )
+                Box(
+                    Modifier
+                        .width(panelWidth)
+                        .height(panelHeight)
+                        .graphicsLayer {
+                            val scale = OverlayTokens.MENU_OPEN_SCALE +
+                                (1f - OverlayTokens.MENU_OPEN_SCALE) * progress.value
+                            scaleX = scale
+                            scaleY = scale
+                            this.alpha = progress.value
+                            transformOrigin = TransformOrigin.Center
                         }
+                        .shadow(if (resizing) 0.dp else 10.dp, shape)
+                        .clip(shape)
+                        .background(LocalOverlayPalette.current.surface.copy(alpha = alpha), shape)
+                        .border(OverlayTokens.PANEL_BORDER_DP.dp, LocalOverlayPalette.current.outline, shape)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
+                ) {
+                    Row(Modifier.fillMaxSize()) {
+                        NavRail(
+                            page = page,
+                            version = ui.versionName,
+                            width = OverlayMetrics.sidebarWidthDp(panelWidth.value).dp,
+                            query = query,
+                            onQuery = { query = it },
+                            onClearSearch = { query = "" },
+                            onPage = {
+                                query = ""
+                                page = it
+                            },
+                        )
                         Box(
                             Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .verticalScroll(scroll)
-                                .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 36.dp),
-                        ) {
-                            if (query.isNotBlank()) {
-                                SearchResults(
-                                    entries = filterEntries(query),
-                                    onOpen = { entry ->
-                                        page = entry.page
-                                        entry.tab?.let { settingsTab = it }
-                                        query = ""
-                                    },
+                                .width(OverlayTokens.PANEL_BORDER_DP.dp)
+                                .fillMaxHeight()
+                                .background(LocalOverlayPalette.current.outline),
+                        )
+                        Column(Modifier.weight(1f).fillMaxHeight()) {
+                            MenuHeader(
+                                title = if (query.isNotBlank()) "Pencarian" else page.title,
+                                subtitle = if (query.isNotBlank()) {
+                                    "${filterEntries(query).size} hasil"
+                                } else {
+                                    page.subtitle
+                                },
+                                onClose = onClose,
+                            )
+                            if (page == MenuPage.PENGATURAN && query.isBlank()) {
+                                PanelSubTabs(
+                                    options = listOf("UI", "Tema", "Pil", "Panel"),
+                                    selectedIndex = settingsTab,
+                                    onSelect = { settingsTab = it },
                                 )
-                            } else {
-                                when (page) {
-                                    MenuPage.KONTROL -> ControlPage(
-                                        ui = ui,
-                                        onToggleBot = onToggleBot,
-                                        onToggleCapture = onToggleCapture,
-                                        onHudDetect = onHudDetect,
-                                        onBagDetect = onBagDetect,
-                                    )
-                                    MenuPage.FITUR -> FeaturePage(
-                                        delayMs = ui.delayMs,
-                                        mode = ui.features.mode,
-                                        onDelayCommit = onDelay,
-                                        onMode = onMode,
-                                    )
-                                    MenuPage.PENGATURAN -> SettingsPage(
-                                        ui = ui,
-                                        panel = panel,
-                                        sub = settingsTab,
-                                        screenWidthDp = screenWidthDp,
-                                        screenHeightDp = screenHeightDp,
-                                        onPanelLive = { panel = it },
-                                        onPanelCommit = {
-                                            panel = it
-                                            onPanel(it)
+                            }
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .verticalScroll(scroll)
+                                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 36.dp),
+                            ) {
+                                if (query.isNotBlank()) {
+                                    SearchResults(
+                                        entries = filterEntries(query),
+                                        onOpen = { entry ->
+                                            page = entry.page
+                                            entry.tab?.let { settingsTab = it }
+                                            query = ""
                                         },
-                                        onAnimations = onAnimations,
-                                        onVibration = onVibration,
-                                        onBlur = onBlur,
-                                        onTheme = onTheme,
-                                        onPillSize = onPillSize,
-                                        onShowTimer = onShowTimer,
-                                        onShowStats = onShowStats,
-                                        onShowBot = onShowBot,
-                                        onFadeIdle = onFadeIdle,
                                     )
-                                    MenuPage.INFO -> InfoPage(
-                                        version = ui.versionName,
-                                        onCloseOverlay = { showCloseDialog = true },
-                                    )
+                                } else {
+                                    when (page) {
+                                        MenuPage.KONTROL -> ControlPage(
+                                            ui = ui,
+                                            onToggleBot = onToggleBot,
+                                            onToggleCapture = onToggleCapture,
+                                            onHudDetect = onHudDetect,
+                                            onBagDetect = onBagDetect,
+                                        )
+                                        MenuPage.FITUR -> FeaturePage(
+                                            delayMs = ui.delayMs,
+                                            mode = ui.features.mode,
+                                            onDelayCommit = onDelay,
+                                            onMode = onMode,
+                                        )
+                                        MenuPage.PENGATURAN -> SettingsPage(
+                                            ui = ui,
+                                            panel = panel,
+                                            sub = settingsTab,
+                                            screenWidthDp = screenWidthDp,
+                                            screenHeightDp = screenHeightDp,
+                                            onPanelLive = { panel = it },
+                                            onPanelCommit = {
+                                                panel = it
+                                                onPanel(it)
+                                            },
+                                            onAnimations = onAnimations,
+                                            onVibration = onVibration,
+                                            onBlur = onBlur,
+                                            onTheme = onTheme,
+                                            onPillSize = onPillSize,
+                                            onShowTimer = onShowTimer,
+                                            onShowStats = onShowStats,
+                                            onShowBot = onShowBot,
+                                            onFadeIdle = onFadeIdle,
+                                        )
+                                        MenuPage.INFO -> InfoPage(
+                                            version = ui.versionName,
+                                            onCloseOverlay = { showCloseDialog = true },
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                if (!panel.locked) {
-                    ResizeHandle(
-                        panel = panel,
-                        onLive = { panel = it },
-                        onCommit = {
-                            panel = it
-                            onPanel(it)
-                        },
-                        onResizing = { resizing = it },
-                        modifier = Modifier.align(Alignment.BottomEnd),
-                    )
+                    if (!panel.locked) {
+                        ResizeHandle(
+                            panel = panel,
+                            onLive = { panel = it },
+                            onCommit = {
+                                panel = it
+                                onPanel(it)
+                            },
+                            onResizing = { resizing = it },
+                            modifier = Modifier.align(Alignment.BottomEnd),
+                        )
+                    }
                 }
             }
         }

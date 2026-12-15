@@ -18,6 +18,7 @@ import com.fishbot.design.FishTokens
 import com.fishbot.design.PanelColor
 
 enum class OverlayThemeName(val label: String) {
+    LAUNCHER("Launcher"),
     KREM("Krem"),
     GELAP("Gelap"),
     LAUT("Laut"),
@@ -30,9 +31,23 @@ data class OverlayPalette(
     val onSurface: Color,
     val onSurface2: Color,
     val track: Color,
+    val accent: Color = FishTokens.Accent,
+    val accentDeep: Color = FishTokens.AccentDeep,
+    val onAccent: Color = FishTokens.OnAccent,
 )
 
 object OverlayTheme {
+    val Launcher = OverlayPalette(
+        surface = Color(0xFF18181C),
+        surface2 = Color(0xFF2B2B31),
+        outline = Color(0xFF2B2B31),
+        onSurface = Color(0xFFF2F2F5),
+        onSurface2 = Color(0xFF9A9AA6),
+        track = Color(0xFF3B3B44),
+        accent = Color(0xFFECECF1),
+        accentDeep = Color(0xFFCFCFD8),
+        onAccent = Color(0xFF111111),
+    )
     val Krem = OverlayPalette(
         surface = Color(0xFFFFF4DF),
         surface2 = Color(0xFFF3E2BD),
@@ -58,24 +73,16 @@ object OverlayTheme {
         track = Color(0xFF9CB9C9),
     )
 
-    val PrimaryLight = Color(0xFF47A851)
-    val PrimaryDark = Color(0xFF236F2D)
     val DangerLight = Color(0xFFEE6A55)
     val DangerDark = Color(0xFFB8392B)
-    val BagBorder = Color(0xFFF8D2CB)
-    val InfoLight = Color(0xFF3A92F0)
-    val InfoDark = Color(0xFF0E4FB5)
-    val Neutral = Color(0xFF93A1AE)
-    val Highlight = Color(0xFFFFE9A8)
-    val OnHighlight = Color(0xFF4A3524)
+    val BagBorder = Color.White.copy(alpha = OverlayTokens.BAG_CHIP_WHITE_ALPHA)
+    val Error = Color(0xFFF5A623)
     val OnAction = Color.White
-    val Scrim = Color(0xFF051926)
 
-    val PrimaryBrush = Brush.verticalGradient(listOf(PrimaryLight, PrimaryDark))
     val DangerBrush = Brush.verticalGradient(listOf(DangerLight, DangerDark))
-    val InfoBrush = Brush.verticalGradient(listOf(InfoLight, InfoDark))
 
     fun palette(name: OverlayThemeName): OverlayPalette = when (name) {
+        OverlayThemeName.LAUNCHER -> Launcher
         OverlayThemeName.KREM -> Krem
         OverlayThemeName.GELAP -> Gelap
         OverlayThemeName.LAUT -> Laut
@@ -92,7 +99,7 @@ object OverlayTheme {
     )
 }
 
-val LocalOverlayPalette = staticCompositionLocalOf { OverlayTheme.Krem }
+val LocalOverlayPalette = staticCompositionLocalOf { OverlayTheme.Launcher }
 val LocalOverlayMotion = staticCompositionLocalOf { true }
 
 private val Nunito = FontFamily(
@@ -123,10 +130,12 @@ fun OverlayThemeProvider(
     ) {
         MaterialTheme(
             colorScheme = lightColorScheme(
-                primary = OverlayTheme.PrimaryLight,
-                onPrimary = OverlayTheme.OnAction,
-                secondary = OverlayTheme.InfoLight,
-                onSecondary = OverlayTheme.OnAction,
+                primary = palette.accent,
+                onPrimary = palette.onAccent,
+                secondary = palette.accentDeep,
+                onSecondary = palette.onAccent,
+                background = palette.surface,
+                onBackground = palette.onSurface,
                 surface = palette.surface,
                 onSurface = palette.onSurface,
                 surfaceVariant = palette.surface2,

@@ -2,24 +2,24 @@ package com.fishbot.overlay
 
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 
 enum class PillStatus { OFF, ON, ERROR, FULL }
 
 data class PillStyle(
-    val tint: Color,
-    val rim: Color,
-    val glow: Color,
-    val glowAlpha: Float,
+    val border: Color,
+    val ring: Color,
+    val ringAlpha: Float,
 )
 
-/** Pure pill status maths/colors, unit-tested without Compose runtime. */
+/** Warna status pil yang murni, tanpa Compose runtime. */
 object PillStyles {
-    val Off = PillStyle(Color(0xFF93A1AE), Color(0xFF7F8FA0), Color(0xFF7F8FA0), 0.40f)
-    val On = PillStyle(Color(0xFF47A851), Color(0xFF47A851), Color(0xFF47A851), 0.42f)
-    val Error = PillStyle(Color(0xFFF5A623), Color(0xFFF5A623), Color(0xFFF5A623), 0.50f)
-    val Full = PillStyle(OverlayTheme.DangerLight, Color(0xFF8F2A20), Color(0xFFB8392B), 0.50f)
+    val Off = PillStyle(OverlayTheme.Launcher.outline, Color.Transparent, 0f)
+    val On = PillStyle(OverlayTheme.Launcher.accent, OverlayTheme.Launcher.accent, OverlayTokens.PILL_RING_ALPHA)
+    val Error = PillStyle(OverlayTheme.Error, OverlayTheme.Error, OverlayTokens.PILL_RING_ALPHA)
+    val Full = PillStyle(OverlayTheme.BagBorder, OverlayTheme.DangerLight, OverlayTokens.BAG_RING_ALPHA)
 
-    /** Priority: bag full > error > running > off. */
+    /** Prioritas: tas penuh > error > jalan > mati. */
     fun of(bagFull: Boolean, hasError: Boolean, running: Boolean): PillStatus = when {
         bagFull -> PillStatus.FULL
         hasError -> PillStatus.ERROR
@@ -27,32 +27,22 @@ object PillStyles {
         else -> PillStatus.OFF
     }
 
-    fun style(status: PillStatus): PillStyle = when (status) {
-        PillStatus.OFF -> Off
-        PillStatus.ON -> On
+    fun style(status: PillStatus, palette: OverlayPalette): PillStyle = when (status) {
+        PillStatus.OFF -> PillStyle(palette.outline, Color.Transparent, 0f)
+        PillStatus.ON -> PillStyle(palette.accent, palette.accent, OverlayTokens.PILL_RING_ALPHA)
         PillStatus.ERROR -> Error
         PillStatus.FULL -> Full
     }
 
-    /** Linear mix where [t] is the weight of [b]. */
-    fun mix(a: Color, b: Color, t: Float): Color = Color(
-        red = a.red + (b.red - a.red) * t,
-        green = a.green + (b.green - a.green) * t,
-        blue = a.blue + (b.blue - a.blue) * t,
-        alpha = a.alpha + (b.alpha - a.alpha) * t,
-    )
+    fun style(status: PillStatus): PillStyle = style(status, OverlayTheme.Launcher)
 
-    /** Normal: surface 94% + white -> surface 68% + tint. Full keeps the danger gradient. */
-    fun background(palette: OverlayPalette, status: PillStatus): Brush {
-        if (status == PillStatus.FULL) return OverlayTheme.DangerBrush
-        val tint = style(status).tint
-        return Brush.verticalGradient(
-            listOf(
-                mix(palette.surface, Color.White, 0.06f),
-                mix(palette.surface, tint, 0.32f),
-            ),
-        )
-    }
+    /** Kapsul datar: latar surface; tas penuh memakai gradien merah. */
+    fun background(palette: OverlayPalette, status: PillStatus): Brush =
+        if (status == PillStatus.FULL) {
+            OverlayTheme.DangerBrush
+        } else {
+            SolidColor(palette.surface)
+        }
 
     fun shortError(text: String?): String? {
         val trimmed = text?.trim()?.takeIf { it.isNotEmpty() } ?: return null

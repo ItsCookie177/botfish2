@@ -47,7 +47,7 @@ data class PillPlacement(
 )
 
 data class OverlaySettings(
-    val theme: OverlayThemeName = OverlayThemeName.KREM,
+    val theme: OverlayThemeName = OverlayThemeName.LAUNCHER,
     val animations: Boolean = true,
     val vibration: Boolean = true,
     val blurDp: Int = OverlayTokens.BLUR_DEFAULT_DP,
@@ -66,7 +66,7 @@ class OverlayPrefs(private val context: Context) {
         val p = context.overlayStore.data.first()
         return OverlaySettings(
             theme = OverlayThemeName.entries
-                .firstOrNull { it.name == p[THEME] } ?: OverlayThemeName.KREM,
+                .firstOrNull { it.name == p[THEME] } ?: OverlayThemeName.LAUNCHER,
             animations = p[ANIMATIONS] ?: true,
             vibration = p[VIBRATION] ?: true,
             blurDp = (p[BLUR] ?: defaultBlurDp)

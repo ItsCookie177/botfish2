@@ -28,7 +28,6 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.toArgb
@@ -554,39 +553,35 @@ class ToggleOverlayService : Service() {
                 theme = snapshot.settings.theme,
                 motion = snapshot.settings.animations && systemMotionEnabled(),
             ) {
-                CompositionLocalProvider(
-                    LocalOverlayPalette provides OverlayTheme.panelPalette(snapshot.panel.color),
-                ) {
-                    OverlayMenu(
-                        ui = snapshot,
-                        phase = currentPhase,
-                        onOpenFinished = {
-                            if (phase.value == MenuPhase.Opening) {
-                                phase.value = MenuPhase.Open
-                                refreshUi()
-                            }
-                        },
-                        onCloseFinished = { finishMenuClose() },
-                        onClose = { closeMenu() },
-                        onToggleBot = { toggleBot() },
-                        onToggleCapture = { toggleCapture() },
-                        onHudDetect = { detectHud() },
-                        onBagDetect = { detectBagHud() },
-                        onTheme = { theme -> updateSettings { it.copy(theme = theme) } },
-                        onAnimations = { value -> updateSettings { it.copy(animations = value) } },
-                        onVibration = { value -> updateSettings { it.copy(vibration = value) } },
-                        onBlur = { value -> updateSettings { it.copy(blurDp = value) } },
-                        onPillSize = { value -> updateSettings { it.copy(pillSize = value) } },
-                        onShowTimer = { value -> updateSettings { it.copy(showTimer = value) } },
-                        onShowStats = { value -> updateSettings { it.copy(showStats = value) } },
-                        onShowBot = { value -> updateSettings { it.copy(showBotButton = value) } },
-                        onFadeIdle = { value -> updateSettings { it.copy(fadeIdle = value) } },
-                        onPanel = { updatePanel(it) },
-                        onDelay = { setDelay(it) },
-                        onMode = { setMode(it) },
-                        onCloseOverlay = { closeEverything() },
-                    )
-                }
+                OverlayMenu(
+                    ui = snapshot,
+                    phase = currentPhase,
+                    onOpenFinished = {
+                        if (phase.value == MenuPhase.Opening) {
+                            phase.value = MenuPhase.Open
+                            refreshUi()
+                        }
+                    },
+                    onCloseFinished = { finishMenuClose() },
+                    onClose = { closeMenu() },
+                    onToggleBot = { toggleBot() },
+                    onToggleCapture = { toggleCapture() },
+                    onHudDetect = { detectHud() },
+                    onBagDetect = { detectBagHud() },
+                    onTheme = { theme -> updateSettings { it.copy(theme = theme) } },
+                    onAnimations = { value -> updateSettings { it.copy(animations = value) } },
+                    onVibration = { value -> updateSettings { it.copy(vibration = value) } },
+                    onBlur = { value -> updateSettings { it.copy(blurDp = value) } },
+                    onPillSize = { value -> updateSettings { it.copy(pillSize = value) } },
+                    onShowTimer = { value -> updateSettings { it.copy(showTimer = value) } },
+                    onShowStats = { value -> updateSettings { it.copy(showStats = value) } },
+                    onShowBot = { value -> updateSettings { it.copy(showBotButton = value) } },
+                    onFadeIdle = { value -> updateSettings { it.copy(fadeIdle = value) } },
+                    onPanel = { updatePanel(it) },
+                    onDelay = { setDelay(it) },
+                    onMode = { setMode(it) },
+                    onCloseOverlay = { closeEverything() },
+                )
             }
         }
         val params = WindowManager.LayoutParams(

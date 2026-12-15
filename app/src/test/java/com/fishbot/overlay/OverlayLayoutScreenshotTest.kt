@@ -345,7 +345,8 @@ class OverlayLayoutScreenshotTest {
         // Sampel warna: gradient danger + border sesuai spesifikasi.
         assertEquals(Color(0xFFEE6A55), OverlayTheme.DangerLight)
         assertEquals(Color(0xFFB8392B), OverlayTheme.DangerDark)
-        assertEquals(Color(0xFFF8D2CB), OverlayTheme.BagBorder)
+        assertEquals(0.25f, OverlayTheme.BagBorder.alpha, 0.001f)
+        assertEquals(1f, OverlayTheme.BagBorder.red, 0.001f)
 
         val frame = Frame(dp(120f), dp(52f))
         frame.roundRect(0, 0, frame.width, frame.height, frame.height / 2, BAG_BORDER)
@@ -423,6 +424,6 @@ class OverlayLayoutScreenshotTest {
         const val CONTENT = 0xFF4A3524.toInt()
         const val BAG_TOP = 0xFFEE6A55.toInt()
         const val BAG_BOTTOM = 0xFFB8392B.toInt()
-        const val BAG_BORDER = 0xFFF8D2CB.toInt()
+        const val BAG_BORDER = 0x40FFFFFF.toInt()
     }
 }
