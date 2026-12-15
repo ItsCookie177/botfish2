@@ -3,6 +3,7 @@ package com.fishbot.control
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
 
@@ -16,6 +17,7 @@ data class AutoFeatures(
     val bagPenuh: Boolean = true,
     val debug: Boolean = false,
     val garis: Boolean = false,
+    val mode: FishingMode = FishingMode.FULL,
 ) {
     val activeCount: Int
         get() = listOf(
@@ -40,18 +42,21 @@ object FeatureSettings {
     @Volatile var bagPenuh = true
     @Volatile var debug = false
     @Volatile var garis = false
+    @Volatile var mode = FishingMode.FULL
 
-    fun snapshot() = AutoFeatures(lempar, minigame, boss, tutup, antiStuck, bagPenuh, debug, garis)
+    fun snapshot() = AutoFeatures(lempar, minigame, boss, tutup, antiStuck, bagPenuh, debug, garis, mode)
 
     fun apply(f: AutoFeatures) {
         lempar = f.lempar
         minigame = f.minigame
-        boss = f.boss
+        // Tas penuh dan Big bite selalu aktif; nilai tersimpan lama diabaikan.
+        boss = true
         tutup = f.tutup
         antiStuck = f.antiStuck
-        bagPenuh = f.bagPenuh
+        bagPenuh = true
         debug = f.debug
         garis = f.garis
+        mode = f.mode
     }
 }
 
@@ -64,12 +69,14 @@ class FeaturePrefs(private val context: Context) {
         return AutoFeatures(
             lempar = p[LEMPAR] ?: true,
             minigame = p[MINIGAME] ?: true,
-            boss = p[BOSS] ?: true,
+            // Fitur terkunci: selalu aktif, abaikan nilai tersimpan lama.
+            boss = true,
             tutup = p[TUTUP] ?: true,
             antiStuck = p[ANTI_STUCK] ?: true,
-            bagPenuh = p[BAG_FULL] ?: true,
+            bagPenuh = true,
             debug = p[DEBUG] ?: false,
             garis = p[GARIS] ?: false,
+            mode = FishingMode.fromKey(p[MODE]),
         )
     }
 
@@ -77,12 +84,13 @@ class FeaturePrefs(private val context: Context) {
         context.featureStore.edit {
             it[LEMPAR] = f.lempar
             it[MINIGAME] = f.minigame
-            it[BOSS] = f.boss
+            it[BOSS] = true
             it[TUTUP] = f.tutup
             it[ANTI_STUCK] = f.antiStuck
-            it[BAG_FULL] = f.bagPenuh
+            it[BAG_FULL] = true
             it[DEBUG] = f.debug
             it[GARIS] = f.garis
+            it[MODE] = f.mode.name
         }
     }
 
@@ -95,5 +103,6 @@ class FeaturePrefs(private val context: Context) {
         val BAG_FULL = booleanPreferencesKey("bag_full")
         val DEBUG = booleanPreferencesKey("debug")
         val GARIS = booleanPreferencesKey("garis")
+        val MODE = stringPreferencesKey("mode")
     }
 }

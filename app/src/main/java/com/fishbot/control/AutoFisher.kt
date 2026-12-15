@@ -54,6 +54,7 @@ class AutoFisher(
             }
             if (tapAngkatOnBite &&
                 features.minigame &&
+                features.mode.reel &&
                 detected == GameState.MINIGAME &&
                 previous == GameState.WAITING &&
                 !biteTapped
@@ -65,7 +66,8 @@ class AutoFisher(
 
         when (detected) {
             GameState.IDLE -> {
-                if (!features.lempar) return Decision()
+                // Mode yang tidak mengizinkan tahap lempar tidak boleh menekan tombol.
+                if (!features.lempar || !features.mode.cast) return Decision()
                 if (lastTapAt >= 0 && now - lastTapAt < idleRetryMs) return Decision()
                 if (lastTapAt >= 0 && features.antiStuck) {
                     recoveries++
@@ -80,7 +82,9 @@ class AutoFisher(
             }
 
             GameState.WAITING -> {
-                if (tapAngkatOnBite && features.minigame && bite && !biteTapped) {
+                if (tapAngkatOnBite && features.minigame && features.mode.reel &&
+                    bite && !biteTapped
+                ) {
                     biteTapped = true
                     lastTapAt = now
                     return Decision(AutoAction.TAP_BUTTON)

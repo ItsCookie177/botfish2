@@ -92,6 +92,53 @@ class AutoFisherTest {
     }
 
     @Test
+    fun castOnlyModeNeverTapsOnBite() {
+        val fisher = fisher(tapAngkatOnBite = true)
+        val features = AutoFeatures(mode = FishingMode.CAST)
+        assertEquals(
+            AutoAction.TAP_BUTTON,
+            fisher.update(GameState.IDLE, bite = false, now = 0, features).action,
+        )
+        assertNull(fisher.update(GameState.WAITING, bite = false, now = 1_000, features).action)
+        assertNull(fisher.update(GameState.WAITING, bite = true, now = 2_000, features).action)
+        assertNull(fisher.update(GameState.MINIGAME, bite = false, now = 3_000, features).action)
+    }
+
+    @Test
+    fun reelOnlyModeDoesNotCastInIdle() {
+        val fisher = fisher(tapAngkatOnBite = true)
+        val features = AutoFeatures(mode = FishingMode.REEL)
+        assertNull(fisher.update(GameState.IDLE, bite = false, now = 0, features).action)
+        assertNull(fisher.update(GameState.WAITING, bite = false, now = 1_000, features).action)
+        assertEquals(
+            AutoAction.TAP_BUTTON,
+            fisher.update(GameState.WAITING, bite = true, now = 2_000, features).action,
+        )
+    }
+
+    @Test
+    fun minigameOnlyModeDoesNotTapBite() {
+        val fisher = fisher(tapAngkatOnBite = true)
+        val features = AutoFeatures(mode = FishingMode.MINI)
+        assertNull(fisher.update(GameState.WAITING, bite = false, now = 0, features).action)
+        assertNull(fisher.update(GameState.WAITING, bite = true, now = 1_000, features).action)
+        assertNull(fisher.update(GameState.MINIGAME, bite = false, now = 2_000, features).action)
+    }
+
+    @Test
+    fun castReelModeTapsBiteWithoutMinigame() {
+        val fisher = fisher(tapAngkatOnBite = true)
+        val features = AutoFeatures(mode = FishingMode.CAST_REEL)
+        assertEquals(AutoAction.TAP_BUTTON, fisher.update(GameState.IDLE, bite = false, now = 0, features).action)
+        assertNull(fisher.update(GameState.WAITING, bite = false, now = 1_000, features).action)
+        assertEquals(
+            AutoAction.TAP_BUTTON,
+            fisher.update(GameState.WAITING, bite = true, now = 2_000, features).action,
+        )
+        assertNull(fisher.update(GameState.MINIGAME, bite = false, now = 3_000, features).action)
+    }
+
+    @Test
     fun tutupOffLeavesPopupAlone() {
         val fisher = fisher()
         assertNull(fisher.update(GameState.RESULT, bite = false, now = 0, AutoFeatures(tutup = false)).action)

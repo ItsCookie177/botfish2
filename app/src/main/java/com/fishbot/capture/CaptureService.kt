@@ -389,7 +389,8 @@ class CaptureService : Service(), CaptureEngine.Listener {
             hudBaseline = hudSignature(frame)
         }
 
-        var bigBiteEnabled = running && !bagStopped && features.minigame
+        var bigBiteEnabled = running && !bagStopped &&
+            features.boss && features.minigame && features.mode.reel
         var bigBiteStopped = false
         if (!bigBiteEnabled) {
             if (bigBiteScheduler.active) bigBiteScheduler.reset()
@@ -443,13 +444,13 @@ class CaptureService : Service(), CaptureEngine.Listener {
         val autoTapped = running && !bagStopped && !bagChecks.pending &&
             driveAuto(state, autoBite, now, tsMs, features)
         if (!(autoTapped && state == GameState.MINIGAME)) {
-            if (running && !bagStopped && features.minigame) {
+            if (running && !bagStopped && features.minigame && features.mode.minigame) {
                 driveController(state, bar, now, tsMs)
             } else {
                 driveController(null, null, now, tsMs)
             }
         }
-        if (running && !bagStopped && features.lempar) {
+        if (running && !bagStopped && features.lempar && features.mode.cast) {
             driveCast(state, castFill, now, tsMs, castRatio, castFullRows)
         } else if (castActive) {
             releaseCast(BackendManager.current(), now)

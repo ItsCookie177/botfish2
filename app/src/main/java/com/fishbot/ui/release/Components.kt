@@ -258,6 +258,7 @@ fun FeatureTile(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
     val scale = rememberPopScale(checked)
     val shape = FishShapes.Tile
@@ -269,12 +270,24 @@ fun FeatureTile(
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
+                alpha = if (enabled) 1f else 0.45f
             }
             .clip(shape)
             .background(if (checked) FishColors.AccentBrush else FishColors.SecondaryBrush)
             .border(FishDims.Border, FishColors.Line, shape)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
-            .semantics { stateDescription = if (checked) "Aktif" else "Mati" }
+            .toggleable(
+                value = checked,
+                enabled = enabled,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
+            .semantics {
+                stateDescription = when {
+                    !enabled -> "Selalu aktif"
+                    checked -> "Aktif"
+                    else -> "Mati"
+                }
+            }
             .padding(horizontal = 2.dp),
     ) {
         Icon(

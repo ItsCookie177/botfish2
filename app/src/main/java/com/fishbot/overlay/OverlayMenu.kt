@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -28,6 +30,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -48,14 +51,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -72,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fishbot.R
+import com.fishbot.control.FishingMode
 import com.fishbot.design.FishTokens
 import com.fishbot.design.PanelColor
 import kotlinx.coroutines.launch
@@ -86,7 +88,7 @@ private enum class MenuPage(
     val icon: Int,
 ) {
     KONTROL("Kontrol", "Jalankan bot, capture, dan deteksi HUD", R.drawable.ic_nav_home),
-    FITUR("Fitur", "Belum ada isi", R.drawable.ic_nav_fitur),
+    FITUR("Fitur", "Delay, mode, dan fitur terkunci", R.drawable.ic_nav_fitur),
     PENGATURAN("Pengaturan", "UI, tema, pil, dan panel", R.drawable.ic_settings),
     INFO("Info", "Versi dan penutupan overlay", R.drawable.ic_nav_tentang),
 }
@@ -104,6 +106,8 @@ private val SearchIndex = listOf(
     SearchEntry("HUD game", MenuPage.KONTROL),
     SearchEntry("HUD tas", MenuPage.KONTROL),
     SearchEntry("Backend", MenuPage.KONTROL),
+    SearchEntry("Delay lemparan", MenuPage.FITUR),
+    SearchEntry("Mode", MenuPage.FITUR),
     SearchEntry("Animasi", MenuPage.PENGATURAN, 0),
     SearchEntry("Getar", MenuPage.PENGATURAN, 0),
     SearchEntry("Blur latar", MenuPage.PENGATURAN, 0),
@@ -142,6 +146,8 @@ fun OverlayMenu(
     onShowBot: (Boolean) -> Unit,
     onFadeIdle: (Boolean) -> Unit,
     onPanel: (PanelState) -> Unit,
+    onDelay: (Int) -> Unit,
+    onMode: (FishingMode) -> Unit,
     onCloseOverlay: () -> Unit,
 ) {
     val motion = LocalOverlayMotion.current
@@ -296,7 +302,12 @@ fun OverlayMenu(
                                         onHudDetect = onHudDetect,
                                         onBagDetect = onBagDetect,
                                     )
-                                    MenuPage.FITUR -> FeaturePage()
+                                    MenuPage.FITUR -> FeaturePage(
+                                        delayMs = ui.delayMs,
+                                        mode = ui.features.mode,
+                                        onDelayCommit = onDelay,
+                                        onMode = onMode,
+                                    )
                                     MenuPage.PENGATURAN -> SettingsPage(
                                         ui = ui,
                                         panel = panel,
@@ -843,47 +854,168 @@ private fun ControlPage(
     }
 }
 
-/** Halaman Fitur dikosongkan; nilai fitur tetap dibaca dari pengaturan yang sama. */
+/** Halaman Fitur: delay lemparan dan mode bot. Tas penuh/Big bite selalu aktif, tanpa baris UI. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun FeaturePage() {
+private fun FeaturePage(
+    delayMs: Int,
+    mode: FishingMode,
+    onDelayCommit: (Int) -> Unit,
+    onMode: (FishingMode) -> Unit,
+) {
     val palette = LocalOverlayPalette.current
     val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .drawBehind {
-                val stroke = OverlayTokens.PANEL_BORDER_DP.dp.toPx()
-                val dash = 6.dp.toPx()
-                val gap = 4.dp.toPx()
-                drawRoundRect(
-                    color = palette.outline,
-                    topLeft = Offset(stroke / 2f, stroke / 2f),
-                    size = Size(size.width - stroke, size.height - stroke),
-                    cornerRadius = CornerRadius(OverlayTokens.TILE_RADIUS_DP.dp.toPx()),
-                    style = Stroke(
-                        width = stroke,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, gap)),
-                    ),
+    val card = Modifier
+        .fillMaxWidth()
+        .clip(shape)
+        .background(palette.surface2, shape)
+        .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+        .padding(horizontal = 12.dp, vertical = 8.dp)
+
+    // Nilai slider disimpan lokal: drag hanya menggambar ulang chip + isi slider,
+    // layanan baru menerima satu nilai saat jari dilepas. State object dibaca
+    // langsung di onCommit supaya nilai terakhir tidak tertinggal satu frame.
+    val delayState = remember { mutableIntStateOf(delayMs) }
+    LaunchedEffect(delayMs) {
+        if (delayMs != delayState.intValue) delayState.intValue = delayMs
+    }
+
+    fun commitDelay(next: Int) {
+        val value = ((next.toFloat() / OverlayTokens.DELAY_STEP_MS).roundToInt() *
+            OverlayTokens.DELAY_STEP_MS).coerceIn(
+            OverlayTokens.DELAY_MIN_MS,
+            OverlayTokens.DELAY_MAX_MS,
+        )
+        if (value != delayState.intValue) delayState.intValue = value
+        onDelayCommit(value)
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(card) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "Delay lemparan",
+                    color = palette.onSurface,
+                    fontSize = OverlayTokens.SETTING_LABEL_SP.sp,
+                    fontWeight = FontWeight.ExtraBold,
                 )
+                ValueChip(formatDelay(delayState.intValue))
             }
-            .padding(horizontal = 12.dp, vertical = 30.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StepButton(
+                    icon = R.drawable.ic_minus,
+                    description = "Kurangi delay ${OverlayTokens.DELAY_STEP_MS} ms",
+                    enabled = delayState.intValue > OverlayTokens.DELAY_MIN_MS,
+                ) { commitDelay(delayState.intValue - OverlayTokens.DELAY_STEP_MS) }
+                FishSlider(
+                    value = delayState.intValue,
+                    onValueChange = { if (it != delayState.intValue) delayState.intValue = it },
+                    onCommit = { onDelayCommit(delayState.intValue) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 2.dp),
+                    min = OverlayTokens.DELAY_MIN_MS,
+                    max = OverlayTokens.DELAY_MAX_MS,
+                    step = OverlayTokens.DELAY_STEP_MS,
+                    description = "Delay lemparan",
+                )
+                StepButton(
+                    icon = R.drawable.ic_plus,
+                    description = "Tambah delay ${OverlayTokens.DELAY_STEP_MS} ms",
+                    enabled = delayState.intValue < OverlayTokens.DELAY_MAX_MS,
+                ) { commitDelay(delayState.intValue + OverlayTokens.DELAY_STEP_MS) }
+            }
             Text(
-                "null",
-                color = palette.onSurface,
-                fontSize = 22.sp,
-                fontWeight = FontWeight.ExtraBold,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                "Halaman Fitur dikosongkan untuk pengembangan berikutnya",
+                "Jeda sebelum lemparan berikutnya. Default ${OverlayTokens.DEFAULT_DELAY_MS} ms.",
                 color = palette.onSurface2,
-                fontSize = 13.sp,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
             )
         }
+
+        Column(card) {
+            Text(
+                "Mode",
+                color = palette.onSurface,
+                fontSize = OverlayTokens.SETTING_LABEL_SP.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Spacer(Modifier.height(OverlayTokens.SPACE_1_DP.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(OverlayTokens.SPACE_1_DP.dp + 2.dp),
+                verticalArrangement = Arrangement.spacedBy(OverlayTokens.SPACE_1_DP.dp + 2.dp),
+            ) {
+                FishingMode.entries.forEach { option ->
+                    ModeChip(option.label, option == mode) { onMode(option) }
+                }
+            }
+            Spacer(Modifier.height(OverlayTokens.SPACE_1_DP.dp))
+            Text(
+                mode.detail,
+                color = palette.onSurface2,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
+            )
+        }
+    }
+}
+
+/** Chip pilihan mode: selebar teksnya, ceklis menandai pilihan aktif. */
+@Composable
+private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    val palette = LocalOverlayPalette.current
+    val shape = RoundedCornerShape(OverlayTokens.CHIP_RADIUS_DP.dp)
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            .heightIn(min = OverlayTokens.CHIP_MIN_DP.dp)
+            .overlayPress(interaction)
+            .overlayFocusRing(shape)
+            .clip(shape)
+            .background(
+                if (selected) {
+                    Brush.verticalGradient(listOf(FishTokens.Accent, FishTokens.AccentDeep))
+                } else {
+                    SolidColor(palette.surface2)
+                },
+                shape,
+            )
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+            .selectable(
+                selected = selected,
+                interactionSource = interaction,
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .semantics {
+                contentDescription = label
+                stateDescription = if (selected) "Dipilih" else "Tidak dipilih"
+            }
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (selected) {
+            Icon(
+                painter = painterResource(R.drawable.ic_check),
+                contentDescription = null,
+                tint = FishTokens.OnAccent,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(
+            label,
+            color = if (selected) FishTokens.OnAccent else palette.onSurface,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+        )
     }
 }
 

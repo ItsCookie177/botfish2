@@ -50,6 +50,7 @@ import com.fishbot.control.AutoFeatures
 import com.fishbot.control.BotSettings
 import com.fishbot.control.FeaturePrefs
 import com.fishbot.control.FeatureSettings
+import com.fishbot.control.FishingMode
 import com.fishbot.control.SessionClock
 import com.fishbot.control.Session
 import com.fishbot.input.BackendManager
@@ -581,6 +582,8 @@ class ToggleOverlayService : Service() {
                         onShowBot = { value -> updateSettings { it.copy(showBotButton = value) } },
                         onFadeIdle = { value -> updateSettings { it.copy(fadeIdle = value) } },
                         onPanel = { updatePanel(it) },
+                        onDelay = { setDelay(it) },
+                        onMode = { setMode(it) },
                         onCloseOverlay = { closeEverything() },
                     )
                 }
@@ -770,6 +773,14 @@ class ToggleOverlayService : Service() {
         BotSettings.castDelay.value = stepped.toLong()
         refreshUi()
         scope.launch { runCatching { releasePrefs.setDelayMs(stepped) } }
+    }
+
+    /** Mode disimpan di penyimpanan fitur yang sama dengan halaman Fitur aplikasi. */
+    private fun setMode(mode: FishingMode) {
+        val next = FeatureSettings.snapshot().copy(mode = mode)
+        FeatureSettings.apply(next)
+        refreshUi()
+        scope.launch { runCatching { featurePrefs.save(next) } }
     }
 
     private fun refreshUi() {

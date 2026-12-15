@@ -163,9 +163,9 @@ object OverlayTokens {
     const val BLUR_DEFAULT_DP = 12
     const val BLUR_API = 31
 
-    const val DELAY_MIN_MS = 500
-    const val DELAY_MAX_MS = 2_500
-    const val DELAY_STEP_MS = 25
+    const val DELAY_MIN_MS = 200
+    const val DELAY_MAX_MS = 3_000
+    const val DELAY_STEP_MS = 50
     const val DEFAULT_DELAY_MS = 1_400
 
     const val CLEAN_FRAME_MS = 450L

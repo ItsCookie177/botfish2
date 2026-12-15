@@ -26,6 +26,8 @@ private data class FeatureSpec(
     val key: String,
     val label: String,
     val icon: Int,
+    /** Fitur terkunci: selalu aktif, tile ditampilkan tapi tidak bisa diubah. */
+    val locked: Boolean = false,
     val checked: (AutoFeatures, Boolean) -> Boolean,
 )
 
@@ -34,7 +36,7 @@ private val Features = listOf(
     FeatureSpec("mini", "Minigame", R.drawable.ic_minigame) { f, _ -> f.minigame },
     FeatureSpec("tutup", "Tutup hasil", R.drawable.ic_tutup) { f, _ -> f.tutup },
     FeatureSpec("anti", "Anti-stuck", R.drawable.ic_stuck) { f, _ -> f.antiStuck },
-    FeatureSpec("tas", "Tas penuh", R.drawable.ic_tas) { f, _ -> f.bagPenuh },
+    FeatureSpec("tas", "Tas penuh", R.drawable.ic_tas, locked = true) { f, _ -> f.bagPenuh },
     FeatureSpec("garis", "Garis debug", R.drawable.ic_garis) { f, _ -> f.garis },
     FeatureSpec("cap", "Capture", R.drawable.ic_capture) { _, capture -> capture },
 )
@@ -89,11 +91,14 @@ fun FeaturesScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
                                     row.forEach { spec ->
-                                        val checked = spec.checked(features, captureRunning)
+                                        val checked = if (spec.locked) true else {
+                                            spec.checked(features, captureRunning)
+                                        }
                                         FeatureTile(
                                             label = spec.label,
                                             icon = spec.icon,
                                             checked = checked,
+                                            enabled = !spec.locked,
                                             onCheckedChange = { value ->
                                                 if (spec.key == "cap") {
                                                     onToggleCapture()
@@ -131,21 +136,22 @@ fun FeaturesScreen(
                                 value = delay,
                                 onValueChange = { vm.setDelay(it) },
                                 onValueChangeFinished = { vm.persistDelay() },
-                                min = 300,
-                                max = 2_000,
+                                min = 200,
+                                max = 3_000,
+                                step = 50,
                             )
                             Row(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Text(
-                                    "300",
+                                    "200",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = FishColors.TextDim,
                                 )
                                 Text(
-                                    "2000 ms",
+                                    "3000 ms",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = FishColors.TextDim,

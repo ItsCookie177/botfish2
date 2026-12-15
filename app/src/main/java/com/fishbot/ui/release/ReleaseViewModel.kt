@@ -33,6 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 data class BackendUi(
     val shizukuAlive: Boolean = false,
@@ -123,7 +124,7 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
                 withContext(Dispatchers.Main) {
                     _onboarded.value = done
                     _buttonDetected.value = buttonDetected
-                    val hold = if (savedDelay in 600..2_000) savedDelay else 1_400
+                    val hold = if (savedDelay in 200..3_000) savedDelay else 1_400
                     _delayMs.value = hold
                     BotSettings.castDelay.value = hold.toLong()
                     _features.value = savedFeatures
@@ -146,6 +147,13 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch { trackRuntime() }
+        // Panel overlay dan halaman Fitur memakai nilai yang sama.
+        viewModelScope.launch {
+            BotSettings.castDelay.collect { ms ->
+                val value = ms.toInt()
+                if (_delayMs.value != value) _delayMs.value = value
+            }
+        }
     }
 
     fun refreshPermissions() {
@@ -252,6 +260,8 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setFeature(key: String, value: Boolean) {
+        // Tas penuh selalu aktif dan tidak bisa dimatikan dari layar.
+        if (key == "tas") return
         val current = _features.value
         val next = when (key) {
             "lempar" -> current.copy(lempar = value)
@@ -272,7 +282,7 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setDelay(value: Int) {
-        val snapped = (value / 10) * 10
+        val snapped = ((value.toFloat() / 50f).roundToInt() * 50).coerceIn(200, 3_000)
         _delayMs.value = snapped
         BotSettings.castDelay.value = snapped.toLong()
     }
