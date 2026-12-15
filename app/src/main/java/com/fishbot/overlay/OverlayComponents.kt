@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +64,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fishbot.design.FishTokens
 import kotlin.math.roundToInt
 
 enum class FishButtonVariant { PRIMARY, DANGER, INFO, SECONDARY }
@@ -93,7 +95,7 @@ fun Modifier.overlayPress(
 }
 
 @Composable
-fun Modifier.overlayFocusRing(shape: Shape, color: Color = OverlayTheme.InfoLight): Modifier {
+fun Modifier.overlayFocusRing(shape: Shape, color: Color = FishTokens.Accent): Modifier {
     var focused by remember { mutableStateOf(false) }
     return onFocusChanged { focused = it.isFocused }
         .drawWithContent {
@@ -124,22 +126,32 @@ fun FishButton(
     val shape = RoundedCornerShape(OverlayTokens.BUTTON_RADIUS_DP.dp)
     val interaction = remember { MutableInteractionSource() }
     val background: Brush = when (variant) {
-        FishButtonVariant.PRIMARY -> OverlayTheme.PrimaryBrush
+        FishButtonVariant.PRIMARY -> Brush.verticalGradient(
+            listOf(FishTokens.Accent, FishTokens.AccentDeep),
+        )
         FishButtonVariant.DANGER -> OverlayTheme.DangerBrush
-        FishButtonVariant.INFO -> OverlayTheme.InfoBrush
+        FishButtonVariant.INFO -> SolidColor(palette.outline)
         FishButtonVariant.SECONDARY -> SolidColor(palette.outline)
     }
-    val content = if (variant == FishButtonVariant.SECONDARY) palette.onSurface else OverlayTheme.OnAction
+    val content = when (variant) {
+        FishButtonVariant.PRIMARY -> FishTokens.OnAccent
+        FishButtonVariant.DANGER -> OverlayTheme.OnAction
+        FishButtonVariant.INFO, FishButtonVariant.SECONDARY -> palette.onSurface
+    }
+    // Tombol berwarna penuh tidak perlu garis; tombol netral memakai garis 1 dp.
+    val borderColor = when (variant) {
+        FishButtonVariant.PRIMARY, FishButtonVariant.DANGER -> Color.Transparent
+        FishButtonVariant.INFO, FishButtonVariant.SECONDARY -> palette.outline
+    }
     Row(
         modifier = modifier
             .heightIn(min = if (compact) OverlayTokens.BUTTON_SMALL_MIN_DP.dp else OverlayTokens.BUTTON_MIN_DP.dp)
             .graphicsLayer { alpha = if (enabled) 1f else OverlayTokens.DISABLED_ALPHA }
             .overlayPress(interaction, enabled)
             .overlayFocusRing(shape)
-            .shadow(3.dp, shape)
             .clip(shape)
             .background(background, shape)
-            .border(OverlayTokens.BUTTON_BORDER_DP.dp, palette.outline, shape)
+            .border(OverlayTokens.BUTTON_BORDER_DP.dp, borderColor, shape)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -209,7 +221,7 @@ fun FishSwitch(
                 .width(OverlayTokens.SWITCH_TRACK_WIDTH_DP.dp)
                 .height(OverlayTokens.SWITCH_TRACK_HEIGHT_DP.dp)
                 .clip(RoundedCornerShape(OverlayTokens.SWITCH_TRACK_HEIGHT_DP.dp / 2))
-                .background(lerp(palette.track, OverlayTheme.PrimaryLight, progress)),
+                .background(lerp(palette.track, FishTokens.Accent, progress)),
         )
         Box(
             Modifier
@@ -226,7 +238,7 @@ fun FishSwitch(
                 )
                 .size(OverlayTokens.SWITCH_KNOB_DP.dp)
                 .shadow(1.dp, CircleShape)
-                .background(Color.White, CircleShape),
+                .background(lerp(Color.White, FishTokens.KnobOn, progress), CircleShape),
         )
     }
 }
@@ -249,10 +261,13 @@ fun FishTile(
             .graphicsLayer { alpha = if (disabled) OverlayTokens.DISABLED_ALPHA else 1f }
             .overlayPress(interaction, !disabled)
             .overlayFocusRing(shape)
-            .shadow(if (enabled) 3.dp else 0.dp, shape)
             .clip(shape)
             .background(
-                if (enabled) OverlayTheme.PrimaryBrush else SolidColor(palette.surface2),
+                if (enabled) {
+                    Brush.verticalGradient(listOf(FishTokens.Accent, FishTokens.AccentDeep))
+                } else {
+                    SolidColor(palette.surface2)
+                },
                 shape,
             )
             .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
@@ -277,12 +292,12 @@ fun FishTile(
             Icon(
                 painter = painterResource(icon),
                 contentDescription = null,
-                tint = if (enabled) OverlayTheme.OnAction else palette.onSurface2,
+                tint = if (enabled) FishTokens.OnAccent else palette.onSurface2,
                 modifier = Modifier.size(20.dp),
             )
             Text(
                 text = label,
-                color = if (enabled) OverlayTheme.OnAction else palette.onSurface2,
+                color = if (enabled) FishTokens.OnAccent else palette.onSurface2,
                 fontSize = OverlayTokens.FEATURE_TEXT_SP.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
@@ -294,7 +309,7 @@ fun FishTile(
                     .align(Alignment.TopEnd)
                     .padding(OverlayTokens.SPACE_1_DP.dp)
                     .size(OverlayTokens.FEATURE_DOT_DP.dp)
-                    .background(Color.White, CircleShape),
+                    .background(FishTokens.OnAccent, CircleShape),
             )
         }
     }
@@ -316,7 +331,14 @@ fun ToggleChip(
             .overlayPress(interaction)
             .overlayFocusRing(shape)
             .clip(shape)
-            .background(if (checked) OverlayTheme.PrimaryBrush else SolidColor(palette.surface2), shape)
+            .background(
+                if (checked) {
+                    Brush.verticalGradient(listOf(FishTokens.Accent, FishTokens.AccentDeep))
+                } else {
+                    SolidColor(palette.surface2)
+                },
+                shape,
+            )
             .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
             .clickable(
                 interactionSource = interaction,
@@ -336,14 +358,14 @@ fun ToggleChip(
             Icon(
                 painter = painterResource(com.fishbot.R.drawable.ic_check),
                 contentDescription = null,
-                tint = OverlayTheme.OnAction,
+                tint = FishTokens.OnAccent,
                 modifier = Modifier.size(16.dp),
             )
             Spacer(Modifier.width(4.dp))
         }
         Text(
             text = label,
-            color = if (checked) OverlayTheme.OnAction else palette.onSurface,
+            color = if (checked) FishTokens.OnAccent else palette.onSurface,
             fontSize = 12.sp,
             fontWeight = FontWeight.ExtraBold,
             maxLines = 1,
@@ -378,7 +400,14 @@ fun SegmentedControl(
                     .overlayPress(interaction)
                     .overlayFocusRing(shape)
                     .clip(shape)
-                    .background(if (selected) OverlayTheme.PrimaryBrush else SolidColor(Color.Transparent), shape)
+                    .background(
+                        if (selected) {
+                            Brush.verticalGradient(listOf(FishTokens.Accent, FishTokens.AccentDeep))
+                        } else {
+                            SolidColor(Color.Transparent)
+                        },
+                        shape,
+                    )
                     .clickable(
                         interactionSource = interaction,
                         indication = null,
@@ -395,7 +424,7 @@ fun SegmentedControl(
             ) {
                 Text(
                     text = label,
-                    color = if (selected) OverlayTheme.OnAction else palette.onSurface,
+                    color = if (selected) FishTokens.OnAccent else palette.onSurface,
                     fontSize = OverlayTokens.SEG_LABEL_SP.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
@@ -415,11 +444,15 @@ fun FishSlider(
     max: Int = OverlayTokens.DELAY_MAX_MS,
     step: Int = OverlayTokens.DELAY_STEP_MS,
     description: String = "Nilai",
+    onCommit: (() -> Unit)? = null,
 ) {
     val palette = LocalOverlayPalette.current
     val density = LocalDensity.current
     val thumbPx = with(density) { OverlayTokens.SLIDER_THUMB_DP.dp.toPx() }
     val interaction = remember { MutableInteractionSource() }
+    // Lambda disimpan lewat rememberUpdatedState supaya pointerInput tidak memegang nilai lama.
+    val latestChange by rememberUpdatedState(onValueChange)
+    val latestCommit by rememberUpdatedState(onCommit)
     Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -430,12 +463,12 @@ fun FishSlider(
                 progressBarRangeInfo = ProgressBarRangeInfo(
                     current = value.toFloat(),
                     range = min.toFloat()..max.toFloat(),
-                    steps = ((max - min) / step) - 1,
+                    steps = (((max - min) / step) - 1).coerceAtLeast(0),
                 )
             }
             .pointerInput(min, max, step, enabled) {
                 if (!enabled) return@pointerInput
-                fun emit(x: Float) = onValueChange(
+                fun emit(x: Float) = latestChange(
                     OverlayMath.sliderValue(x, size.width.toFloat(), min, max, step, thumbPx),
                 )
                 detectDragGestures(
@@ -444,14 +477,17 @@ fun FishSlider(
                         change.consume()
                         emit(change.position.x)
                     },
+                    onDragEnd = { latestCommit?.invoke() },
+                    onDragCancel = { latestCommit?.invoke() },
                 )
             }
             .pointerInput(min, max, step, enabled) {
                 if (!enabled) return@pointerInput
                 detectTapGestures { offset ->
-                    onValueChange(
+                    latestChange(
                         OverlayMath.sliderValue(offset.x, size.width.toFloat(), min, max, step, thumbPx),
                     )
+                    latestCommit?.invoke()
                 }
             },
     ) {
@@ -477,13 +513,13 @@ fun FishSlider(
             cornerRadius = trackRadius,
         )
         drawRoundRect(
-            color = OverlayTheme.PrimaryLight,
+            color = FishTokens.Accent,
             topLeft = Offset(trackLeft, cy - trackPx / 2f),
             size = Size((thumbCenter - trackLeft).coerceAtLeast(0f), trackPx),
             cornerRadius = trackRadius,
         )
         drawCircle(
-            brush = OverlayTheme.InfoBrush,
+            color = FishTokens.Accent,
             radius = thumbPx / 2f,
             center = Offset(thumbCenter, cy),
         )
@@ -511,6 +547,11 @@ fun SettingRow(
             .heightIn(min = OverlayTokens.SETTING_ROW_MIN_DP.dp)
             .clip(RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp))
             .background(palette.surface2, RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp))
+            .border(
+                OverlayTokens.TILE_BORDER_DP.dp,
+                palette.outline,
+                RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp),
+            )
             .padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -536,13 +577,15 @@ fun SettingRow(
 
 @Composable
 fun ValueChip(text: String, modifier: Modifier = Modifier) {
+    val palette = LocalOverlayPalette.current
     Text(
         text = text,
-        color = OverlayTheme.OnHighlight,
+        color = palette.onSurface,
         fontSize = 12.sp,
         fontWeight = FontWeight.ExtraBold,
         modifier = modifier
-            .background(OverlayTheme.Highlight, RoundedCornerShape(99.dp))
+            .background(palette.surface, RoundedCornerShape(99.dp))
+            .border(OverlayTokens.PANEL_BORDER_DP.dp, palette.outline, RoundedCornerShape(99.dp))
             .padding(horizontal = 12.dp, vertical = 2.dp),
     )
 }

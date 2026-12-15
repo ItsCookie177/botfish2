@@ -1,8 +1,9 @@
 package com.fishbot.ui.release
 
+import android.content.pm.PackageManager
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,13 +29,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fishbot.R
-import android.content.pm.PackageManager
 import com.fishbot.input.BackendPreference
 import rikka.shizuku.Shizuku
 
@@ -82,9 +81,7 @@ fun OnboardingScreen(
             .fillMaxSize()
             .padding(top = 10.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = FishDims.Edge),
@@ -93,24 +90,30 @@ fun OnboardingScreen(
                 text = "Langkah ${step + 1} dari 3",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = FishColors.White,
+                color = FishColors.Text,
             )
-        }
-        Spacer(Modifier.height(8.dp))
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = FishDims.Edge)
-                .height(10.dp)
-                .clip(RoundedCornerShape(percent = 50))
-                .background(Color.White.copy(alpha = 0.3f)),
-        ) {
+            Spacer(Modifier.height(8.dp))
             Box(
                 modifier = Modifier
-                    .fillMaxWidth((step + 1) / 3f)
-                    .height(10.dp)
+                    .fillMaxWidth()
+                    .height(6.dp)
                     .clip(RoundedCornerShape(percent = 50))
-                    .background(FishColors.Chip),
+                    .background(FishColors.Secondary),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth((step + 1) / 3f)
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(percent = 50))
+                        .background(FishColors.AccentBrush),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(FishDims.Border)
+                    .background(FishColors.Line),
             )
         }
         Spacer(Modifier.height(12.dp))
@@ -135,7 +138,7 @@ fun OnboardingScreen(
                             text = "Izinkan akses",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = FishColors.Ink,
+                            color = FishColors.Text,
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -143,7 +146,7 @@ fun OnboardingScreen(
                                 "melihat layar game.",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = FishColors.Ink.copy(alpha = 0.8f),
+                            color = FishColors.TextDim,
                         )
                         Spacer(Modifier.height(10.dp))
                         PermissionRow(
@@ -167,14 +170,14 @@ fun OnboardingScreen(
                             text = "Pilih backend",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            color = FishColors.Ink,
+                            color = FishColors.Text,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
                             text = "Cara FishBot mengirim tap ke game.",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = FishColors.Ink.copy(alpha = 0.8f),
+                            color = FishColors.TextDim,
                         )
                         Spacer(Modifier.height(10.dp))
                         BackendOption(
@@ -202,14 +205,14 @@ fun OnboardingScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(FishColors.Chip)
+                                    .clip(RoundedCornerShape(com.fishbot.design.FishTokens.RADIUS_CONTROL.dp))
+                                    .background(FishColors.DangerBg)
                                     .padding(10.dp),
                             ) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_warn),
                                     contentDescription = null,
-                                    tint = FishColors.Ink,
+                                    tint = FishColors.DangerText,
                                     modifier = Modifier.size(18.dp),
                                 )
                                 Text(
@@ -217,7 +220,7 @@ fun OnboardingScreen(
                                         "Shizuku, lalu cek ulang.",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = FishColors.Ink,
+                                    color = FishColors.DangerText,
                                     modifier = Modifier.padding(start = 8.dp),
                                 )
                             }
@@ -226,15 +229,14 @@ fun OnboardingScreen(
                         FishButton(
                             text = "Cek ulang",
                             onClick = askShizuku,
-                            variant = FishButtonVariant.Sand,
+                            variant = FishButtonVariant.Secondary,
                         )
                         if (backend.activeName != null) {
                             Spacer(Modifier.height(8.dp))
-                            Text(
+                            FishChip(
                                 text = "Tersambung: ${backend.activeName}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = FishColors.GreenDark,
+                                tone = FishChipTone.Positive,
+                                icon = R.drawable.ic_check,
                             )
                         }
                     }
@@ -247,14 +249,14 @@ fun OnboardingScreen(
                             Icon(
                                 painter = painterResource(R.drawable.ic_check),
                                 contentDescription = null,
-                                tint = FishColors.Ink,
+                                tint = FishColors.Text,
                                 modifier = Modifier.size(52.dp),
                             )
                             Text(
                                 text = "Semua siap!",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = FishColors.Ink,
+                                color = FishColors.Text,
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
@@ -262,7 +264,7 @@ fun OnboardingScreen(
                                     "terhubung. Kamu bisa mulai kapan saja.",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = FishColors.Ink,
+                                color = FishColors.TextDim,
                             )
                         }
                     }
@@ -280,7 +282,7 @@ fun OnboardingScreen(
             FishButton(
                 text = "Kembali",
                 onClick = { if (step > 0) step-- },
-                variant = FishButtonVariant.Sand,
+                variant = FishButtonVariant.Secondary,
                 enabled = step > 0,
                 modifier = Modifier.weight(1f),
             )
@@ -317,7 +319,7 @@ private fun PermissionRow(
         Icon(
             painter = painterResource(icon),
             contentDescription = null,
-            tint = FishColors.Ink,
+            tint = FishColors.TextDim,
             modifier = Modifier.size(22.dp),
         )
         Column(
@@ -325,16 +327,16 @@ private fun PermissionRow(
                 .weight(1f)
                 .padding(horizontal = 10.dp),
         ) {
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = FishColors.Ink)
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = FishColors.Text)
             Text(
                 message,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = FishColors.Ink.copy(alpha = 0.75f),
+                color = FishColors.TextDim,
             )
         }
         if (granted) {
-            FishChip("Diizinkan", FishColors.ChipGreen, icon = R.drawable.ic_check)
+            FishChip("Diizinkan", FishChipTone.Positive, icon = R.drawable.ic_check)
         } else {
             FishButton(
                 text = "Izinkan",
@@ -354,32 +356,33 @@ private fun BackendOption(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
+    val shape = RoundedCornerShape(com.fishbot.design.FishTokens.RADIUS_CONTROL.dp)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) FishColors.OptionSelected else FishColors.Sand)
+            .clip(shape)
+            .background(if (selected) FishColors.Accent.copy(alpha = 0.18f) else FishColors.Secondary)
             .border(
-                width = 3.dp,
-                color = if (selected) FishColors.GreenLight else FishColors.Ring,
-                shape = RoundedCornerShape(16.dp),
+                width = FishDims.Border,
+                color = if (selected) FishColors.Accent else FishColors.Line,
+                shape = shape,
             )
             .clickable(role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
             .padding(12.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(name, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = FishColors.Ink)
+            Text(name, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = FishColors.Text)
             Text(
                 text = detail,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = FishColors.Ink.copy(alpha = 0.75f),
+                color = FishColors.TextDim,
             )
         }
         FishChip(
             text = if (available) "Tersedia" else "Tidak ada",
-            color = if (available) FishColors.ChipGreen else FishColors.ChipRed,
+            tone = if (available) FishChipTone.Positive else FishChipTone.Negative,
         )
     }
 }

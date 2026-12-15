@@ -14,6 +14,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.fishbot.R
+import com.fishbot.design.FishTokens
+import com.fishbot.design.PanelColor
 
 enum class OverlayThemeName(val label: String) {
     KREM("Krem"),
@@ -78,6 +80,16 @@ object OverlayTheme {
         OverlayThemeName.GELAP -> Gelap
         OverlayThemeName.LAUT -> Laut
     }
+
+    /** Palet panel: warna pilihan pengguna, teks selalu terang. */
+    fun panelPalette(color: PanelColor): OverlayPalette = OverlayPalette(
+        surface = color.surface,
+        surface2 = color.row,
+        outline = color.line,
+        onSurface = FishTokens.Text,
+        onSurface2 = FishTokens.TextDim,
+        track = FishTokens.Track,
+    )
 }
 
 val LocalOverlayPalette = staticCompositionLocalOf { OverlayTheme.Krem }

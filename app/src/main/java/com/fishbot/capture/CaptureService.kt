@@ -25,6 +25,7 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.IntentCompat
 import com.fishbot.BuildConfig
+import com.fishbot.R
 import com.fishbot.control.AutoAction
 import com.fishbot.control.AutoFeatures
 import com.fishbot.control.AutoFisher
@@ -656,7 +657,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
 
     private fun notifyBagFull() {
         val notification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setSmallIcon(R.drawable.ic_stat_fishbot)
             .setContentTitle("FishBot berhenti")
             .setContentText("Tas penuh, bot berhenti")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -1036,7 +1037,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
 
     private fun notifyBigBite() {
         val notification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_notify_error)
+            .setSmallIcon(R.drawable.ic_stat_fishbot)
             .setContentTitle("Ikan besar menyangkut!")
             .setContentText("Bot dimatikan, tarik manual.")
             .setPriority(NotificationCompat.PRIORITY_MAX)
@@ -1145,7 +1146,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_menu_camera)
+            .setSmallIcon(R.drawable.ic_stat_fishbot)
             .setContentTitle("FishBot capture")
             .setContentText(notificationText)
             .setOngoing(true)

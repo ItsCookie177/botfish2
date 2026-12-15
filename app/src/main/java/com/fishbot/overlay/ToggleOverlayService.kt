@@ -28,6 +28,7 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.toArgb
@@ -81,11 +82,13 @@ class ToggleOverlayService : Service() {
     private val overlayPrefs by lazy { OverlayPrefs(this) }
     private val featurePrefs by lazy { FeaturePrefs(this) }
     private val releasePrefs by lazy { ReleasePrefs(this) }
+    private val panelPrefs by lazy { PanelPrefs(this) }
 
     private val ui = kotlinx.coroutines.flow.MutableStateFlow(OverlayUi())
     private val phase = kotlinx.coroutines.flow.MutableStateFlow(MenuPhase.Closed)
     private var settings = OverlaySettings()
     private var placement = PillPlacement()
+    private var panelState = PanelState()
 
     private var pillHost: PillTouchHost? = null
     private var pillView: ComposeView? = null
@@ -133,6 +136,7 @@ class ToggleOverlayService : Service() {
             FeatureSettings.apply(features)
             settings = overlayPrefs.loadSettings(defaultBlurDp())
             placement = overlayPrefs.loadPlacement(isPortrait())
+            panelState = runCatching { panelPrefs.load() }.getOrDefault(PanelState())
             val savedDelay = runCatching { releasePrefs.delayMs() }
                 .getOrDefault(OverlayTokens.DEFAULT_DELAY_MS)
             BotSettings.castDelay.value = savedDelay.toLong()
@@ -549,34 +553,37 @@ class ToggleOverlayService : Service() {
                 theme = snapshot.settings.theme,
                 motion = snapshot.settings.animations && systemMotionEnabled(),
             ) {
-                OverlayMenu(
-                    ui = snapshot,
-                    phase = currentPhase,
-                    onOpenFinished = {
-                        if (phase.value == MenuPhase.Opening) {
-                            phase.value = MenuPhase.Open
-                            refreshUi()
-                        }
-                    },
-                    onCloseFinished = { finishMenuClose() },
-                    onClose = { closeMenu() },
-                    onToggleBot = { toggleBot() },
-                    onToggleCapture = { toggleCapture() },
-                    onHudDetect = { detectHud() },
-                    onBagDetect = { detectBagHud() },
-                    onFeature = { key, value -> setFeature(key, value) },
-                    onDelay = { value -> setDelay(value) },
-                    onTheme = { theme -> updateSettings { it.copy(theme = theme) } },
-                    onAnimations = { value -> updateSettings { it.copy(animations = value) } },
-                    onVibration = { value -> updateSettings { it.copy(vibration = value) } },
-                    onBlur = { value -> updateSettings { it.copy(blurDp = value) } },
-                    onPillSize = { value -> updateSettings { it.copy(pillSize = value) } },
-                    onShowTimer = { value -> updateSettings { it.copy(showTimer = value) } },
-                    onShowStats = { value -> updateSettings { it.copy(showStats = value) } },
-                    onShowBot = { value -> updateSettings { it.copy(showBotButton = value) } },
-                    onFadeIdle = { value -> updateSettings { it.copy(fadeIdle = value) } },
-                    onCloseOverlay = { closeEverything() },
-                )
+                CompositionLocalProvider(
+                    LocalOverlayPalette provides OverlayTheme.panelPalette(snapshot.panel.color),
+                ) {
+                    OverlayMenu(
+                        ui = snapshot,
+                        phase = currentPhase,
+                        onOpenFinished = {
+                            if (phase.value == MenuPhase.Opening) {
+                                phase.value = MenuPhase.Open
+                                refreshUi()
+                            }
+                        },
+                        onCloseFinished = { finishMenuClose() },
+                        onClose = { closeMenu() },
+                        onToggleBot = { toggleBot() },
+                        onToggleCapture = { toggleCapture() },
+                        onHudDetect = { detectHud() },
+                        onBagDetect = { detectBagHud() },
+                        onTheme = { theme -> updateSettings { it.copy(theme = theme) } },
+                        onAnimations = { value -> updateSettings { it.copy(animations = value) } },
+                        onVibration = { value -> updateSettings { it.copy(vibration = value) } },
+                        onBlur = { value -> updateSettings { it.copy(blurDp = value) } },
+                        onPillSize = { value -> updateSettings { it.copy(pillSize = value) } },
+                        onShowTimer = { value -> updateSettings { it.copy(showTimer = value) } },
+                        onShowStats = { value -> updateSettings { it.copy(showStats = value) } },
+                        onShowBot = { value -> updateSettings { it.copy(showBotButton = value) } },
+                        onFadeIdle = { value -> updateSettings { it.copy(fadeIdle = value) } },
+                        onPanel = { updatePanel(it) },
+                        onCloseOverlay = { closeEverything() },
+                    )
+                }
             }
         }
         val params = WindowManager.LayoutParams(
@@ -795,7 +802,16 @@ class ToggleOverlayService : Service() {
             versionName = BuildConfig.VERSION_NAME,
             menuOpen = phase.value != MenuPhase.Closed,
             detectingHud = detectingHud,
+            panel = panelState,
         )
+    }
+
+    /** Simpan panel sekali per perubahan; ukuran baru dikirim saat jari lepas. */
+    private fun updatePanel(state: PanelState) {
+        if (state == panelState) return
+        panelState = state
+        refreshUi()
+        scope.launch { runCatching { panelPrefs.save(panelState) } }
     }
 
     private fun stageLabel(state: GameState?): String = when (state) {
@@ -1044,7 +1060,7 @@ class ToggleOverlayService : Service() {
 
     private fun buildNotification(): Notification =
         Notification.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setSmallIcon(R.drawable.ic_stat_fishbot)
             .setContentTitle("FishBot")
             .setContentText("Overlay aktif")
             .setOngoing(true)

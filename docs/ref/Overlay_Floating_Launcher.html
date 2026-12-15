@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>FishBot – Overlay Floating Button</title>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ===== TOKENS ===== */
+:root{--surface:#FFF4DF;--surface2:#F3E2BD;--outline:#FBF1DC;--ink:#4A3524;--ink2:#7B6A58;--g1:#47A851;--g2:#236F2D;--r1:#EE6A55;--r2:#B8392B;--b1:#3A92F0;--b2:#0E4FB5;--neutral:#93A1AE;--track:#C9BBA0;--chip:#FFE9A8;
+--q:cubic-bezier(.22,1,.36,1);--d1:120ms;--d2:240ms;--e1:0 3px 0 rgba(120,90,50,.3);--e2:0 8px 24px rgba(0,0,0,.4)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#07202c}
+body{font:700 14px Nunito,system-ui,sans-serif;color:var(--ink)}
+button{font:inherit;color:inherit;cursor:pointer;padding:0}button:focus-visible{outline:3px solid var(--b1);outline-offset:2px}
+svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.stage{color:var(--ink);position:fixed;left:0;top:0;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;background:linear-gradient(#2F94C0,#1f6f96)}
+.g{position:absolute}.pier{left:22%;top:34%;width:34%;height:46%;background:repeating-linear-gradient(115deg,#7a5a3c 0 14px,#5e432b 14px 18px);transform:skewX(-28deg);border-radius:6px;opacity:.9}
+.hud{background:var(--surface);border-radius:99px;height:30px;box-shadow:0 3px 0 rgba(0,0,0,.2);opacity:.9}
+.joy{left:3%;bottom:8%;width:84px;height:84px;border-radius:50%;background:rgba(255,255,255,.25);border:3px solid rgba(255,255,255,.4)}
+.act{right:3%;bottom:8%;width:84px;height:84px;border-radius:50%;background:linear-gradient(#ffb04a,#f07a1a);border:4px solid var(--outline)}
+.hring{position:absolute;right:calc(3% - 12px);bottom:calc(8% - 12px);width:108px;height:108px;border-radius:50%;border:4px dashed var(--chip);display:none;pointer-events:none}.hring.on{display:block;animation:hr 2.4s ease-out forwards}
+.stage[data-theme=gelap]{--surface:#2A2F36;--surface2:#39404A;--outline:#454D58;--ink:#F2EDE4;--ink2:#B7B0A5;--track:#5E6772}
+.stage[data-theme=laut]{--surface:#E3F1F7;--surface2:#C7E1EE;--outline:#D5EAF3;--ink:#1D3B4D;--ink2:#4D7084;--track:#9CB9C9}
+.stage.noanim *{animation:none!important;transition:none!important}
+/* ===== FloatingPill: Kecil 44/34, Sedang 52/42, Besar 58/48 (tinggi / tombol) ===== */
+.fl{position:absolute;z-index:2;display:flex;align-items:center;gap:2px;--ph:52px;--pb:42px;--pf:14px;--ps:10.5px;--ch:28px;height:var(--ph);padding:2px;background:linear-gradient(180deg,color-mix(in srgb,var(--surface) 94%,#fff),color-mix(in srgb,var(--surface) 68%,var(--tint,#93A1AE)));border:3px solid var(--outline);border-radius:99px;box-shadow:0 4px 0 var(--rim,#7F8FA0),0 9px 16px var(--glow,rgba(127,143,160,.4));touch-action:none;transition:opacity .4s,box-shadow .24s var(--q)}
+.fl.sz0{--ph:44px;--pb:34px;--pf:12px;--ps:9.5px;--ch:24px}.fl.sz2{--ph:58px;--pb:48px;--pf:15px;--ps:11px;--ch:32px}.fl.dim{opacity:.5}
+.fl.s-off{--tint:#93A1AE;--rim:#7F8FA0;--glow:rgba(127,143,160,.4)}.fl.s-on{--tint:#47A851;--rim:#47A851;--glow:rgba(71,168,81,.42)}.fl.s-err{--tint:#F5A623;--rim:#F5A623;--glow:rgba(245,166,35,.5)}.fl.s-err .fi small{display:block}
+.fl.full{background:linear-gradient(var(--r1),var(--r2));border-color:#F8D2CB;color:#fff;opacity:1;--rim:#8F2A20;--glow:rgba(184,57,43,.5);animation:bk 1s ease-in-out infinite}
+.fl.full .fi small{display:block;color:#fff;font-weight:800}.fl.full .sc3{background:rgba(255,255,255,.25);color:#fff}.fl.full .mb{color:#fff;background:rgba(255,255,255,.25)}.fl.full .mb.on{background:rgba(255,255,255,.25)}
+@keyframes bk{0%,100%{opacity:1;box-shadow:0 4px 0 #8F2A20,0 9px 16px rgba(184,57,43,.5),0 0 0 0 rgba(238,106,85,.7)}50%{opacity:.6;box-shadow:0 4px 0 #8F2A20,0 9px 16px rgba(184,57,43,.5),0 0 0 8px rgba(238,106,85,0)}}
+.fl.snap{transition:left .3s var(--q)}.fl{transform:scale(var(--us,1));transform-origin:0 0}
+.fb,.mb{position:relative;width:var(--pb);height:var(--pb);border-radius:50%;border:0;display:grid;place-items:center;flex:none}
+.fb::after,.mb::after{content:"";position:absolute;inset:calc((var(--pb) - 48px)/2)}
+.fb{background:var(--neutral);color:#fff}.fb.on{background:linear-gradient(var(--g1),var(--g2));animation:pu 1.8s infinite}.fb svg{fill:currentColor;stroke:none;width:20px;height:20px}
+.mb{background:var(--surface2);color:var(--ink)}.mb.on{background:var(--track)}.mb svg{width:20px;height:20px}
+.fi{display:flex;flex-direction:column;padding:0 6px;line-height:1.15}.fi b{font-size:var(--pf);font-variant-numeric:tabular-nums}.fi small{display:none;font-size:var(--ps);color:var(--ink2)}
+.sq{display:none;gap:4px;padding-right:6px}.sc3{display:flex;align-items:center;gap:4px;background:var(--surface2);border-radius:14px;height:var(--ch);padding:0 8px;font-size:calc(var(--ps) + .5px);font-weight:800;white-space:nowrap}.sc3 svg{width:14px;height:14px}
+.fl.stats .fi small{display:block}.fl.stats .sq{display:flex}
+.scrim{position:absolute;inset:0;z-index:3;background:rgba(5,25,38,.6);backdrop-filter:blur(var(--bl,12px));-webkit-backdrop-filter:blur(var(--bl,12px));opacity:0;pointer-events:none;transition:opacity var(--d2)}.scrim.on{opacity:1;pointer-events:auto}
+/* ===== CenterPanel 520x300 + NavRail ===== */
+.pn{position:absolute;z-index:4;left:50%;top:50%;width:min(520px,calc((100% - 24px)/var(--us,1)));height:min(300px,calc((100% - 24px)/var(--us,1)));display:grid;grid-template-columns:120px 1fr;gap:8px;padding:8px;background:var(--surface);border:4px solid var(--outline);border-radius:22px;box-shadow:var(--e2);opacity:0;transform:translate(-50%,-50%) scale(calc(.94*var(--us,1)));pointer-events:none;transition:opacity var(--d2) var(--q),transform var(--d2) var(--q)}
+.pn.open{opacity:1;transform:translate(-50%,-50%) scale(var(--us,1));pointer-events:auto}
+.rail{background:var(--surface2);border-radius:16px;padding:8px;display:flex;flex-direction:column;justify-content:space-between;min-height:0}
+.brand{display:flex;align-items:center;gap:6px;font-weight:800;font-size:14px;padding:0 2px}.brand i{width:30px;height:30px;border-radius:10px;background:linear-gradient(var(--g1),var(--g2));color:#fff;display:grid;place-items:center}.brand i svg{width:18px;height:18px}
+.brand small{display:block;font-size:10px;color:var(--ink2);font-weight:700;line-height:1}
+.navs{display:flex;flex-direction:column;gap:4px}.nv{min-height:44px;border:0;border-radius:14px;background:none;display:flex;align-items:center;gap:8px;padding:0 8px;font-weight:800;font-size:13px;color:var(--ink);transition:background var(--d1)}
+.nv svg{width:18px;height:18px}.nv.on{background:linear-gradient(var(--g1),var(--g2));color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.3);box-shadow:var(--e1)}
+.ver{font-size:10.5px;color:var(--ink2);padding:0 4px}
+.ct{display:flex;flex-direction:column;min-width:0;min-height:0}
+.hd2{display:flex;justify-content:space-between;align-items:flex-start;padding:0 0 6px 4px}.hd2 h2{margin:0;font-size:17px;line-height:1.2}.hd2 p{margin:0;font-size:12px;color:var(--ink2)}
+.cx{width:48px;height:48px;margin:-6px -6px 0 0;border:0;background:none;display:grid;place-items:center;flex:none}.cx i{width:32px;height:32px;border-radius:50%;background:var(--surface2);display:grid;place-items:center}.cx svg{width:16px;height:16px}
+.pgs{flex:1;min-height:0;overflow:auto}section{display:flex;flex-direction:column;gap:6px}section[hidden]{display:none}
+.row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:52px;background:var(--surface2);border-radius:14px;padding:4px 6px 4px 12px}.row b{font-size:13px;display:block}.row small{font-size:11px;color:var(--ink2)}.ok{color:var(--g2)}.no{color:var(--r2)}
+/* Button */
+.btn{position:relative;min-height:48px;width:100%;border-radius:18px;border:3px solid var(--outline);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px;text-shadow:0 2px 0 rgba(0,0,0,.35);box-shadow:0 4px 0 rgba(0,0,0,.2),inset 0 2px 3px rgba(255,255,255,.3);transition:transform var(--d1) var(--q)}
+.btn.sm{width:auto;min-height:44px;padding:0 12px;font-size:13px;flex:none}.btn.sm::after{content:"";position:absolute;inset:-2px}
+.btn.p{background:linear-gradient(var(--g1),var(--g2))}.btn.d{background:linear-gradient(var(--r1),var(--r2))}.btn.i{background:linear-gradient(var(--b1),var(--b2))}.btn.s{background:var(--outline);color:var(--ink);text-shadow:none;box-shadow:0 4px 0 rgba(120,90,50,.3)}
+.btn:active,.tile:active,.fb:active,.mb:active{transform:scale(.94) translateY(2px)}.btn.sm svg{width:18px;height:18px}
+/* Switch: trek 44x26, knob 20, inset 3 => geser 18 */
+.sw{position:relative;width:52px;height:48px;border:0;background:none;flex:none}
+.sw .tr{position:absolute;left:4px;top:11px;width:44px;height:26px;border-radius:13px;background:var(--track);transition:background var(--d2)}
+.sw .kn{position:absolute;left:7px;top:14px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.35);transition:transform var(--d2) var(--q)}
+.sw[aria-checked=true] .tr{background:linear-gradient(var(--g1),var(--g2))}.sw[aria-checked=true] .kn{transform:translateX(18px)}
+/* Tile */
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.tile{position:relative;isolation:isolate;min-height:52px;border-radius:14px;border:3px solid var(--outline);background:var(--surface2);color:var(--ink2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-size:11px;font-weight:800;white-space:nowrap;box-shadow:var(--e1);transition:transform var(--d1) var(--q)}
+.tile::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:11px;opacity:0;background:linear-gradient(var(--g1),var(--g2));transition:opacity var(--d1)}
+.tile[aria-pressed=true]{color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.35)}.tile[aria-pressed=true]::before{opacity:1}.tile[aria-pressed=true]::after{content:"";position:absolute;top:5px;right:5px;width:6px;height:6px;border-radius:50%;background:#fff}
+.tile[aria-disabled=true]{opacity:.45}.tile.nd{animation:nd .24s}.tile svg{width:20px;height:20px}
+/* Mutasi */
+.sub{display:flex;flex-direction:column;gap:6px}.sub[hidden]{display:none}
+.fr{display:flex;align-items:center;gap:8px;min-height:52px;background:var(--surface2);border-radius:14px;padding:4px 6px 4px 12px;cursor:pointer;transition:transform var(--d1) var(--q)}.fr:active{transform:scale(.98)}.fr:focus-visible{outline:3px solid var(--b1);outline-offset:2px}
+.fr .nm{flex:1;min-width:0;display:flex;align-items:center;gap:10px}.fr .nm svg{width:20px;height:20px;color:var(--ink2)}.fr .nm b{font-size:13px;display:block}.fr .nm small{font-size:11px;color:var(--ink2);display:block}.fr .nm small:empty{display:none}
+.fr .st{min-width:76px;min-height:44px;border-radius:12px;border:3px solid var(--outline);font-weight:800;font-size:12px;color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.3);background:linear-gradient(var(--r1),var(--r2));flex:none}.fr .st[aria-pressed=true]{background:linear-gradient(var(--g1),var(--g2))}
+.fr .ch svg{width:16px;height:16px;color:var(--ink2)}.fr[aria-disabled=true] .sw{opacity:.45}.fr.nd{animation:nd .24s}.rowb{width:100%;border:0;text-align:left}.rowb:active{transform:scale(.98)}.rowb svg{width:18px;height:18px;color:var(--ink2)}
+.mh{display:flex;align-items:center;gap:6px;font-size:13px}.ic2{width:44px;height:44px;border:0;border-radius:50%;background:var(--surface2);display:grid;place-items:center;flex:none}.ic2 svg{width:18px;height:18px}
+.mg{display:grid;grid-template-columns:1fr 1fr;gap:6px}.mg .row{padding-left:12px;cursor:pointer}.mg .row[aria-disabled=true]{opacity:.45}.mg .row.nd{animation:nd .24s}
+/* Slider */
+.dl{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-top:2px}.chip{color:#4A3524;background:var(--chip);border-radius:99px;padding:2px 12px;font-variant-numeric:tabular-nums}
+.sl{display:flex;align-items:center;gap:2px}.sl .ic{width:40px;height:40px;border:0;border-radius:50%;background:var(--surface2);display:grid;place-items:center;flex:none}
+input[type=range]{-webkit-appearance:none;appearance:none;flex:1;min-width:0;height:44px;margin:0;background:transparent;touch-action:pan-y}
+input[type=range]::-webkit-slider-runnable-track{height:10px;border-radius:99px;border:2px solid var(--outline);background:linear-gradient(to right,var(--g1) var(--p,50%),var(--surface2) var(--p,50%))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-8px;border-radius:50%;border:3px solid var(--outline);background:linear-gradient(var(--b1),var(--b2));box-shadow:0 3px 0 rgba(0,0,0,.2)}
+input[type=range]::-moz-range-track{height:10px;border-radius:99px;background:var(--surface2)}input[type=range]::-moz-range-progress{height:10px;border-radius:99px;background:var(--g1)}input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;border:3px solid var(--outline);background:var(--b1)}
+.sec{display:flex;flex-direction:column;gap:6px}.sec[hidden]{display:none}
+.seg{display:flex;gap:4px;background:var(--surface2);border-radius:16px;padding:4px}.seg button{flex:1;min-height:44px;border:0;border-radius:12px;background:none;font-weight:800;font-size:13px;color:var(--ink)}
+.seg button.on{background:linear-gradient(var(--g1),var(--g2));color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.3);box-shadow:var(--e1)}.seg.sm2{padding:2px}.seg.sm2 button{min-height:44px;padding:0 10px}
+.row.col{flex-direction:column;align-items:stretch;gap:0;padding:6px 8px 0 12px}.note{margin:2px 4px;font-size:11.5px;color:var(--ink2);line-height:1.4}.lbl{font-size:12px;color:var(--ink2);margin:2px 4px 4px}
+.tgs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.tg{min-height:48px;border-radius:14px;border:3px solid var(--outline);background:var(--surface2);color:var(--ink);font-weight:800;font-size:12px;display:flex;align-items:center;justify-content:center;gap:4px;transition:transform var(--d1) var(--q)}
+.tg svg{display:none;width:16px;height:16px}.tg[aria-pressed=true]{background:linear-gradient(var(--g1),var(--g2));color:#fff;text-shadow:0 2px 0 rgba(0,0,0,.3)}.tg[aria-pressed=true] svg{display:block}.tg:active{transform:scale(.94)}
+.themes{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.th{position:relative;min-height:92px;border-radius:14px;border:3px solid var(--outline);padding:8px;display:flex;flex-direction:column;justify-content:flex-end;gap:4px;text-align:left;font-weight:800;font-size:13px}
+.th .bar{display:block;height:8px;border-radius:4px}.th .bar.s{width:60%}.th[aria-pressed=true]{border-color:var(--g1)}.th .ck{display:none;position:absolute;top:6px;right:6px;width:22px;height:22px;border-radius:50%;background:var(--g1);color:#fff;place-items:center}.th .ck svg{width:14px;height:14px;stroke-width:3}.th[aria-pressed=true] .ck{display:grid}
+/* Dialog + DS */
+.mod{position:absolute;inset:0;z-index:9;background:rgba(5,25,38,.6);display:none;place-items:center;padding:16px}.mod.on{display:grid}
+.dlg{background:var(--surface);border:4px solid var(--outline);border-radius:22px;padding:16px;max-width:300px;width:100%;animation:in var(--d2) var(--q);max-height:100%;overflow:auto}.dlg h3{margin:0 0 4px;font-size:17px}.dlg p,.dlg li{font-size:13px;line-height:1.45;color:var(--ink2)}.dlg p{margin:0 0 12px}.dlg.big{max-width:560px}
+.dlg h4{margin:12px 0 4px;font-size:13px}.dlg ul{margin:0 0 6px;padding-left:18px}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}.sw8{display:flex;flex-wrap:wrap;gap:6px}.sw8 span{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink2);width:48%}.sw8 i{width:20px;height:20px;border-radius:6px;border:2px solid var(--outline);flex:none}
+.dsb{position:absolute;right:8px;top:8px;z-index:6;width:44px;height:44px;border-radius:50%;border:3px solid var(--outline);background:var(--surface);font-weight:800;font-size:12px}
+.toast{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:8;background:#33261A;color:#fff;border-radius:99px;padding:8px 16px;font-size:13px;transition:opacity .4s;pointer-events:none;white-space:nowrap}
+@keyframes pu{50%{box-shadow:0 0 0 6px rgba(71,168,81,.35)}}@keyframes in{from{opacity:0;transform:scale(.9)}}@keyframes nd{25%,75%{transform:translateX(-4px)}50%{transform:translateX(4px)}}@keyframes hr{0%{opacity:0;transform:scale(1.4)}15%{opacity:1;transform:scale(1)}85%{opacity:1}100%{opacity:0}}
+@keyframes ti{from{opacity:0;filter:blur(4px);transform:translateY(6px)}}@keyframes to{to{opacity:0;filter:blur(4px);transform:translateY(-6px)}}
+.tin{animation:ti 240ms var(--q)}.tout{animation:to 120ms var(--q) forwards}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* ===== PANEL GAYA LAUNCHER (pil tidak diubah) ===== */
+.pn{--surface:var(--pb,#0B0B0D);--surface2:var(--prow,#18181C);--outline:var(--pln,#2B2B31);--ink:#F2F2F5;--ink2:#9A9AA6;--track:#3B3B44;
+ width:min(var(--pnw,580px),calc((100% - 16px)/var(--us,1)));height:min(var(--pnh,330px),calc((100% - 16px)/var(--us,1)));
+ grid-template-columns:clamp(132px,30%,168px) 1fr;gap:0;padding:0;overflow:hidden;overflow:clip;color:var(--ink);
+ background:color-mix(in srgb,var(--surface) var(--pa,96%),transparent);border:1px solid var(--outline);border-radius:var(--prd,18px);box-shadow:0 10px 30px rgba(0,0,0,.5)}
+.pn .rail{background:color-mix(in srgb,#fff 3%,var(--surface));border-radius:0;border-right:1px solid var(--outline);padding:10px 10px 6px;gap:6px;justify-content:flex-start;overflow:hidden;overflow:clip;min-height:0}
+.pn .brand{padding:0 2px 4px;flex:none}.pn .brand i{width:32px;height:32px;background:rgba(255,255,255,.08);border:1px solid var(--outline);color:var(--ink)}.pn .brand i svg{width:20px;height:20px}
+.sr{display:flex;align-items:center;gap:6px;height:38px;padding:0 4px 0 10px;border:1px solid var(--outline);border-radius:12px;color:var(--ink2);background:var(--surface);flex:none}
+.sr i{display:grid}.sr svg{width:16px;height:16px}.sr:focus-within{border-color:var(--ink2)}
+.sr input{flex:1;min-width:0;border:0;background:none;color:var(--ink);font:inherit;font-size:13px;outline:0;user-select:text;-webkit-user-select:text;touch-action:auto}
+.sr input::placeholder{color:var(--ink2)}.sr input::-webkit-search-cancel-button{display:none}
+.sr button{width:32px;height:32px;border:0;background:none;color:var(--ink2);display:grid;place-items:center;flex:none}.sr button[hidden]{display:none}.sr button svg{width:14px;height:14px}
+.cap{font-size:10.5px;letter-spacing:.08em;color:var(--ink2);padding:2px 4px 0;flex:none}
+.pn .navs{gap:2px;flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:none}.pn .navs::-webkit-scrollbar{display:none}.pn .nv{flex:none;min-height:40px;border-radius:12px;padding:0 10px;font-weight:700;color:var(--ink2)}
+.pn .nv.on{background:rgba(255,255,255,.1);color:var(--ink);text-shadow:none;box-shadow:none}
+.pn .ver{flex:none;padding:4px 4px 0}
+.pn .ct{overflow:hidden;overflow:clip}.pn .hd2{flex:none;align-items:center;padding:6px 8px 6px 16px;border-bottom:1px solid var(--outline)}.pn .cx{margin:0}
+.pn .pgs{padding:10px 12px 36px;overscroll-behavior:contain}
+.pn .row,.pn .fr{border:1px solid var(--outline);border-radius:12px}
+.pn .btn{border-width:1px;border-color:rgba(255,255,255,.14);box-shadow:none;text-shadow:none;border-radius:12px}
+.pn .btn.s{background:var(--outline);color:var(--ink);border-color:var(--outline)}
+.pn .chip{background:var(--surface);color:var(--ink);border:1px solid var(--outline)}
+.pn #sub{background:none;border-radius:0;gap:2px;border-bottom:1px solid var(--outline);margin:-4px -12px 6px;padding:0 10px}
+.pn #sub button{flex:0 0 auto;padding:0 12px;color:var(--ink2);border-radius:0;font-weight:700}
+.pn #sub button.on{background:none;box-shadow:inset 0 -2px 0 var(--g1);color:var(--ink);text-shadow:none}
+.pn .seg.sm2{background:var(--surface)}.pn .seg.sm2 button.on{background:var(--g2);box-shadow:none;text-shadow:none}
+.themes.c{grid-template-columns:repeat(5,1fr)}.themes.c .th{min-height:60px;padding:6px}
+.rz{position:absolute;right:0;bottom:0;width:40px;height:40px;border:0;background:none;color:var(--ink2);display:flex;align-items:flex-end;justify-content:flex-end;padding:0 8px 8px 0;touch-action:none;cursor:nwse-resize}.rz svg{width:16px;height:16px}
+.nul{border:1px dashed var(--outline);border-radius:12px;padding:30px 12px;text-align:center;color:var(--ink2);font-size:13px}.nul b{display:block;color:var(--ink);font-size:22px;margin-bottom:4px}
+/* aksen netral di panel; pil tetap default */
+.pn{--g1:#ECECF1;--g2:#CFCFD8;--b1:#ECECF1;--b2:#CFCFD8}
+.pn .btn.p{color:#111;text-shadow:none}
+.pn .btn.i{background:var(--outline);color:var(--ink);border-color:var(--outline)}
+.pn .sw[aria-checked=true] .kn{background:#1B1B20}
+.pn .tg[aria-pressed=true],.pn .seg.sm2 button.on{color:#111;text-shadow:none}
+.pn .seg.sm2 button.on{background:var(--g1)}
+.pn .th .ck{color:#111}
+.pn input[type=range]{touch-action:none}
+.pn input[type=range]:disabled{opacity:.4}
+.pn.rs{box-shadow:none}
+.rz[hidden]{display:none}
+</style>
+</head>
+<body>
+<div class="stage" id="st">
+ <div class="g pier"></div><div class="g hud" style="left:14%;top:14px;width:150px"></div><div class="g hud" style="left:44%;top:14px;width:210px"></div><div class="g joy"></div><div class="g act"></div><div class="hring" id="hr"></div>
+ <div class="fl" id="fl" role="group" aria-label="Kontrol FishBot">
+  <button class="fb" id="fb"></button>
+  <div class="fi"><b id="ft">0:00:00</b><small id="fg">Idle</small></div>
+  <div class="sq"><span class="sc3" id="sf"></span></div>
+  <button class="mb" id="mb" aria-label="Buka menu"></button>
+ </div>
+ <button class="dsb" id="dsb" aria-label="Lihat design system">DS</button><button class="dsb" id="tp" style="right:60px" aria-label="Simulasi tas penuh">TP</button><button class="dsb" id="er" style="right:112px" aria-label="Simulasi error">ER</button>
+ <div class="scrim" id="sc"></div>
+ <aside class="pn" id="pn" role="dialog" aria-label="Menu FishBot">
+  <nav class="rail"><div class="brand"><i id="lg"></i><div>FishBot<small>Auto mancing</small></div></div><label class="sr"><i id="sri"></i><input id="q" type="search" placeholder="Cari pengaturan" autocomplete="off" aria-label="Cari pengaturan"><button id="qc" hidden aria-label="Hapus pencarian"></button></label><div class="cap">NAVIGASI</div><div class="navs" id="nvs"></div><div class="ver">FishBot v1.0.0</div></nav>
+  <div class="ct"><div class="hd2"><div><h2 id="pt"></h2><p id="ps"></p></div><button class="cx" id="cx" aria-label="Tutup menu"><i></i></button></div>
+   <div class="pgs">
+    <section id="p0">
+     <div class="row"><div><b>Bot</b><small id="bs" class="no">Mati</small></div><button class="btn sm p" id="bot"></button></div>
+     <div class="row"><div><b>Capture</b><small id="cs" class="no">Mati</small></div><button class="btn sm s" id="cap"></button></div>
+     <div class="row"><div><b>HUD game</b><small>Posisi tombol lempar</small></div><button class="btn sm i" id="hud"></button></div>
+     <div class="row"><div><b>Backend</b><small class="ok">Root</small></div></div>
+    </section>
+    <section id="p1" hidden><div class="nul"><b>null</b>Halaman Fitur dikosongkan untuk pengembangan berikutnya.</div></section>
+    <section id="p2" hidden>
+     <div class="seg" id="sub"><button class="on" data-s="0">UI</button><button data-s="1">Tema</button><button data-s="2">Pil</button><button data-s="3">Panel</button></div>
+     <div class="sec" id="s0">
+      <div class="row"><div><b>Animasi</b><small>Gerak saat buka dan tutup</small></div><button class="sw" role="switch" aria-checked="true" data-k="An" aria-label="Animasi"><i class="tr"></i><i class="kn"></i></button></div>
+      <div class="row"><div><b>Getar</b><small>Umpan getar saat menempel dan menekan</small></div><button class="sw" role="switch" aria-checked="true" data-k="Hp" aria-label="Getar"><i class="tr"></i><i class="kn"></i></button></div>
+      <div class="row col"><div class="dl"><span>Blur latar</span><span class="chip" id="rv">12 dp</span></div><div class="sl"><input type="range" id="rdp" min="0" max="24" step="2" value="12" aria-label="Blur latar"></div></div>
+      <div class="row col"><div class="dl"><span>Skala UI</span><span class="chip" id="uv">100%</span></div><div class="sl"><input type="range" id="ups" min="80" max="130" step="5" value="100" aria-label="Skala UI"></div></div>
+     </div>
+     <div class="sec" id="s1" hidden><div class="themes" id="thm"></div><p class="note">Tema mengatur pil dan dialog. Warna panel diatur di tab Panel. Warna hijau, merah, dan biru tetap agar arti aksi tidak berubah.</p></div>
+     <div class="sec" id="s2" hidden>
+      <div class="row"><div><b>Ukuran pil</b></div><div class="seg sm2" id="psz"><button data-z="0">Kecil</button><button class="on" data-z="1">Sedang</button><button data-z="2">Besar</button></div></div>
+      <div><div class="lbl">Tampil di pil</div><div class="tgs" id="tgs"></div></div>
+      <div class="row"><div><b>Pudar saat diam</b><small>Memudar setelah 3 detik</small></div><button class="sw" role="switch" aria-checked="false" data-k="Fd" aria-label="Pudar saat diam"><i class="tr"></i><i class="kn"></i></button></div>
+     </div><div class="sec" id="s3" hidden>
+      <div class="row"><div><b>Kunci ukuran</b><small>Cegah ukuran panel berubah tidak sengaja</small></div><button class="sw" role="switch" aria-checked="false" data-k="Lk" aria-label="Kunci ukuran"><i class="tr"></i><i class="kn"></i></button></div>
+      <div class="lbl" style="margin-bottom:0">Warna panel</div><div class="themes c" id="pcl"></div>
+      <div class="row col"><div class="dl"><span>Lebar</span><span class="chip" id="pwv"></span></div><div class="sl"><input type="range" id="pws" min="400" max="780" step="10" aria-label="Lebar panel"></div></div>
+      <div class="row col"><div class="dl"><span>Tinggi</span><span class="chip" id="phv"></span></div><div class="sl"><input type="range" id="phs" min="240" max="420" step="10" aria-label="Tinggi panel"></div></div>
+      <div class="row col"><div class="dl"><span>Transparansi</span><span class="chip" id="pav"></span></div><div class="sl"><input type="range" id="pas" min="50" max="100" step="2" aria-label="Transparansi panel"></div></div>
+      <div class="row col"><div class="dl"><span>Sudut</span><span class="chip" id="prv"></span></div><div class="sl"><input type="range" id="prs" min="8" max="28" step="2" aria-label="Sudut panel"></div></div>
+      <p class="note">Seret sudut kanan bawah panel untuk mengubah ukuran dengan bebas.</p>
+      <div class="row"><div><b>Atur ulang panel</b><small>Kembali ke ukuran dan warna awal</small></div><button class="btn sm s" id="prst">Reset</button></div>
+     </div>
+    </section>
+    <section id="p3" hidden>
+     <div class="row"><div><b>Versi</b><small>1.0.0 (release)</small></div></div>
+     <div class="row"><div><b>Tutup overlay</b><small>Menghentikan overlay dan bot</small></div><button class="btn sm d" id="shut"></button></div>
+    </section>
+   <section id="pr" hidden></section></div></div><button class="rz" id="rz" aria-label="Ubah ukuran panel"></button></aside>
+ <div class="mod" id="dg"><div class="dlg" role="alertdialog" aria-labelledby="dt"><h3 id="dt">Tutup overlay?</h3><p>Overlay dan bot akan dihentikan. Yakin ingin menutup?</p><div class="two"><button class="btn s" id="no">Batal</button><button class="btn d" id="yes">Tutup</button></div></div></div>
+ <div class="mod" id="ds"><div class="dlg big" id="dsc"></div></div>
+ <div class="toast" id="ts" style="opacity:0"></div>
+</div>
+<script>
+const I={play:'<path d="M7 4l13 8-13 8z"/>',stop:'<rect x="6" y="6" width="12" height="12" rx="2"/>',cam:'<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',pow:'<path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/>',tgt:'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',menu:'<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>',mn:'<path d="M6 12h12"/>',pl:'<path d="M12 6v12M6 12h12"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/>',check:'<path d="M5 12l5 5 9-10"/>',fish:'<path d="M2 12c3-5 10-6 14-2l5-3v10l-5-3c-4 4-11 3-14-2z"/><circle cx="7" cy="11" r=".7" fill="currentColor"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',grid4:'<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',pill:'<rect x="3" y="8" width="18" height="8" rx="4"/><path d="M9 12h.01"/>',
+Lempar:'<path d="M12 3v11a4 4 0 0 1-8 0"/><path d="M3 11l1 3 3-1"/>',Minigame:'<path d="M8 18V6m0 0L5 9m3-3l3 3M16 6v12m0 0l-3-3m3 3l3-3"/>',Boss:'<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',Tutup:'<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 9l6 6M15 9l-6 6"/>',Anti:'<path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4"/>',Tas:'<path d="M6 8h12l1 12H5z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/>',Debug:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',Mutasi:'<path d="M8 3c0 6 8 6 8 12s-8 6-8 6"/><path d="M16 3c0 6-8 6-8 12s8 6 8 6"/><path d="M9.5 7h5M9.5 17h5"/>',back:'<path d="M15 6l-6 6 6 6"/>',next:'<path d="M9 6l6 6-6 6"/>'};
+const $=s=>document.querySelector(s),ic=k=>`<svg viewBox="0 0 24 24" aria-hidden="true">${I[k]}</svg>`,cl=(v,a,z)=>Math.max(a,Math.min(z,v));
+const st=$('#st'),fl=$('#fl'),pn=$('#pn'),sc=$('#sc');let W,H,rot,R;const EM=6,SNAP=48;
+function fit(){const iw=innerWidth,ih=innerHeight;rot=ih>iw;W=rot?ih:iw;H=rot?iw:ih;const s=st.style;s.width=W+'px';s.height=H+'px';s.transformOrigin='0 0';s.transform=rot?`translateX(${iw}px) rotate(90deg)`:'none';R=st.getBoundingClientRect();place()}
+const L=e=>rot?{x:e.clientY-R.top,y:R.right-e.clientX}:{x:e.clientX-R.left,y:e.clientY-R.top};
+const S={run:0,t0:0,last:0,cap:0,T:1,St:1,B:1,x:null,y:70,snap:'R',fish:0,full:0,err:'',An:1,Hp:1,Fd:0,sz:1,th:'krem',bl:12,touch:0};
+const vib=n=>S.Hp&&navigator.vibrate&&navigator.vibrate(n||12);
+// posisi pil: bebas di mana pun; jika dilepas dalam 48 dp dari tepi samping, menempel dengan jarak 6 dp
+function place(){const us=(S.us||100)/100,fw=fl.offsetWidth*us,fh=fl.offsetHeight*us;if(S.x===null)S.x=W-fw-EM;if(S.snap==='L')S.x=EM;else if(S.snap==='R')S.x=W-fw-EM;
+ S.x=cl(S.x,0,Math.max(0,W-fw));S.y=cl(S.y,0,Math.max(0,H-fh));fl.style.left=S.x+'px';fl.style.top=S.y+'px'}
+const fmt=s=>`${Math.floor(s/3600)}:${String(Math.floor(s%3600/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+const GS=['Idle','Melempar','Menunggu','Menunggu','Minigame','Minigame','Hasil'];
+function swap(el,txt){el._t=txt;if(el.dataset.v===undefined){el.textContent=txt;el.dataset.v=txt;return}if(el.dataset.v===txt)return;el.dataset.v=txt;el.classList.remove('tin');el.classList.add('tout');clearTimeout(el._k);el._k=setTimeout(()=>{el.textContent=el._t;el.classList.remove('tout');void el.offsetWidth;el.classList.add('tin')},120)}
+function ui(){const f=$('#fb');fl.classList.remove('s-off','s-on','s-err');fl.classList.add(S.err?'s-err':S.run?'s-on':'s-off');f.classList.toggle('on',!!S.run);f.innerHTML=ic(S.run?'stop':'play');f.setAttribute('aria-label',S.run?'Hentikan bot':'Jalankan bot');
+ $('#bot').className='btn sm '+(S.run?'d':'p');$('#bot').innerHTML=ic(S.run?'stop':'play')+(S.run?'Hentikan':'Mulai');const b=$('#bs');b.textContent=S.full?'Tas penuh':S.err?'Error':(S.run?'Jalan':'Mati');b.className=(S.run&&!S.full&&!S.err)?'ok':'no';
+ const c=$('#cs');c.textContent=S.cap?'Aktif':'Mati';c.className=S.cap?'ok':'no';$('#cap').innerHTML=ic('cam')+(S.cap?'Stop':'Mulai');
+ f.style.display=S.B?'grid':'none';fl.querySelector('.fi').style.display=S.T||(S.run&&S.St)||S.full||S.err?'':'none';fl.classList.toggle('stats',!!(S.run&&S.St)||!!S.full||!!S.err);fl.classList.toggle('full',!!S.full);tick();place()}
+function tog(){S.run=!S.run;if(S.run){S.t0=Date.now();S.last=0;S.full=0;S.err=''}ui()}
+function tick(){if(S.run)S.last=Math.floor((Date.now()-S.t0)/1000);if(S.run&&S.last>0&&S.last%9===0&&!tick.d)tick.d=S.fish++;if(S.last%9)tick.d=0;
+ $('#ft').textContent=fmt(S.last);swap($('#fg'),S.full?'Tas penuh':S.err?S.err:GS[S.last%GS.length]);if(!$('#sn'))$('#sf').innerHTML=ic('fish')+'<span id="sn" style="display:inline-block"></span>';swap($('#sn'),String(S.fish));if((S.St&&S.run)||S.full||S.err)place()}setInterval(()=>S.run&&tick(),250);
+function msg(t){const m=$('#ts');m.textContent=t;m.style.opacity=1;clearTimeout(msg.t);msg.t=setTimeout(()=>m.style.opacity=0,2600)}
+let f=null;
+fl.onpointerdown=e=>{S.touch=Date.now();const p=L(e);f={dx:p.x-S.x,dy:p.y-S.y,x0:p.x,y0:p.y,m:0,b:e.target.closest('#fb')?'fb':e.target.closest('#mb')?'mb':''};fl.setPointerCapture(e.pointerId);fl.classList.remove('snap')};
+fl.onpointermove=e=>{if(!f)return;const p=L(e);if(!f.m&&Math.hypot(p.x-f.x0,p.y-f.y0)>6){f.m=1;S.snap=null}if(f.m){S.x=p.x-f.dx;S.y=p.y-f.dy;place()}};
+fl.onpointerup=()=>{if(!f)return;const d=f;f=null;if(d.m){const fw=fl.offsetWidth*(S.us||100)/100;S.snap=S.x<SNAP?'L':(S.x+fw>W-SNAP?'R':null);if(S.snap){vib(14);fl.classList.add('snap');place();setTimeout(()=>fl.classList.remove('snap'),340)}}else if(d.b==='fb')tog();else if(d.b==='mb')openPn()};
+fl.onpointercancel=()=>{f=null};
+// panel di tengah layar dengan rel navigasi di kiri
+const PG=[['Kontrol','Jalankan bot, capture, dan deteksi HUD','menu'],['Fitur','Belum ada isi','grid4'],['Pengaturan','UI, tema, pil, dan panel','gear'],['Info','Versi dan penutupan overlay','info']];
+$('#nvs').innerHTML=PG.map((p,i)=>`<button class="nv${i?'':' on'}" data-p="${i}">${ic(p[2])}${p[0]}</button>`).join('');$('#lg').innerHTML=ic('fish');$('#cx').firstElementChild.innerHTML=ic('x');
+let cp=0;function page(i){cp=i;$('#q').value='';$('#qc').hidden=true;$('#pr').hidden=true;document.querySelectorAll('.nv').forEach((b,j)=>b.classList.toggle('on',j===i));PG.forEach((_,j)=>$('#p'+j).hidden=j!==i);$('#pt').textContent=PG[i][0];$('#ps').textContent=PG[i][1];$('.pgs').scrollTop=0}
+$('#nvs').onclick=e=>{const b=e.target.closest('.nv');if(b)page(+b.dataset.p)};page(0);
+function openPn(){pn.classList.add('open');sc.classList.add('on');$('#mb').classList.add('on')}
+function closePn(){pn.classList.remove('open');sc.classList.remove('on');$('#mb').classList.remove('on')}
+sc.onpointerdown=e=>{e.preventDefault();closePn()};$('#cx').onclick=closePn;addEventListener('keydown',e=>e.key==='Escape'&&closePn());
+$('#bot').onclick=tog;$('#cap').onclick=()=>{S.cap=!S.cap;S.fish=0;S.full=0;S.err='';if(!S.cap)S.run=0;ui();msg(S.cap?'Sesi capture dimulai':'Capture berhenti. Hitungan ikan direset')};
+document.querySelectorAll('.sw').forEach(b=>b.onclick=()=>{const v=b.getAttribute('aria-checked')!=='true';b.setAttribute('aria-checked',v);S[b.dataset.k]=v?1:0;if(b.dataset.k==='Hp'&&v)vib(20);ui();apply()});
+// pengaturan: UI, tema, ukuran pil
+function apply(){pnApply();st.style.setProperty('--us',(S.us||100)/100);st.classList.toggle('noanim',!S.An);st.dataset.theme=S.th;st.style.setProperty('--bl',S.bl+'px');fl.classList.remove('sz0','sz1','sz2');fl.classList.add('sz'+S.sz);place()}
+$('#sub').onclick=e=>{const b=e.target.closest('button');if(!b)return;document.querySelectorAll('#sub button').forEach(x=>x.classList.toggle('on',x===b));[0,1,2,3].forEach(i=>$('#s'+i).hidden=i!==+b.dataset.s)};
+$('#psz').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.sz=+b.dataset.z;document.querySelectorAll('#psz button').forEach(x=>x.classList.toggle('on',x===b));apply();ui()};
+$('#ups').oninput=e=>{S.us=+e.target.value;$('#uv').textContent=S.us+'%';e.target.style.setProperty('--p',(S.us-80)/50*100+'%');apply()};$('#ups').style.setProperty('--p','40%');
+$('#rdp').oninput=e=>{S.bl=+e.target.value;$('#rv').textContent=S.bl+' dp';apply()};
+const TH=[['krem','Krem','#FFF4DF','#F3E2BD','#4A3524'],['gelap','Gelap','#2A2F36','#39404A','#F2EDE4'],['laut','Laut','#E3F1F7','#C7E1EE','#1D3B4D']];
+$('#thm').innerHTML=TH.map(x=>`<button class="th" data-t="${x[0]}" aria-pressed="${x[0]==='krem'}" style="background:${x[2]};color:${x[4]}"><span class="bar" style="background:${x[3]}"></span><span class="bar s" style="background:${x[3]}"></span><b>${x[1]}</b><i class="ck">${ic('check')}</i></button>`).join('');
+$('#thm').onclick=e=>{const b=e.target.closest('.th');if(!b)return;S.th=b.dataset.t;document.querySelectorAll('.th').forEach(x=>x.setAttribute('aria-pressed',x===b));apply()};
+$('#tgs').innerHTML=[['T','Timer'],['St','Statistik'],['B','Tombol bot']].map(x=>`<button class="tg" aria-pressed="true" data-k="${x[0]}">${ic('check')}${x[1]}</button>`).join('');
+$('#tgs').onclick=e=>{const b=e.target.closest('.tg');if(!b)return;const v=b.getAttribute('aria-pressed')!=='true';b.setAttribute('aria-pressed',v);S[b.dataset.k]=v?1:0;ui()};
+setInterval(()=>fl.classList.toggle('dim',!!S.Fd&&!S.full&&!pn.classList.contains('open')&&Date.now()-S.touch>3000),500);
+$('#hud').innerHTML=ic('tgt')+'Deteksi';
+$('#hud').onclick=()=>{if(!S.cap){msg('Mulai capture dulu');return}if(S.run){msg('Matikan bot dulu');return}closePn();fl.style.visibility='hidden';msg('Mendeteksi HUD\u2026');
+ setTimeout(()=>{fl.style.visibility='';const r=$('#hr');r.classList.remove('on');void r.offsetWidth;r.classList.add('on');msg('Tombol lempar ditemukan dan tersimpan')},1100)};
+$('#mb').innerHTML=ic('menu');$('#shut').innerHTML=ic('pow')+'Tutup';$('#shut').onclick=()=>$('#dg').classList.add('on');$('#no').onclick=()=>$('#dg').classList.remove('on');
+$('#yes').onclick=()=>{$('#dg').classList.remove('on');closePn();S.run=0;ui();[fl,$('#dsb')].forEach(x=>x.style.display='none');msg('Overlay ditutup')};
+// ===== Panel gaya launcher: pencarian, ukuran, warna =====
+I.search='<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/>';I.rs='<path d="M20 11l-9 9M20 5L5 20"/>';
+$('#sri').innerHTML=ic('search');$('#qc').innerHTML=ic('x');$('#rz').innerHTML=ic('rs');
+const SX=[['Bot',0],['Capture',0],['HUD game',0],['Backend',0],['Animasi',2,0],['Getar',2,0],['Blur latar',2,0],['Skala UI',2,0],['Tema',2,1],['Ukuran pil',2,2],['Tampil di pil',2,2],['Pudar saat diam',2,2],['Warna panel',2,3],['Lebar panel',2,3],['Tinggi panel',2,3],['Transparansi panel',2,3],['Sudut panel',2,3],['Versi',3],['Tutup overlay',3]];
+function subTab(n){document.querySelectorAll('#sub button').forEach((x,j)=>x.classList.toggle('on',j===n));[0,1,2,3].forEach(i=>$('#s'+i).hidden=i!==n)}
+$('#q').oninput=e=>{const v=e.target.value.trim().toLowerCase();$('#qc').hidden=!v;if(!v){const k=cp;page(k);return}
+ const m=SX.filter(x=>x[0].toLowerCase().includes(v));PG.forEach((_,j)=>$('#p'+j).hidden=true);document.querySelectorAll('.nv').forEach(b=>b.classList.remove('on'));
+ $('#pt').textContent='Pencarian';$('#ps').textContent=m.length+' hasil';const r=$('#pr');r.hidden=false;
+ r.innerHTML=m.length?m.map(x=>`<button class="row rowb" data-i="${SX.indexOf(x)}"><div><b>${x[0]}</b><small>${PG[x[1]][0]}</small></div>${ic('next')}</button>`).join(''):'<p class="note">Tidak ada hasil.</p>'};
+$('#pr').onclick=e=>{const b=e.target.closest('.rowb');if(!b)return;const x=SX[+b.dataset.i];page(x[1]);if(x[2]!==undefined)subTab(x[2])};
+$('#qc').onclick=()=>{page(cp);$('#q').focus()};
+const PC=[['hitam','Hitam','#0B0B0D','#18181C','#2B2B31'],['abu','Abu','#1C1D22','#272830','#3A3B44'],['ungu','Ungu','#15101F','#211A35','#352B52'],['laut','Laut','#0A1620','#12222F','#223646'],['hutan','Hutan','#0D1510','#16241A','#25392B']];
+$('#pcl').innerHTML=PC.map(x=>`<button class="th" data-c="${x[0]}" aria-pressed="false" style="background:${x[2]};color:#F2F2F5"><span class="bar" style="background:${x[3]}"></span><span class="bar s" style="background:${x[3]}"></span><b>${x[1]}</b><i class="ck">${ic('check')}</i></button>`).join('');
+const SLD=[['pws','pw',400,780,'pwv'],['phs','ph',240,420,'phv'],['pas','pa',50,100,'pav'],['prs','prd',8,28,'prv']];
+function pnApply(skip){const us=(S.us||100)/100,mw=Math.max(400,Math.min(780,Math.floor((W-16)/us))),mh=Math.max(240,Math.min(420,Math.floor((H-16)/us)));
+ S.pw=cl(S.pw||580,400,mw);S.ph=cl(S.ph||330,240,mh);S.pa=S.pa||96;S.prd=S.prd||18;S.pc=S.pc||'hitam';
+ const p=pn.style,c=PC.find(x=>x[0]===S.pc),M={pw:mw,ph:mh};
+ p.setProperty('--pnw',S.pw+'px');p.setProperty('--pnh',S.ph+'px');p.setProperty('--pa',S.pa+'%');p.setProperty('--prd',S.prd+'px');p.setProperty('--pb',c[2]);p.setProperty('--prow',c[3]);p.setProperty('--pln',c[4]);
+ SLD.forEach(([id,k,mn,mx,cv])=>{const e=$('#'+id),m=M[k]||mx;if(+e.max!==m)e.max=m;if(skip!==id)e.value=S[k];e.disabled=!!S.Lk&&(k==='pw'||k==='ph');e.style.setProperty('--p',(S[k]-mn)/((m-mn)||1)*100+'%');$('#'+cv).textContent=Math.round(S[k])+(k==='pa'?'%':' dp')});
+ $('#rz').hidden=!!S.Lk;$('[data-k=Lk]').setAttribute('aria-checked',!!S.Lk);
+ document.querySelectorAll('#pcl .th').forEach(x=>x.setAttribute('aria-pressed',x.dataset.c===S.pc))}
+let raf=0;SLD.forEach(([id,k])=>$('#'+id).oninput=e=>{S[k]=+e.target.value;cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>pnApply(id))});
+$('#pcl').onclick=e=>{const b=e.target.closest('.th');if(!b)return;S.pc=b.dataset.c;pnApply()};
+$('#prst').onclick=()=>{const k=S.Lk;Object.assign(S,{pa:96,prd:18,pc:'hitam'});if(!k)Object.assign(S,{pw:580,ph:330});pnApply();msg(k?'Warna diatur ulang. Ukuran terkunci':'Panel diatur ulang')};
+let rz=0;const RZ=$('#rz');
+RZ.onpointerdown=e=>{if(S.Lk)return;e.stopPropagation();e.preventDefault();rz=1;pn.classList.add('rs');RZ.setPointerCapture(e.pointerId)};
+RZ.onpointermove=e=>{if(!rz)return;const p=L(e),us=(S.us||100)/100;S.pw=2*(p.x-W/2)/us;S.ph=2*(p.y-H/2)/us;pnApply()};
+RZ.onpointerup=RZ.onpointercancel=()=>{rz=0;pn.classList.remove('rs')};
+pn.addEventListener('pointerdown',e=>{if(e.target.closest('input[type=range]'))pn.classList.add('rs')});
+['pointerup','pointercancel'].forEach(t=>addEventListener(t,()=>{if(!rz)pn.classList.remove('rs')}));
+[pn,$('.rail'),$('.ct')].forEach(el=>el.addEventListener('scroll',()=>{el.scrollTop=0;el.scrollLeft=0}));
+addEventListener('resize',pnApply);
+// design system
+const TOK=[['surface','#FFF4DF','panel, pil, dialog'],['surface-2','#F3E2BD','rel, baris, tile OFF'],['outline','#FBF1DC','border'],['on-surface','#4A3524','teks utama'],['on-surface-2','#7B6A58','teks sekunder'],['primary','#47A851 / #236F2D','aksi utama, ON, menu terpilih'],['danger','#EE6A55 / #B8392B','berhenti, merusak'],['info','#3A92F0 / #0E4FB5','alat (Deteksi), thumb slider'],['neutral','#93A1AE','bot mati'],['track','#C9BBA0','trek saklar OFF'],['highlight','#FFE9A8','chip nilai, penanda']];
+const CMP=[['FloatingPill','tiga ukuran (tinggi / tombol): Kecil 44/34, Sedang 52/42, Besar 58/48; area sentuh tombol selalu 48. Bagian: tombol bot, timer (+ tahap saat mancing), statistik (jumlah ikan per sesi capture) saat bot jalan, tombol menu.'],['Aturan posisi pil','bebas di mana pun; geser > 6 dp. Dilepas dalam 48 dp dari tepi samping = menempel dengan jarak 6 dp (anchor dipertahankan saat lebar berubah). Opsi Pudar saat diam: opacity 0.5 setelah 3 detik.'],['CenterPanel','gaya launcher gelap, default 580x330, ukuran dapat diubah (seret sudut kanan bawah atau slider Lebar dan Tinggi: 400-780 x 240-420), sudut 8-28, transparansi 50-100%, 5 warna. Sidebar kiri: brand, pencarian, navigasi (Kontrol, Fitur, Pengaturan, Info). Konten kanan dengan header judul dan tombol tutup. Kunci ukuran menonaktifkan handle dan slider Lebar/Tinggi. Panel memakai aksen netral (tanpa hijau/biru). Tap area luar menutup.'],['Pengaturan','empat sub-tab (UI, Tema, Pil, Panel) dalam kontrol segmen 44. UI: Animasi, Getar, Blur latar (0-24 dp; redup latar tetap 60%), Skala UI (80-130%, mengubah ukuran pil dan panel). Tema: Krem, Gelap, Laut. Pil: ukuran, isi pil, pudar.'],['Tema','hanya mengubah surface, surface-2, outline, on-surface, on-surface-2, track. Warna semantik (hijau, merah, biru) dan teks pada gradient tidak berubah. Kartu tema menandai pilihan dengan ceklis, bukan hanya warna.'],['SettingRow','min 52, radius 14; label + keterangan kiri, kontrol kanan (tombol 44, saklar, kontrol segmen).'],['Switch','trek 44x26, knob 20, inset 3, geser 18; knob selalu di dalam trek.'],['ToggleChip','min 48; ON = hijau + ceklis; dipakai untuk pilihan ganda singkat.'],['Halaman Fitur','dikosongkan (null) untuk pengembangan berikutnya; tidak ada saklar on/off di menu Fitur.'],['Tile','min 52, radius 14; ON = hijau + titik putih.'],['Slider','trek 10, thumb 22, tombol -/+ 40 (area 48), langkah 25.'],['Tas penuh','pil merah (danger) berkedip 1 Hz (opacity 1 ke 0.6 + cincin), teks Tas penuh di bawah timer, bot berhenti. Berakhir saat bot dijalankan lagi atau capture berhenti. Reduced motion: merah tanpa kedip. Status Lega dan Hampir penuh tidak ditampilkan.'],['Hitungan ikan','per sesi capture: bertahan saat bot berhenti lalu lanjut; reset saat capture berhenti.'],['Status pil','gradient permukaan + rim bayangan tebal 4 dp + cahaya lembut, warna mengikuti status: mati abu-abu #93A1AE, jalan hijau #47A851, error oranye #F5A623, tas penuh merah (pil merah penuh, berkedip). Teks status selalu ada, bukan hanya warna.'],['Animasi teks pil','teks tahap, status, dan jumlah ikan berganti dengan fade + blur 4 dp: keluar 120 ms naik 6 dp, masuk 240 ms dari bawah 6 dp naik ke posisi (easeOutQuint). Timer tidak dianimasikan. Reduced motion: tanpa gerak.']];
+const RUL=['Satu aksi utama (primary) per area; aksi merusak dipisah dan dikonfirmasi.','Status tidak hanya dengan warna: selalu teks, ikon, atau titik.','Target sentuh min 48 dp (visual boleh lebih kecil bila area sentuh diperluas). Grid 4 dp.','Semua nilai dari token. Animasi easeOutQuint (0.22, 1, 0.36, 1): 120 dan 240 ms. Reduced motion = tanpa gerak.','Teks Indonesia, kapital di awal; tanpa emoji; satu set ikon stroke 2.2.','Tiap komponen punya keadaan: default, ditekan, nonaktif, fokus.','Tema hanya mengubah permukaan dan teks; arti warna aksi tidak boleh berubah.'];
+$('#dsc').innerHTML=`<h3>Design system overlay</h3><h4>Warna</h4><div class="sw8">${TOK.map(t=>`<span><i style="background:${t[1].split(' ')[0]}"></i><b style="color:var(--ink)">${t[0]}</b> ${t[1]}<br>${t[2]}</span>`).join('')}</div><h4>Dasar</h4><ul><li>Spasi 4, 8, 12, 16, 24 dp. Radius: tile dan baris 14, tombol 18, panel 22, pil penuh. edgeMargin 6, snap 48.</li><li>Bayangan e1 = 0 3 0 rgba(120,90,50,.3); e2 = 0 8 24 rgba(0,0,0,.4). Font Nunito 800/700.</li></ul><h4>Komponen</h4><ul>${CMP.map(c=>`<li><b style="color:var(--ink)">${c[0]}</b>: ${c[1]}</li>`).join('')}</ul><h4>Aturan</h4><ul>${RUL.map(x=>`<li>${x}</li>`).join('')}</ul><button class="btn s" id="dsx">Tutup</button>`;
+$('#tp').onclick=()=>{S.full=1;S.err='';S.run=0;ui();msg('Tas penuh. Bot dihentikan.')};$('#er').onclick=()=>{S.err='Capture terputus';S.full=0;S.run=0;ui();msg('Error: capture terputus')};$('#dsb').onclick=()=>$('#ds').classList.add('on');$('#dsc').addEventListener('click',e=>{if(e.target.id==='dsx')$('#ds').classList.remove('on')});
+fit();addEventListener('resize',fit);ui();apply();setTimeout(()=>msg('Geser pil ke mana saja. Tap ikon menu untuk membuka panel.'),400);
+</script>
+</body>
+</html>

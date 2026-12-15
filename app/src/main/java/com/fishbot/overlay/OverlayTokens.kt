@@ -1,6 +1,8 @@
 package com.fishbot.overlay
 
-/** Satu sumber angka untuk seluruh overlay. */
+import com.fishbot.design.FishTokens
+
+/** Satu sumber angka untuk seluruh overlay; nilai bersama ada di [FishTokens]. */
 object OverlayTokens {
     const val SPACE_1_DP = 4
     const val SPACE_2_DP = 8
@@ -8,28 +10,44 @@ object OverlayTokens {
     const val SPACE_4_DP = 16
     const val SPACE_6_DP = 24
 
-    const val TILE_RADIUS_DP = 14
-    const val BUTTON_RADIUS_DP = 18
-    const val BUTTON_MIN_DP = 44
-    const val BUTTON_SMALL_MIN_DP = 36
-    const val PANEL_RADIUS_DP = 22
-    const val BUTTON_BORDER_DP = 3
-    const val TILE_BORDER_DP = 3
-    const val PANEL_BORDER_DP = 4
+    const val TILE_RADIUS_DP = FishTokens.RADIUS_CONTROL
+    const val BUTTON_RADIUS_DP = FishTokens.RADIUS_CONTROL
+    const val BUTTON_MIN_DP = FishTokens.TOUCH_DP
+    const val BUTTON_SMALL_MIN_DP = FishTokens.TOUCH_DP
+    const val PANEL_RADIUS_DP = FishTokens.RADIUS_PANEL_DEFAULT
+    const val BUTTON_BORDER_DP = FishTokens.BORDER_DP
+    const val TILE_BORDER_DP = FishTokens.BORDER_DP
+    const val PANEL_BORDER_DP = FishTokens.BORDER_DP
     const val PILL_BORDER_DP = 3
     const val TOUCH_TARGET_DP = 48
     const val DISABLED_ALPHA = 0.45f
     const val PRESS_SCALE = 0.94f
     const val PRESS_DOWN_DP = 2
-    const val FOCUS_BORDER_DP = 3
+    const val FOCUS_BORDER_DP = 2
 
-    const val PANEL_WIDTH_DP = 520
-    const val PANEL_HEIGHT_DP = 300
-    const val PANEL_SCREEN_MARGIN_DP = 24
-    const val PANEL_PADDING_DP = 8
-    const val PANEL_GAP_DP = 8
-    const val NAV_WIDTH_DP = 132
-    const val NAV_RADIUS_DP = 16
+    const val PANEL_WIDTH_DP = FishTokens.PANEL_WIDTH_DEFAULT
+    const val PANEL_HEIGHT_DP = FishTokens.PANEL_HEIGHT_DEFAULT
+    const val PANEL_WIDTH_MIN_DP = FishTokens.PANEL_WIDTH_MIN
+    const val PANEL_WIDTH_MAX_DP = FishTokens.PANEL_WIDTH_MAX
+    const val PANEL_HEIGHT_MIN_DP = FishTokens.PANEL_HEIGHT_MIN
+    const val PANEL_HEIGHT_MAX_DP = FishTokens.PANEL_HEIGHT_MAX
+    const val PANEL_SCREEN_MARGIN_DP = FishTokens.PANEL_MARGIN
+    const val PANEL_PADDING_DP = 0
+    const val PANEL_GAP_DP = 0
+    const val PANEL_SIDEBAR_MIN_DP = FishTokens.PANEL_SIDEBAR_MIN
+    const val PANEL_SIDEBAR_MAX_DP = FishTokens.PANEL_SIDEBAR_MAX
+    const val PANEL_SIDEBAR_FRACTION = 0.3f
+    const val PANEL_SIDEBAR_PADDING_DP = 10
+    const val PANEL_BODY_PADDING_DP = 12
+    const val PANEL_HANDLE_DP = FishTokens.PANEL_HANDLE_DP
+    const val PANEL_SEARCH_HEIGHT_DP = FishTokens.PANEL_SEARCH_HEIGHT_DP
+    const val PANEL_TRANSPARENCY_DEFAULT = FishTokens.PANEL_TRANSPARENCY_DEFAULT
+    const val PANEL_TRANSPARENCY_MIN = FishTokens.PANEL_TRANSPARENCY_MIN
+    const val PANEL_TRANSPARENCY_MAX = FishTokens.PANEL_TRANSPARENCY_MAX
+    const val PANEL_RADIUS_MIN_DP = FishTokens.RADIUS_PANEL_MIN
+    const val PANEL_RADIUS_MAX_DP = FishTokens.RADIUS_PANEL_MAX
+    const val NAV_WIDTH_DP = FishTokens.PANEL_SIDEBAR_MIN
+    const val NAV_RADIUS_DP = FishTokens.RADIUS_CONTROL
     const val NAV_ITEM_MIN_DP = 44
     const val NAV_ICON_DP = 18
     const val NAV_LABEL_SP = 12.5f
@@ -41,7 +59,7 @@ object OverlayTokens {
     const val NAV_TAB_HEIGHT_DP = 56
     const val NAV_MARGIN_DP = 16
     const val NAV_BOTTOM_MARGIN_DP = 14
-    const val NAV_BORDER_DP = 4
+    const val NAV_BORDER_DP = FishTokens.BORDER_DP
     const val NAV_PADDING_DP = 4
     const val NAV_LABEL_BIG_FONT_SP = 10
     const val NAV_CONTENT_EXTRA_DP = 24

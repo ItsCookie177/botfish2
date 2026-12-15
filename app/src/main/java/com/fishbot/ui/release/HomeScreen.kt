@@ -1,8 +1,8 @@
 package com.fishbot.ui.release
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,10 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -154,7 +151,7 @@ private fun HomeContent(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = FishDims.Edge)
-            .padding(bottom = 24.dp),
+            .padding(top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         StatusBanner(
@@ -172,27 +169,19 @@ private fun HomeContent(
             InfoRow(
                 label = "Capture",
                 value = if (data.captureRunning) "Aktif" else "Mati",
-                chipColor = if (data.captureRunning) FishColors.ChipGreen else FishColors.ChipRed,
+                tone = if (data.captureRunning) FishChipTone.Positive else FishChipTone.Neutral,
             )
             InfoRow(
                 label = "Backend",
                 value = data.backendName ?: "Belum ada",
-                chipColor = if (data.backendName != null) FishColors.ChipGreen else FishColors.ChipRed,
+                tone = if (data.backendName != null) FishChipTone.Positive else FishChipTone.Negative,
             )
         }
 
         FishCard {
-            Text(
-                text = "Ringkasan sesi",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = FishColors.Ink,
-            )
-            Spacer(Modifier.height(8.dp))
-            val duration = data.durationSec
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SummaryTile("Durasi", formatClock(duration), Modifier.weight(1f))
-                SummaryTile("Status tas", data.bagStatus, Modifier.weight(1f))
+                SummaryTile("Durasi", formatClock(data.durationSec), Modifier.weight(1f))
+                SummaryTile("Ikan terkumpul", data.fishCount.toString(), Modifier.weight(1f))
             }
         }
 
@@ -201,14 +190,18 @@ private fun HomeContent(
                 text = "Overlay",
                 icon = R.drawable.ic_layers,
                 onClick = onOverlay,
-                variant = if (data.overlayShown) FishButtonVariant.Blue else FishButtonVariant.Sand,
+                variant = if (data.overlayShown) {
+                    FishButtonVariant.Primary
+                } else {
+                    FishButtonVariant.Secondary
+                },
                 modifier = Modifier.weight(1f),
             )
             FishButton(
                 text = "Pengaturan",
                 icon = R.drawable.ic_nav_fitur,
                 onClick = onOpenFeatures,
-                variant = FishButtonVariant.Sand,
+                variant = FishButtonVariant.Secondary,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -226,7 +219,7 @@ private fun HomeContent(
                 text = if (data.running) "Berhenti" else "Mulai",
                 icon = if (data.running) R.drawable.ic_stop else R.drawable.ic_play,
                 onClick = onStart,
-                variant = if (data.running) FishButtonVariant.Red else FishButtonVariant.Green,
+                variant = if (data.running) FishButtonVariant.Danger else FishButtonVariant.Primary,
                 enabled = data.running || data.startAllowed,
                 big = true,
             )
@@ -235,16 +228,16 @@ private fun HomeContent(
 }
 
 @Composable
-private fun InfoRow(label: String, value: String, chipColor: Color) {
+private fun InfoRow(label: String, value: String, tone: FishChipTone) {
     Row(
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 5.dp),
     ) {
-        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = FishColors.Ink)
-        FishChip(value, chipColor)
+        Text(label, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = FishColors.Text)
+        FishChip(value, tone)
     }
 }
 
@@ -252,13 +245,17 @@ private fun InfoRow(label: String, value: String, chipColor: Color) {
 private fun SummaryTile(label: String, value: String, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(FishColors.Sand)
+            .background(FishColors.Row, RoundedCornerShape(com.fishbot.design.FishTokens.RADIUS_CONTROL.dp))
+            .border(
+                FishDims.Border,
+                FishColors.Line,
+                RoundedCornerShape(com.fishbot.design.FishTokens.RADIUS_CONTROL.dp),
+            )
             .padding(10.dp),
     ) {
-        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = FishColors.Ink.copy(alpha = 0.75f))
+        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = FishColors.TextDim)
         Spacer(Modifier.height(2.dp))
-        Text(value, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = FishColors.Ink)
+        Text(value, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = FishColors.Text)
     }
 }
 

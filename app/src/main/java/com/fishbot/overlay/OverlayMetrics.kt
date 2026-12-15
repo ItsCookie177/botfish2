@@ -9,13 +9,42 @@ import kotlin.math.min
 object OverlayMetrics {
 
     /** Margin total (kiri+kanan / atas+bawah) panel terhadap layar. */
-    const val PANEL_MARGIN_DP = 24f
+    const val PANEL_MARGIN_DP = OverlayTokens.PANEL_SCREEN_MARGIN_DP.toFloat()
 
-    fun panelWidthDp(screenWidthDp: Float): Float =
-        min(OverlayTokens.PANEL_WIDTH_DP.toFloat(), (screenWidthDp - PANEL_MARGIN_DP).coerceAtLeast(1f))
+    /** Lebar panel yang diminta, dibatasi ukuran minimum/maksimum dan sisa layar. */
+    fun panelWidthDp(
+        screenWidthDp: Float,
+        requestedDp: Float = OverlayTokens.PANEL_WIDTH_DP.toFloat(),
+    ): Float = clampPanel(
+        screenWidthDp,
+        requestedDp,
+        OverlayTokens.PANEL_WIDTH_MIN_DP.toFloat(),
+        OverlayTokens.PANEL_WIDTH_MAX_DP.toFloat(),
+    )
 
-    fun panelHeightDp(screenHeightDp: Float): Float =
-        min(OverlayTokens.PANEL_HEIGHT_DP.toFloat(), (screenHeightDp - PANEL_MARGIN_DP).coerceAtLeast(1f))
+    fun panelHeightDp(
+        screenHeightDp: Float,
+        requestedDp: Float = OverlayTokens.PANEL_HEIGHT_DP.toFloat(),
+    ): Float = clampPanel(
+        screenHeightDp,
+        requestedDp,
+        OverlayTokens.PANEL_HEIGHT_MIN_DP.toFloat(),
+        OverlayTokens.PANEL_HEIGHT_MAX_DP.toFloat(),
+    )
+
+    /** Lebar sidebar: 30% panel, dijepit 132..168 dp. */
+    fun sidebarWidthDp(panelWidthDp: Float): Float =
+        (panelWidthDp * OverlayTokens.PANEL_SIDEBAR_FRACTION).coerceIn(
+            OverlayTokens.PANEL_SIDEBAR_MIN_DP.toFloat(),
+            OverlayTokens.PANEL_SIDEBAR_MAX_DP.toFloat(),
+        )
+
+    private fun clampPanel(screenDp: Float, requestedDp: Float, minDp: Float, maxDp: Float): Float {
+        val room = (screenDp - PANEL_MARGIN_DP).coerceAtLeast(1f)
+        val upper = min(maxDp, room)
+        val lower = min(minDp, upper)
+        return requestedDp.coerceIn(lower, upper)
+    }
 
     /** Lebar efektif untuk teks item rel navigasi. */
     fun navLabelWidthDp(): Float =

@@ -123,18 +123,25 @@ class OverlayLayoutScreenshotTest {
     }
 
     @Test
-    fun panelSizeIsMin520x300AndScreenMinus24() {
+    fun panelSizeDefaultsTo580x330AndScreenMinus16() {
         val wide = OverlayMetrics.panelWidthDp(800f)
         val tall = OverlayMetrics.panelHeightDp(800f)
-        assertEquals(520f, wide, 0.01f)
-        assertEquals(300f, tall, 0.01f)
+        assertEquals(580f, wide, 0.01f)
+        assertEquals(330f, tall, 0.01f)
 
         val narrowScreen = 480f
         val narrow = OverlayMetrics.panelWidthDp(narrowScreen)
-        assertEquals(narrowScreen - 24f, narrow, 0.01f)
-        assertEquals(276f, OverlayMetrics.panelHeightDp(300f), 0.01f)
+        assertEquals(narrowScreen - 16f, narrow, 0.01f)
+        assertEquals(300f - 16f, OverlayMetrics.panelHeightDp(300f), 0.01f)
 
-        val frame = Frame(dp(560f), dp(340f))
+        // batas minimum 400x240 walau diminta lebih kecil
+        assertEquals(400f, OverlayMetrics.panelWidthDp(800f, 200f), 0.01f)
+        assertEquals(240f, OverlayMetrics.panelHeightDp(800f, 100f), 0.01f)
+        // batas maksimum 780x420 walau layar lega
+        assertEquals(780f, OverlayMetrics.panelWidthDp(2000f, 1200f), 0.01f)
+        assertEquals(420f, OverlayMetrics.panelHeightDp(2000f, 900f), 0.01f)
+
+        val frame = Frame(dp(720f), dp(420f))
         val w = dp(wide)
         val h = dp(tall)
         val left = (frame.width - w) / 2
@@ -142,11 +149,21 @@ class OverlayLayoutScreenshotTest {
         frame.rect(left, top, left + w, top + h, PANEL)
         val row = frame.rowSpan(top + h / 2, PANEL)!!
         val col = frame.colSpan(left + w / 2, PANEL)!!
-        assertNear(520 * density, row.last - row.first + 1)
-        assertNear(300 * density, col.last - col.first + 1)
+        assertNear(580 * density, row.last - row.first + 1)
+        assertNear(330 * density, col.last - col.first + 1)
         // tengah layar
         assertTrue(abs((row.first + row.last) / 2 - frame.width / 2) <= 1)
         assertTrue(abs((col.first + col.last) / 2 - frame.height / 2) <= 1)
+    }
+
+    @Test
+    fun sidebarWidthIsClampedBetween132And168() {
+        assertEquals(132f, OverlayMetrics.sidebarWidthDp(400f), 0.01f)
+        assertEquals(168f, OverlayMetrics.sidebarWidthDp(560f), 0.01f)
+        assertEquals(168f, OverlayMetrics.sidebarWidthDp(780f), 0.01f)
+        // 30% dari 480 = 144 dp, di dalam rentang
+        assertEquals(144f, OverlayMetrics.sidebarWidthDp(480f), 0.01f)
+        assertEquals(OverlayTokens.PANEL_SIDEBAR_MIN_DP, OverlayTokens.NAV_WIDTH_DP)
     }
 
     @Test

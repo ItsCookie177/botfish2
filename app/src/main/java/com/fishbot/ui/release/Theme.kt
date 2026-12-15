@@ -4,7 +4,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -15,70 +15,55 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fishbot.R
+import com.fishbot.design.FishTokens
 
 /**
- * Design tokens from docs/ref/FishBot – Prototype Release.html.
- * Composables must read colors from here (or MaterialTheme), never literals.
+ * Token tampilan aplikasi. Nilai warna/ukuran berasal dari [FishTokens]
+ * supaya aplikasi dan panel overlay tidak punya angka ganda.
  */
 object FishColors {
-    val Cream = Color(0xFFFFF4DF)
-    val Ring = Color(0xFFFBF1DC)
-    val Ink = Color(0xFF4A3524)
-    val Sand = Color(0xFFF3E2BD)
-    val NavMoving = Color(0xFFEBD5A6)
-    val Chip = Color(0xFFFFE9A8)
-    val GreenLight = Color(0xFF47A851)
-    val GreenDark = Color(0xFF236F2D)
-    val RedLight = Color(0xFFEE6A55)
-    val RedDark = Color(0xFFB8392B)
-    val BlueLight = Color(0xFF3A92F0)
-    val BlueDark = Color(0xFF0E4FB5)
-    val GrayLight = Color(0xFF93A1AE)
-    val GrayDark = Color(0xFF5B6B7A)
-    val SkyTop = Color(0xFF2F94C0)
-    val SkyBottom = Color(0xFF2379A3)
-    val FullscreenBg = Color(0xFF0B2A3A)
-    val ReadyBg = Color(0xFF1E3F2B)
-    val ReadyAccent = Color(0xFF4ADE80)
-    val NotReadyBg = Color(0xFF350A07)
-    val NotReadyAccent = Color(0xFFF5A623)
-    val ChipGreen = Color(0xFFCFE9CF)
-    val ChipRed = Color(0xFFF8D2CB)
-    val Scrim = Color(0x8C0A283C)
-    val Shadow = Color(0x476E5A32)
-    val White = Color(0xFFFFFFFF)
-    val OptionSelected = Color(0xFFE4F2DC)
-    val SkeletonHighlight = Color(0xFFFBECCB)
-    val TextShadowStrong = Color(0x59000000)
-    val TextShadowSoft = Color(0x4D000000)
+    val Bg = FishTokens.Bg
+    val Surface = FishTokens.Surface
+    val Row = FishTokens.Row
+    val Line = FishTokens.Line
+    val Text = FishTokens.Text
+    val TextDim = FishTokens.TextDim
+    val Accent = FishTokens.Accent
+    val AccentDeep = FishTokens.AccentDeep
+    val OnAccent = FishTokens.OnAccent
+    val Secondary = FishTokens.Secondary
+    val Off = FishTokens.Off
+    val KnobOn = FishTokens.KnobOn
+    val Track = FishTokens.Track
+    val Danger = FishTokens.Danger
+    val DangerDeep = FishTokens.DangerDeep
+    val DangerText = FishTokens.DangerText
+    val DangerBg = FishTokens.DangerBg
+    val ChipBg = FishTokens.ChipBg
+    val ToastBorder = FishTokens.ToastBorder
+    val Scrim = FishTokens.Scrim
+    val PreviewTop = FishTokens.PreviewTop
+    val PreviewBottom = FishTokens.PreviewBottom
+    val White = Color.White
 
-    val GreenBrush = Brush.verticalGradient(listOf(GreenLight, GreenDark))
-    val RedBrush = Brush.verticalGradient(listOf(RedLight, RedDark))
-    val BlueBrush = Brush.verticalGradient(listOf(BlueLight, BlueDark))
-    val SkyBrush = Brush.verticalGradient(listOf(SkyTop, SkyBottom))
-
-    /** Status colors for history rows: g = ok, r = bad, "" = neutral. */
-    fun historyChip(kind: String): Color = when (kind) {
-        "g" -> ChipGreen
-        "r" -> ChipRed
-        else -> Chip
-    }
+    val AccentBrush = Brush.verticalGradient(listOf(Accent, AccentDeep))
+    val DangerBrush = Brush.verticalGradient(listOf(Danger, DangerDeep))
+    val SecondaryBrush = Brush.verticalGradient(listOf(Secondary, Secondary))
 }
 
 object FishShapes {
-    val Card = RoundedCornerShape(22.dp)
-    val Button = RoundedCornerShape(18.dp)
-    val BigButton = RoundedCornerShape(26.dp)
-    val Tile = RoundedCornerShape(18.dp)
-    val Inner = RoundedCornerShape(14.dp)
+    val Card = RoundedCornerShape(FishTokens.RADIUS_CARD.dp)
+    val Button = RoundedCornerShape(FishTokens.RADIUS_CONTROL.dp)
+    val BigButton = RoundedCornerShape(FishTokens.RADIUS_CARD.dp)
+    val Tile = RoundedCornerShape(FishTokens.RADIUS_CONTROL.dp)
+    val Inner = RoundedCornerShape(FishTokens.RADIUS_CONTROL.dp)
     val Pill = RoundedCornerShape(percent = 50)
 }
 
 object FishDims {
     val Edge = 16.dp
-    val CardBorder = 4.dp
-    val ButtonBorder = 3.dp
-    val TouchTarget = 48.dp
+    val Border = FishTokens.BORDER_DP.dp
+    val TouchTarget = FishTokens.TOUCH_DP.dp
 }
 
 private val Nunito = FontFamily(
@@ -93,7 +78,7 @@ private val FishTypography = Typography(
         fontFamily = Nunito,
         fontWeight = FontWeight.ExtraBold,
         fontSize = 20.sp,
-        color = FishColors.White,
+        color = FishColors.Text,
     ),
     titleMedium = TextStyle(
         fontFamily = Nunito,
@@ -126,20 +111,20 @@ private val FishTypography = Typography(
     ),
 )
 
-private val FishColorScheme = lightColorScheme(
-    primary = FishColors.GreenLight,
-    onPrimary = FishColors.White,
-    secondary = FishColors.BlueLight,
-    onSecondary = FishColors.White,
-    background = FishColors.SkyTop,
-    onBackground = FishColors.White,
-    surface = FishColors.Cream,
-    onSurface = FishColors.Ink,
-    surfaceVariant = FishColors.Sand,
-    onSurfaceVariant = FishColors.Ink,
-    error = FishColors.RedLight,
+private val FishColorScheme = darkColorScheme(
+    primary = FishColors.Accent,
+    onPrimary = FishColors.OnAccent,
+    secondary = FishColors.Secondary,
+    onSecondary = FishColors.Text,
+    background = FishColors.Bg,
+    onBackground = FishColors.Text,
+    surface = FishColors.Surface,
+    onSurface = FishColors.Text,
+    surfaceVariant = FishColors.Row,
+    onSurfaceVariant = FishColors.TextDim,
+    error = FishColors.Danger,
     onError = FishColors.White,
-    outline = FishColors.Ring,
+    outline = FishColors.Line,
 )
 
 @Composable

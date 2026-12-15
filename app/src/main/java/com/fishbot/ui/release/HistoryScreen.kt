@@ -60,7 +60,7 @@ fun HistoryScreen(
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = FishDims.Edge)
-                            .padding(bottom = 24.dp),
+                            .padding(top = 12.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Row(
@@ -70,15 +70,15 @@ fun HistoryScreen(
                         ) {
                             Text(
                                 text = "${entries.size} sesi",
-                                color = FishColors.White,
-                                fontSize = 14.sp,
+                                color = FishColors.TextDim,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                             )
                             FishButton(
                                 text = "Hapus riwayat",
                                 icon = R.drawable.ic_trash,
                                 onClick = { confirmClear = true },
-                                variant = FishButtonVariant.Red,
+                                variant = FishButtonVariant.Danger,
                                 fillWidth = false,
                                 modifier = Modifier.height(FishDims.TouchTarget),
                             )
@@ -94,17 +94,19 @@ fun HistoryScreen(
                                         text = formatEntryDate(entry.epochMillis),
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = FishColors.Ink,
+                                        color = FishColors.Text,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    FishChip(entry.status, FishColors.historyChip(entry.kind))
+                                    if (showEntryStatus(entry.status)) {
+                                        FishChip(entry.status, statusTone(entry.kind))
+                                    }
                                 }
                                 Spacer(Modifier.height(4.dp))
                                 Text(
-                                    "Durasi ${formatClock(entry.durationSec)}",
+                                    text = "Durasi ${formatClock(entry.durationSec)}",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = FishColors.Ink.copy(alpha = 0.8f),
+                                    color = FishColors.TextDim,
                                 )
                             }
                         }
@@ -127,6 +129,15 @@ fun HistoryScreen(
         )
     }
 }
+
+/** Alasan berhenti otomatis ("Batas strike", "Tas penuh") tidak ditampilkan. */
+private fun showEntryStatus(status: String): Boolean = when (status) {
+    "Big bite", "Batas strike", "Tas penuh" -> false
+    else -> true
+}
+
+private fun statusTone(kind: String): FishChipTone =
+    if (kind == "r") FishChipTone.Negative else FishChipTone.Neutral
 
 private fun formatEntryDate(epochMillis: Long): String {
     val format = SimpleDateFormat("d MMM yyyy \u00B7 HH:mm", Locale.forLanguageTag("id-ID"))

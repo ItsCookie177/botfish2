@@ -11,20 +11,20 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.fishbot.R
 
-@Preview(showBackground = true, backgroundColor = 0xFFFFF4DF, widthDp = 340)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0B0D, widthDp = 340)
 @Composable
 private fun PreviewButtons() {
     FishTheme {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             FishButton("Mulai Mancing", {}, icon = R.drawable.ic_play, fillWidth = true)
-            FishButton("Berhenti", {}, variant = FishButtonVariant.Red, icon = R.drawable.ic_stop, fillWidth = true)
+            FishButton("Berhenti", {}, variant = FishButtonVariant.Danger, icon = R.drawable.ic_stop, fillWidth = true)
             FishButton("Sedang dimuat…", {}, loading = true, fillWidth = true)
             FishButton("Nonaktif", {}, enabled = false, fillWidth = true)
         }
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFFFFF4DF, widthDp = 340)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0B0D, widthDp = 340)
 @Composable
 private fun PreviewBanner() {
     FishTheme {
@@ -35,7 +35,7 @@ private fun PreviewBanner() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFFFFF4DF, widthDp = 340)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0B0D, widthDp = 340)
 @Composable
 private fun PreviewTiles() {
     FishTheme {
@@ -53,7 +53,7 @@ private fun PreviewTiles() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFFFFF4DF, widthDp = 340)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0B0D, widthDp = 340)
 @Composable
 private fun PreviewStates() {
     FishTheme {
@@ -67,7 +67,7 @@ private fun PreviewStates() {
     }
 }
 
-@Preview(showBackground = true, backgroundColor = 0xFF2379A3, widthDp = 340)
+@Preview(showBackground = true, backgroundColor = 0xFF0B0B0D, widthDp = 340)
 @Composable
 private fun PreviewNav() {
     FishTheme {

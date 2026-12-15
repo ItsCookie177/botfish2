@@ -3,8 +3,8 @@ package com.fishbot.ui.release
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
-import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,9 +12,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -25,8 +25,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,7 +65,7 @@ fun AboutScreen(
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = FishDims.Edge)
-                            .padding(bottom = 24.dp),
+                            .padding(top = 12.dp, bottom = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         FishCard {
@@ -78,30 +78,26 @@ fun AboutScreen(
                                     contentDescription = "FishBot",
                                     modifier = Modifier
                                         .width(148.dp)
-                                        .height(52.dp),
+                                        .height(54.dp),
                                     contentScale = ContentScale.Fit,
                                 )
                                 Text(
-                                    text = "FishBot",
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = FishColors.Ink,
-                                )
-                                Text(
-                                    text = "Versi ${BuildConfig.VERSION_NAME} (release)",
-                                    fontSize = 12.sp,
+                                    text = "Auto mancing",
+                                    fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = FishColors.Ink.copy(alpha = 0.75f),
+                                    color = FishColors.TextDim,
                                 )
+                                Spacer(Modifier.height(6.dp))
+                                FishChip("Versi ${BuildConfig.VERSION_NAME}")
                             }
                         }
 
                         FishCard {
                             Text(
                                 text = "Cara kerja",
-                                fontSize = 16.sp,
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = FishColors.Ink,
+                                color = FishColors.Text,
                             )
                             Spacer(Modifier.height(6.dp))
                             NumberedItem(1, "Merekam layar untuk membaca keadaan game dari warna piksel.")
@@ -113,21 +109,21 @@ fun AboutScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(FishShapes.Card)
-                                .background(FishColors.Chip)
+                                .background(FishColors.Secondary)
                                 .padding(12.dp),
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Icon(
                                     painter = painterResource(R.drawable.ic_warn),
                                     contentDescription = null,
-                                    tint = FishColors.Ink,
+                                    tint = FishColors.DangerText,
                                     modifier = Modifier.size(20.dp),
                                 )
                                 Text(
                                     text = "Peringatan",
-                                    fontSize = 16.sp,
+                                    fontSize = 15.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    color = FishColors.Ink,
+                                    color = FishColors.Text,
                                     modifier = Modifier.padding(start = 6.dp),
                                 )
                             }
@@ -137,7 +133,7 @@ fun AboutScreen(
                                     "dan berisiko membuat akun diblokir. Gunakan dengan risiko sendiri.",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = FishColors.Ink,
+                                color = FishColors.TextDim,
                             )
                         }
 
@@ -154,7 +150,7 @@ fun AboutScreen(
                                     )
                                 }
                             },
-                            variant = FishButtonVariant.Blue,
+                            variant = FishButtonVariant.Secondary,
                         )
                     }
                 }
@@ -173,7 +169,7 @@ private fun NumberedItem(number: Int, text: String) {
             text = "$number.",
             fontSize = 14.sp,
             fontWeight = FontWeight.ExtraBold,
-            color = FishColors.Ink,
+            color = FishColors.TextDim,
             textAlign = TextAlign.End,
             modifier = Modifier.padding(end = 6.dp),
         )
@@ -181,7 +177,7 @@ private fun NumberedItem(number: Int, text: String) {
             text = text,
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
-            color = FishColors.Ink,
+            color = FishColors.Text,
             modifier = Modifier.weight(1f),
         )
     }

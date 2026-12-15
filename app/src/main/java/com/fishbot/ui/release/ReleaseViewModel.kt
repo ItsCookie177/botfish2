@@ -14,6 +14,7 @@ import com.fishbot.control.AutoFeatures
 import com.fishbot.control.BotSettings
 import com.fishbot.control.FeaturePrefs
 import com.fishbot.control.FeatureSettings
+import com.fishbot.control.Session
 import com.fishbot.control.SessionClock
 import com.fishbot.input.BackendManager
 import com.fishbot.input.BackendPrefs
@@ -50,7 +51,7 @@ data class HomeData(
     val captureRunning: Boolean,
     val backendName: String?,
     val durationSec: Long,
-    val bagStatus: String,
+    val fishCount: Int,
     val overlayShown: Boolean,
     val starting: Boolean,
     val buttonDetected: Boolean,
@@ -76,7 +77,6 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
     private val _buttonMismatch = MutableStateFlow(false)
     private val _durationSec = MutableStateFlow(0L)
     private val _gameState = MutableStateFlow<GameState?>(null)
-    private val _bagStatus = MutableStateFlow("Lega")
     private val _backend = MutableStateFlow(BackendUi())
     private val _features = MutableStateFlow(FeatureSettings.snapshot())
     private val _delayMs = MutableStateFlow(1_400)
@@ -385,10 +385,7 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
                 if (detected) _buttonMismatch.value = false
             }
             _gameState.value = preview?.state
-            _bagStatus.value = when {
-                BotSettings.bagAlertUntil > SystemClock.uptimeMillis() -> "Penuh"
-                else -> "Lega"
-            }
+            val fishCount = Session.fish
             _durationSec.value = SessionClock.elapsedMs(now) / 1000
             _backend.value = _backend.value.copy(
                 activeName = BackendManager.current()?.name ?: _backend.value.activeName,
@@ -411,7 +408,7 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
                         captureRunning = captureRunning,
                         backendName = _backend.value.activeName,
                         durationSec = _durationSec.value,
-                        bagStatus = _bagStatus.value,
+                        fishCount = fishCount,
                         overlayShown = _overlayShown.value,
                         starting = _starting.value,
                         buttonDetected = _buttonDetected.value,

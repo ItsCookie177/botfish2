@@ -19,6 +19,7 @@ data class OverlayUi(
     val versionName: String = "1.0.0",
     val menuOpen: Boolean = false,
     val detectingHud: Boolean = false,
+    val panel: PanelState = PanelState(),
 )
 
 enum class MenuPhase { Closed, Opening, Open, Closing }

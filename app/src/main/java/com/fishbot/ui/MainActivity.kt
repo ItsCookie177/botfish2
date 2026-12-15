@@ -192,7 +192,7 @@ private fun ReleaseApp(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(FishColors.SkyBrush),
+            .background(FishColors.Bg),
     ) {
         Column(
             modifier = Modifier

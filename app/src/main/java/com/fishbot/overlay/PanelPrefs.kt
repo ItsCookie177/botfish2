@@ -4,18 +4,30 @@ import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.fishbot.design.FishTokens
+import com.fishbot.design.PanelColor
 import kotlinx.coroutines.flow.first
 
 private val Context.panelStore by preferencesDataStore(name = "overlay_panel")
 
-/** Last card/mini position and minimized state; -1 = use the default. */
+/**
+ * Posisi kartu/mini (dipakai layar uji) plus tampilan panel.
+ * -1 pada posisi = pakai default.
+ */
 data class PanelState(
     val cardX: Int = -1,
     val cardY: Int = -1,
     val miniX: Int = -1,
     val miniY: Int = -1,
     val minimized: Boolean = false,
+    val widthDp: Int = FishTokens.PANEL_WIDTH_DEFAULT,
+    val heightDp: Int = FishTokens.PANEL_HEIGHT_DEFAULT,
+    val transparency: Int = FishTokens.PANEL_TRANSPARENCY_DEFAULT,
+    val radiusDp: Int = FishTokens.RADIUS_PANEL_DEFAULT,
+    val color: PanelColor = PanelColor.HITAM,
+    val locked: Boolean = false,
 )
 
 class PanelPrefs(private val context: Context) {
@@ -28,6 +40,13 @@ class PanelPrefs(private val context: Context) {
             miniX = p[MINI_X] ?: -1,
             miniY = p[MINI_Y] ?: -1,
             minimized = p[MINIMIZED] ?: false,
+            widthDp = p[PANEL_WIDTH] ?: FishTokens.PANEL_WIDTH_DEFAULT,
+            heightDp = p[PANEL_HEIGHT] ?: FishTokens.PANEL_HEIGHT_DEFAULT,
+            transparency = p[PANEL_TRANSPARENCY] ?: FishTokens.PANEL_TRANSPARENCY_DEFAULT,
+            radiusDp = p[PANEL_RADIUS] ?: FishTokens.RADIUS_PANEL_DEFAULT,
+            color = PanelColor.entries.firstOrNull { it.name == p[PANEL_COLOR] }
+                ?: PanelColor.HITAM,
+            locked = p[PANEL_LOCKED] ?: false,
         )
     }
 
@@ -38,6 +57,12 @@ class PanelPrefs(private val context: Context) {
             it[MINI_X] = state.miniX
             it[MINI_Y] = state.miniY
             it[MINIMIZED] = state.minimized
+            it[PANEL_WIDTH] = state.widthDp
+            it[PANEL_HEIGHT] = state.heightDp
+            it[PANEL_TRANSPARENCY] = state.transparency
+            it[PANEL_RADIUS] = state.radiusDp
+            it[PANEL_COLOR] = state.color.name
+            it[PANEL_LOCKED] = state.locked
         }
     }
 
@@ -47,5 +72,11 @@ class PanelPrefs(private val context: Context) {
         val MINI_X = intPreferencesKey("mini_x")
         val MINI_Y = intPreferencesKey("mini_y")
         val MINIMIZED = booleanPreferencesKey("minimized")
+        val PANEL_WIDTH = intPreferencesKey("panel_width")
+        val PANEL_HEIGHT = intPreferencesKey("panel_height")
+        val PANEL_TRANSPARENCY = intPreferencesKey("panel_transparency")
+        val PANEL_RADIUS = intPreferencesKey("panel_radius")
+        val PANEL_COLOR = stringPreferencesKey("panel_color")
+        val PANEL_LOCKED = booleanPreferencesKey("panel_locked")
     }
 }

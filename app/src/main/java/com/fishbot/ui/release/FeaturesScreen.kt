@@ -65,84 +65,94 @@ fun FeaturesScreen(
                     onRetry = { vm.refreshBackend() },
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = FishDims.Edge)
-                        .padding(bottom = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    FishCard {
-                        Text(
-                            text = "Fitur",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = FishColors.Ink,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Features.chunked(3).forEach { row ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 8.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                row.forEach { spec ->
-                                    val checked = spec.checked(features, captureRunning)
-                                    FeatureTile(
-                                        label = spec.label,
-                                        icon = spec.icon,
-                                        checked = checked,
-                                        onCheckedChange = { value ->
-                                            if (spec.key == "cap") {
-                                                onToggleCapture()
-                                            } else {
-                                                vm.setFeature(spec.key, value)
-                                            }
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                                repeat(3 - row.size) {
-                                    Spacer(Modifier.weight(1f))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = FishDims.Edge)
+                            .padding(top = 12.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        FishCard {
+                            Text(
+                                text = "Fitur otomatis",
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = FishColors.Text,
+                            )
+                            Spacer(Modifier.height(10.dp))
+                            Features.chunked(3).forEach { row ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(bottom = 8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    row.forEach { spec ->
+                                        val checked = spec.checked(features, captureRunning)
+                                        FeatureTile(
+                                            label = spec.label,
+                                            icon = spec.icon,
+                                            checked = checked,
+                                            onCheckedChange = { value ->
+                                                if (spec.key == "cap") {
+                                                    onToggleCapture()
+                                                } else {
+                                                    vm.setFeature(spec.key, value)
+                                                }
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    repeat(3 - row.size) {
+                                        Spacer(Modifier.weight(1f))
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    FishCard {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = "Casting Duration",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = FishColors.Ink,
-                                modifier = Modifier.weight(1f),
+                        FishCard {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    text = "Casting Duration",
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = FishColors.Text,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                FishChip("$delay ms")
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            DelaySlider(
+                                value = delay,
+                                onValueChange = { vm.setDelay(it) },
+                                onValueChangeFinished = { vm.persistDelay() },
+                                min = 300,
+                                max = 2_000,
                             )
-                            FishChip("$delay ms")
-                        }
-                        Spacer(Modifier.height(4.dp))
-                        DelaySlider(
-                            value = delay,
-                            onValueChange = { vm.setDelay(it) },
-                            onValueChangeFinished = { vm.persistDelay() },
-                            min = 300,
-                            max = 2_000,
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text("300", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = FishColors.Ink.copy(alpha = 0.8f))
-                            Text("2000 ms", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = FishColors.Ink.copy(alpha = 0.8f))
+                            Row(
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text(
+                                    "300",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = FishColors.TextDim,
+                                )
+                                Text(
+                                    "2000 ms",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = FishColors.TextDim,
+                                )
+                            }
                         }
                     }
-                }
                 }
             }
         }

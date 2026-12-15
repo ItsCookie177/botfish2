@@ -1,23 +1,27 @@
 package com.fishbot.ui.release
 
+import android.os.Build
+import android.view.WindowManager
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,18 +30,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -45,61 +45,51 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.view.HapticFeedbackConstants
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.semantics.Role
-import kotlinx.coroutines.launch
+import androidx.compose.ui.window.DialogWindowProvider
 import com.fishbot.R
 import com.fishbot.overlay.OverlayTokens
+import kotlinx.coroutines.launch
 
 @Composable
 fun FishCard(
@@ -109,23 +99,22 @@ fun FishCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .shadow(6.dp, FishShapes.Card, clip = false, ambientColor = FishColors.Shadow, spotColor = FishColors.Shadow)
             .clip(FishShapes.Card)
-            .background(FishColors.Cream)
-            .border(FishDims.CardBorder, FishColors.Ring, FishShapes.Card)
+            .background(FishColors.Surface)
+            .border(FishDims.Border, FishColors.Line, FishShapes.Card)
             .padding(14.dp),
         content = content,
     )
 }
 
-enum class FishButtonVariant { Green, Red, Blue, Sand }
+enum class FishButtonVariant { Primary, Danger, Secondary }
 
 @Composable
 fun FishButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    variant: FishButtonVariant = FishButtonVariant.Green,
+    variant: FishButtonVariant = FishButtonVariant.Primary,
     @DrawableRes icon: Int? = null,
     enabled: Boolean = true,
     big: Boolean = false,
@@ -135,17 +124,14 @@ fun FishButton(
     val interaction = remember { MutableInteractionSource() }
     val shape = if (big) FishShapes.BigButton else FishShapes.Button
     val brush: Brush = when (variant) {
-        FishButtonVariant.Green -> FishColors.GreenBrush
-        FishButtonVariant.Red -> FishColors.RedBrush
-        FishButtonVariant.Blue -> FishColors.BlueBrush
-        FishButtonVariant.Sand -> Brush.verticalGradient(listOf(FishColors.Sand, FishColors.Sand))
+        FishButtonVariant.Primary -> FishColors.AccentBrush
+        FishButtonVariant.Danger -> FishColors.DangerBrush
+        FishButtonVariant.Secondary -> FishColors.SecondaryBrush
     }
-    val contentColor = if (variant == FishButtonVariant.Sand) FishColors.Ink else FishColors.White
-    val density = LocalDensity.current
-    val textShadow = if (variant == FishButtonVariant.Sand) {
-        null
-    } else {
-        Shadow(FishColors.TextShadowStrong, Offset(0f, with(density) { 2.dp.toPx() }))
+    val contentColor = when (variant) {
+        FishButtonVariant.Primary -> FishColors.OnAccent
+        FishButtonVariant.Secondary -> FishColors.Text
+        FishButtonVariant.Danger -> FishColors.White
     }
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -154,15 +140,9 @@ fun FishButton(
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
             .height(if (big) 76.dp else FishDims.TouchTarget)
             .fishPress(enabled, interaction)
-            .shadow(
-                if (big) 6.dp else 4.dp,
-                shape,
-                ambientColor = FishColors.Shadow,
-                spotColor = FishColors.Shadow,
-            )
             .clip(shape)
             .background(brush)
-            .border(FishDims.ButtonBorder, FishColors.Ring, shape)
+            .border(FishDims.Border, FishColors.Line, shape)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -170,7 +150,7 @@ fun FishButton(
                 role = Role.Button,
                 onClick = onClick,
             )
-            .alpha(if (enabled) 1f else 0.5f)
+            .alpha(if (enabled) 1f else 0.4f)
             .padding(horizontal = 12.dp),
     ) {
         if (loading) {
@@ -194,37 +174,6 @@ fun FishButton(
             color = contentColor,
             fontWeight = FontWeight.ExtraBold,
             fontSize = if (big) 22.sp else 14.sp,
-            style = androidx.compose.material3.LocalTextStyle.current.copy(shadow = textShadow),
-        )
-    }
-}
-
-@Composable
-fun FishIconButton(
-    @DrawableRes icon: Int,
-    contentDescription: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    active: Boolean = false,
-) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .size(FishDims.TouchTarget)
-            .shadow(4.dp, RoundedCornerShape(percent = 50), ambientColor = FishColors.Shadow, spotColor = FishColors.Shadow)
-            .clip(RoundedCornerShape(percent = 50))
-            .background(if (active) FishColors.BlueBrush else Brush.verticalGradient(listOf(FishColors.Sand, FishColors.Sand)))
-            .border(FishDims.ButtonBorder, FishColors.Ring, RoundedCornerShape(percent = 50))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
-            .alpha(if (enabled) 1f else 0.5f)
-            .semantics { this.contentDescription = contentDescription },
-    ) {
-        Icon(
-            painter = painterResource(icon),
-            contentDescription = null,
-            tint = if (active) FishColors.White else FishColors.Ink,
-            modifier = Modifier.size(22.dp),
         )
     }
 }
@@ -234,51 +183,67 @@ fun StatusPill(running: Boolean, label: String, modifier: Modifier = Modifier) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
-            .shadow(3.dp, RoundedCornerShape(percent = 50), ambientColor = FishColors.Shadow, spotColor = FishColors.Shadow)
             .clip(RoundedCornerShape(percent = 50))
-            .background(FishColors.Cream)
-            .padding(start = 5.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
+            .background(FishColors.Surface)
+            .border(FishDims.Border, FishColors.Line, RoundedCornerShape(percent = 50))
+            .padding(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 4.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(20.dp)
+                .size(12.dp)
                 .background(
-                    if (running) FishColors.GreenLight else FishColors.GrayLight,
+                    if (running) FishColors.Accent else FishColors.Off,
                     RoundedCornerShape(percent = 50),
-                )
-                .border(3.dp, FishColors.Ring, RoundedCornerShape(percent = 50)),
+                ),
         )
         Spacer(Modifier.width(8.dp))
-        Text(label, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = FishColors.Ink)
+        Text(label, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold, color = FishColors.Text)
     }
 }
+
+enum class FishChipTone { Neutral, Positive, Negative }
 
 @Composable
 fun FishChip(
     text: String,
-    color: Color = FishColors.Chip,
+    tone: FishChipTone = FishChipTone.Neutral,
     modifier: Modifier = Modifier,
     @DrawableRes icon: Int? = null,
 ) {
+    val background = when (tone) {
+        FishChipTone.Neutral -> FishColors.ChipBg
+        FishChipTone.Positive -> Color(0x24FFFFFF)
+        FishChipTone.Negative -> FishColors.DangerBg
+    }
+    val foreground = if (tone == FishChipTone.Negative) FishColors.DangerText else FishColors.Text
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .clip(RoundedCornerShape(percent = 50))
-            .background(color)
+            .background(background)
+            .border(
+                FishDims.Border,
+                if (tone == FishChipTone.Negative) {
+                    FishColors.Danger.copy(alpha = 0.35f)
+                } else {
+                    FishColors.Line
+                },
+                RoundedCornerShape(percent = 50),
+            )
             .padding(horizontal = 10.dp, vertical = 2.dp),
     ) {
         if (icon != null) {
             Icon(
                 painter = painterResource(icon),
                 contentDescription = null,
-                tint = FishColors.Ink,
+                tint = foreground,
                 modifier = Modifier.size(14.dp),
             )
             Spacer(Modifier.width(3.dp))
         }
         Text(
             text = text,
-            color = FishColors.Ink,
+            color = foreground,
             fontSize = 12.sp,
             fontWeight = FontWeight.Bold,
             maxLines = 1,
@@ -305,10 +270,9 @@ fun FeatureTile(
                 scaleX = scale.value
                 scaleY = scale.value
             }
-            .shadow(4.dp, shape, ambientColor = FishColors.Shadow, spotColor = FishColors.Shadow)
             .clip(shape)
-            .background(if (checked) FishColors.GreenBrush else Brush.verticalGradient(listOf(FishColors.Sand, FishColors.Sand)))
-            .border(FishDims.ButtonBorder, FishColors.Ring, shape)
+            .background(if (checked) FishColors.AccentBrush else FishColors.SecondaryBrush)
+            .border(FishDims.Border, FishColors.Line, shape)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
             .semantics { stateDescription = if (checked) "Aktif" else "Mati" }
             .padding(horizontal = 2.dp),
@@ -316,13 +280,13 @@ fun FeatureTile(
         Icon(
             painter = painterResource(icon),
             contentDescription = null,
-            tint = if (checked) FishColors.White else FishColors.Ink,
+            tint = if (checked) FishColors.OnAccent else FishColors.TextDim,
             modifier = Modifier.size(26.dp),
         )
         Spacer(Modifier.height(6.dp))
         Text(
             text = label,
-            color = if (checked) FishColors.White else FishColors.Ink,
+            color = if (checked) FishColors.OnAccent else FishColors.TextDim,
             fontSize = 11.sp,
             fontWeight = FontWeight.ExtraBold,
             textAlign = TextAlign.Center,
@@ -338,64 +302,51 @@ fun StatusBanner(
     message: String,
     modifier: Modifier = Modifier,
 ) {
-    val accent = if (ready) FishColors.ReadyAccent else FishColors.NotReadyAccent
     val shape = FishShapes.Card
-    Box(
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 96.dp)
-            .shadow(6.dp, shape, ambientColor = FishColors.Shadow, spotColor = FishColors.Shadow)
             .clip(shape)
-            .background(if (ready) FishColors.ReadyBg else FishColors.NotReadyBg)
-            .border(FishDims.CardBorder, FishColors.Ring, shape)
+            .background(FishColors.Surface)
+            .border(FishDims.Border, FishColors.Line, shape)
             .semantics {
                 contentDescription = "$title. $message"
                 stateDescription = if (ready) "Siap digunakan" else "Belum siap"
-            },
+            }
+            .padding(14.dp),
     ) {
-        Column(
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, top = 14.dp, end = 84.dp, bottom = 14.dp),
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(FishColors.ChipBg)
+                .border(FishDims.Border, FishColors.Line, CircleShape),
+            contentAlignment = Alignment.Center,
         ) {
+            Icon(
+                painter = painterResource(if (ready) R.drawable.ic_check else R.drawable.ic_warn),
+                contentDescription = null,
+                tint = if (ready) FishColors.Accent else FishColors.Off,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = FishColors.White,
+                color = FishColors.Text,
                 fontSize = 18.sp,
                 fontWeight = FontWeight.ExtraBold,
             )
             Spacer(Modifier.height(2.dp))
             Text(
                 text = message,
-                color = FishColors.White.copy(alpha = 0.85f),
+                color = FishColors.TextDim,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
             )
-        }
-        Canvas(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .offset(x = 14.dp, y = 28.dp)
-                .requiredSize(92.dp),
-        ) {
-            val stroke = 9.dp.toPx()
-            drawCircle(color = accent, radius = size.minDimension * 0.4f, style = Stroke(stroke))
-            if (ready) {
-                val path = Path().apply {
-                    moveTo(size.width * 0.30f, size.height * 0.52f)
-                    lineTo(size.width * 0.44f, size.height * 0.66f)
-                    lineTo(size.width * 0.72f, size.height * 0.34f)
-                }
-                drawPath(path, accent, style = Stroke(stroke, cap = StrokeCap.Round))
-            } else {
-                drawLine(
-                    color = accent,
-                    start = Offset(size.width * 0.32f, size.height * 0.5f),
-                    end = Offset(size.width * 0.68f, size.height * 0.5f),
-                    strokeWidth = stroke,
-                    cap = StrokeCap.Round,
-                )
-            }
         }
     }
 }
@@ -421,11 +372,11 @@ fun DelaySlider(
         valueRange = min.toFloat()..max.toFloat(),
         steps = steps,
         colors = SliderDefaults.colors(
-            thumbColor = FishColors.BlueLight,
-            activeTrackColor = FishColors.GreenLight,
-            inactiveTrackColor = FishColors.Sand,
-            activeTickColor = FishColors.Ring,
-            inactiveTickColor = FishColors.Ring,
+            thumbColor = FishColors.Accent,
+            activeTrackColor = FishColors.Accent,
+            inactiveTrackColor = FishColors.Track,
+            activeTickColor = FishColors.OnAccent,
+            inactiveTickColor = FishColors.OnAccent,
         ),
         modifier = modifier
             .fillMaxWidth()
@@ -450,7 +401,7 @@ fun SkeletonCard(height: Int = 100, modifier: Modifier = Modifier) {
             .clip(FishShapes.Card)
             .background(
                 Brush.linearGradient(
-                    colors = listOf(FishColors.Sand, FishColors.SkeletonHighlight, FishColors.Sand),
+                    colors = listOf(FishColors.Surface, FishColors.Line, FishColors.Surface),
                     start = Offset(if (motion) shift else 0f, 0f),
                     end = Offset(if (motion) shift + 400f else 400f, 0f),
                 ),
@@ -476,28 +427,44 @@ fun StateCard(
             Icon(
                 painter = painterResource(icon),
                 contentDescription = null,
-                tint = FishColors.Ink,
+                tint = if (error) FishColors.Danger else FishColors.TextDim,
                 modifier = Modifier.size(52.dp),
             )
             Spacer(Modifier.height(4.dp))
-            Text(title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = FishColors.Ink)
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = FishColors.Text)
             Spacer(Modifier.height(6.dp))
             Text(
                 text = message,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = FishColors.Ink,
+                color = FishColors.TextDim,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(12.dp))
             FishButton(
                 text = actionLabel,
                 onClick = onAction,
-                variant = if (error) FishButtonVariant.Red else FishButtonVariant.Green,
+                variant = if (error) FishButtonVariant.Danger else FishButtonVariant.Primary,
                 fillWidth = false,
                 modifier = Modifier.width(180.dp),
             )
         }
+    }
+}
+
+/** Blur 12 dp di belakang dialog; butuh Android 12+. */
+@Composable
+private fun DialogBlurBehind() {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    val view = LocalView.current
+    val radius = with(view.resources.displayMetrics) { (12f * density).roundToInt() }
+    DisposableEffect(view) {
+        view.post {
+            val window = (view.parent as? DialogWindowProvider)?.window ?: return@post
+            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+            window.attributes = window.attributes.apply { setBlurBehindRadius(radius) }
+        }
+        onDispose { }
     }
 }
 
@@ -522,6 +489,7 @@ fun ConfirmDialog(
             dismissOnBackPress = true,
         ),
     ) {
+        DialogBlurBehind()
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -556,27 +524,27 @@ fun ConfirmDialog(
                     text = title,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = FishColors.Ink,
+                    color = FishColors.Text,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
                     text = message,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.Bold,
-                    color = FishColors.Ink,
+                    color = FishColors.TextDim,
                 )
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     FishButton(
                         text = "Batal",
                         onClick = onDismiss,
-                        variant = FishButtonVariant.Sand,
+                        variant = FishButtonVariant.Secondary,
                         modifier = Modifier.weight(1f),
                     )
                     FishButton(
                         text = confirmLabel,
                         onClick = onConfirm,
-                        variant = FishButtonVariant.Red,
+                        variant = FishButtonVariant.Danger,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -595,13 +563,13 @@ fun ToastHost(message: String?, modifier: Modifier = Modifier) {
     ) {
         Text(
             text = message.orEmpty(),
-            color = FishColors.White,
+            color = FishColors.Text,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier
-                .shadow(4.dp, RoundedCornerShape(percent = 50), ambientColor = FishColors.Shadow, spotColor = FishColors.Shadow)
                 .clip(RoundedCornerShape(percent = 50))
-                .background(FishColors.Ink)
+                .background(FishColors.Secondary)
+                .border(FishDims.Border, FishColors.ToastBorder, RoundedCornerShape(percent = 50))
                 .padding(horizontal = 18.dp, vertical = 10.dp),
         )
     }
@@ -614,23 +582,28 @@ fun ScreenHeader(
     statusLabel: String,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = FishDims.Edge, vertical = 10.dp),
-    ) {
-        Text(
-            text = title,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.ExtraBold,
-            color = FishColors.White,
-            style = androidx.compose.material3.LocalTextStyle.current.copy(
-                shadow = Shadow(FishColors.TextShadowSoft, Offset(0f, 2.dp.value * 2)),
-            ),
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = FishDims.Edge, vertical = 12.dp),
+        ) {
+            Text(
+                text = title,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = FishColors.Text,
+            )
+            StatusPill(running = running, label = statusLabel)
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(FishDims.Border)
+                .background(FishColors.Line),
         )
-        StatusPill(running = running, label = statusLabel)
     }
 }
 
@@ -757,14 +730,12 @@ fun BottomNav(
             .fillMaxWidth()
             .padding(horizontal = OverlayTokens.NAV_MARGIN_DP.dp)
             .height(OverlayTokens.NAV_HEIGHT_DP.dp)
-            .shadow(
-                elevation = 5.dp,
-                shape = CircleShape,
-                ambientColor = FishColors.Shadow,
-                spotColor = FishColors.Shadow,
+            .background(FishColors.Surface, RoundedCornerShape(com.fishbot.design.FishTokens.RADIUS_NAV.dp))
+            .border(
+                OverlayTokens.NAV_BORDER_DP.dp,
+                FishColors.Line,
+                RoundedCornerShape(com.fishbot.design.FishTokens.RADIUS_NAV.dp),
             )
-            .background(FishColors.Cream, CircleShape)
-            .border(OverlayTokens.NAV_BORDER_DP.dp, FishColors.Ring, CircleShape)
             .padding(OverlayTokens.NAV_BORDER_DP.dp + OverlayTokens.NAV_PADDING_DP.dp)
             .onSizeChanged { widthPx = it.width }
             .pointerInput(selectedIndex, widthPx, motion) {
@@ -839,15 +810,15 @@ fun BottomNav(
             Canvas(Modifier.fillMaxSize()) {
                 if (!edgesReady || tabW <= 0f) return@Canvas
                 val color = androidx.compose.ui.graphics.lerp(
-                    FishColors.Sand,
-                    FishColors.NavMoving,
+                    Color(0x1AFFFFFF),
+                    Color(0x29FFFFFF),
                     indicatorColor,
                 )
                 drawRoundRect(
                     color = color,
                     topLeft = Offset(left.value, 0f),
                     size = Size((right.value - left.value).coerceAtLeast(0f), size.height),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2f),
+                    cornerRadius = CornerRadius(size.height / 2f),
                 )
             }
             Row(Modifier.fillMaxSize()) {
@@ -879,7 +850,7 @@ fun BottomNav(
                         Icon(
                             painter = painterResource(tab.icon),
                             contentDescription = null,
-                            tint = FishColors.Ink,
+                            tint = if (isSelected) FishColors.Text else FishColors.TextDim,
                             modifier = Modifier.size(OverlayTokens.NAV_ICON_DP.dp),
                         )
                         Text(
@@ -890,9 +861,9 @@ fun BottomNav(
                                 OverlayTokens.NAV_LABEL_SP.sp
                             },
                             fontWeight = FontWeight.ExtraBold,
-                            color = FishColors.Ink,
+                            color = if (isSelected) FishColors.Text else FishColors.TextDim,
                             maxLines = 1,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
@@ -900,6 +871,8 @@ fun BottomNav(
         }
     }
 }
+
+/** Radius navbar 22 dp dari token bersama. */
 
 /**
  * Shared Loading/Error/Empty/Content gate for screens without their own state
