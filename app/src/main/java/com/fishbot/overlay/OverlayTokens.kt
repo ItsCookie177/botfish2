@@ -159,6 +159,16 @@ object OverlayTokens {
 
     const val DURATION_FAST_MS = 120
     const val DURATION_BASE_MS = 240
+    const val DURATION_CLOSE_MS = 160
+    const val MODE_MENU_WIDTH_DP = 200
+    const val MODE_MENU_PADDING_DP = 6
+    const val MODE_MENU_ITEM_MIN_DP = 44
+    const val MODE_MENU_ITEM_RADIUS_DP = 12
+    const val MODE_MENU_GAP_DP = 8
+    const val MODE_MENU_SCREEN_MARGIN_DP = 8
+    const val MODE_MENU_OPEN_SCALE = 0.3f
+    const val MODE_MENU_ACTIVE_ALPHA = 0.10f
+    const val SECTION_CAPTION_SP = 10.5f
     const val MENU_OPEN_SCALE = 0.94f
     const val SCRIM_ALPHA = 0.6f
     const val DIALOG_SCRIM_ALPHA = 0.35f

@@ -92,6 +92,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
     private val bagChecks = BagCheckScheduler()
     private val bigBiteScheduler = BigBiteScheduler()
     private val bigBiteStopGate = BigBiteStopGate()
+    private var bigBiteAlerted = false
     private var lastBigBiteFramePoint: Pair<Float, Float>? = null
     private var lastBigBiteScreenPoint: Pair<Float, Float>? = null
     private val castPlanner = CastPlanner()
@@ -317,6 +318,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
             autoFisher.reset()
             bagChecks.reset()
             bigBiteScheduler.reset()
+            bigBiteAlerted = false
             setBigBiteTapping(false)
             hudBaseline = null
             releaseHold()
@@ -328,6 +330,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
             bagChecks.reset()
             bigBiteScheduler.reset()
             bigBiteStopGate.reset()
+            bigBiteAlerted = false
             BotSettings.bigBiteStop = false
             hudBaseline = null
             BotSettings.error = null
@@ -402,20 +405,28 @@ class CaptureService : Service(), CaptureEngine.Listener {
             setBigBiteTapping(false)
         } else if (BigBiteTuning.BIG_BITE_ACTION == BigBiteResponse.STOP_AND_ALERT) {
             if (!bigBiteStopGate.handled && bigBite != null && state == GameState.WAITING) {
+                alertBigBiteOnce(features)
                 stopForBigBite(now, nowRealtime)
                 bigBiteStopped = true
             }
         } else {
             when (bigBiteScheduler.onFrame(now, bigBite, bar != null, state == GameState.WAITING)) {
                 BigBiteAction.PREPARE -> {
-                    // Ikon terlihat: hentikan aksi lain dan lepas sentuhan yang
-                    // masih ditahan sebelum tap pertama di frame berikutnya.
+                    // Ikon terlihat: getar sekali per kemunculan, lalu hentikan
+                    // aksi lain dan lepas sentuhan sebelum tap di frame berikutnya.
                     lastBigBiteFramePoint = null
                     lastBigBiteScreenPoint = null
-                    setBigBiteTapping(true)
+                    alertBigBiteOnce(features)
                     releaseHold()
                     releaseCast(BackendManager.current(), now, tapIfNeeded = false)
                     logBigBitePrepare(bigBiteScheduler.tapCandidate)
+                    if (features.bigBiteAutoTap) {
+                        setBigBiteTapping(true)
+                    } else {
+                        logBigBiteResult("auto_tap_off", now)
+                        stopForBigBite(now, nowRealtime, "auto_tap_off")
+                        bigBiteStopped = true
+                    }
                 }
                 BigBiteAction.TAP -> {
                     if (!tapBigBite(bigBiteScheduler.tapCandidate, now, features)) {
@@ -1088,12 +1099,12 @@ class CaptureService : Service(), CaptureEngine.Listener {
      * stop path as the manual toggle: release held input, stop the timer, keep
      * capture/overlay alive. History reads [BotSettings.bigBiteStop].
      */
-    private fun stopForBigBite(now: Long, nowRealtime: Long) {
+    private fun stopForBigBite(now: Long, nowRealtime: Long, reasonOverride: String? = null) {
         if (!bigBiteStopGate.claim()) return
         val event = bigBiteScheduler.lastEvent
+        val reason = reasonOverride ?: event?.reason ?: "success"
         setBigBiteTapping(false)
         notifyBigBite()
-        vibrateBigBite()
         val backend = BackendManager.current()
         if (holdApplied) {
             runCatching { backend?.up() }
@@ -1112,13 +1123,13 @@ class CaptureService : Service(), CaptureEngine.Listener {
         updateNotification("Ikan besar, bot OFF")
         Log.w(
             TAG,
-            "big bite: bot OFF result=${event?.reason ?: "success"} " +
+            "big bite: bot OFF result=$reason " +
                 "attempts=${event?.attempts ?: 0}",
         )
     }
 
     private fun notifyBigBite() {
-        val notification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+        val notification = NotificationCompat.Builder(this, BIG_BITE_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_fishbot)
             .setContentTitle("Ikan besar menyangkut!")
             .setContentText("Bot dimatikan, tarik manual.")
@@ -1131,14 +1142,22 @@ class CaptureService : Service(), CaptureEngine.Listener {
             .notify(BIG_BITE_NOTIFICATION_ID, notification)
     }
 
-    private fun vibrateBigBite() {
+    /** Sekali per kemunculan big bite, tidak tergantung saklar auto tap. */
+    private fun alertBigBiteOnce(features: AutoFeatures) {
+        if (bigBiteAlerted) return
+        bigBiteAlerted = true
+        if (!features.bigBiteVibrate) return
+        vibrateBigBite(features.bigBiteVibrateMs)
+    }
+
+    private fun vibrateBigBite(durationMs: Int) {
         val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
+        if (!vibrator.hasVibrator()) return
         runCatching {
             vibrator.vibrate(
-                VibrationEffect.createWaveform(
-                    longArrayOf(0, 500, 150, 500, 150, 500),
-                    intArrayOf(0, 255, 0, 255, 0, 255),
-                    -1,
+                VibrationEffect.createOneShot(
+                    BigBiteTuning.snapVibrateMs(durationMs).toLong(),
+                    VibrationEffect.DEFAULT_AMPLITUDE,
                 ),
             )
         }
@@ -1227,6 +1246,16 @@ class CaptureService : Service(), CaptureEngine.Listener {
                 vibrationPattern = longArrayOf(0, 250, 120, 250)
             },
         )
+        // Kanal big bite tanpa getar channel: getar diatur saklar "Getar big bite".
+        manager.createNotificationChannel(
+            NotificationChannel(
+                BIG_BITE_CHANNEL_ID,
+                "Big bite FishBot",
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                enableVibration(false)
+            },
+        )
     }
 
     private fun buildNotification(): Notification {
@@ -1249,6 +1278,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
         private const val TAG = "FishBot"
         private const val CHANNEL_ID = "fishbot_capture"
         private const val ALERT_CHANNEL_ID = "fishbot_alert"
+        private const val BIG_BITE_CHANNEL_ID = "fishbot_big_bite"
         private const val NOTIFICATION_ID = 2
         private const val ALERT_NOTIFICATION_ID = 4
         private const val BIG_BITE_NOTIFICATION_ID = 5

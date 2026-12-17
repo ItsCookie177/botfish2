@@ -46,6 +46,7 @@ import com.fishbot.R
 import com.fishbot.capture.CaptureBus
 import com.fishbot.capture.CaptureService
 import com.fishbot.control.AutoFeatures
+import com.fishbot.control.BigBiteTuning
 import com.fishbot.control.BotSettings
 import com.fishbot.control.FeaturePrefs
 import com.fishbot.control.FeatureSettings
@@ -609,6 +610,9 @@ class ToggleOverlayService : Service() {
                     onPanel = { updatePanel(it) },
                     onDelay = { setDelay(it) },
                     onMode = { setMode(it) },
+                    onBigBiteAutoTap = { setBigBiteAutoTap(it) },
+                    onBigBiteVibrate = { setBigBiteVibrate(it) },
+                    onBigBiteVibrateMs = { setBigBiteVibrateMs(it) },
                     onCloseOverlay = { closeEverything() },
                 )
             }
@@ -805,6 +809,25 @@ class ToggleOverlayService : Service() {
         FeatureSettings.apply(next)
         refreshUi()
         scope.launch { runCatching { featurePrefs.save(next) } }
+    }
+
+    private fun updateFeatures(transform: (AutoFeatures) -> AutoFeatures) {
+        val next = transform(FeatureSettings.snapshot())
+        FeatureSettings.apply(next)
+        refreshUi()
+        scope.launch { runCatching { featurePrefs.save(next) } }
+    }
+
+    private fun setBigBiteAutoTap(value: Boolean) {
+        updateFeatures { it.copy(bigBiteAutoTap = value) }
+    }
+
+    private fun setBigBiteVibrate(value: Boolean) {
+        updateFeatures { it.copy(bigBiteVibrate = value) }
+    }
+
+    private fun setBigBiteVibrateMs(value: Int) {
+        updateFeatures { it.copy(bigBiteVibrateMs = BigBiteTuning.snapVibrateMs(value)) }
     }
 
     private fun refreshUi() {

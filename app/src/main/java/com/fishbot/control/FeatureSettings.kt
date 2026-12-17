@@ -3,6 +3,7 @@ package com.fishbot.control
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.first
@@ -18,6 +19,9 @@ data class AutoFeatures(
     val debug: Boolean = false,
     val garis: Boolean = false,
     val mode: FishingMode = FishingMode.FULL,
+    val bigBiteAutoTap: Boolean = true,
+    val bigBiteVibrate: Boolean = true,
+    val bigBiteVibrateMs: Int = BigBiteTuning.VIBRATE_DEFAULT_MS,
 ) {
     val activeCount: Int
         get() = listOf(
@@ -43,13 +47,30 @@ object FeatureSettings {
     @Volatile var debug = false
     @Volatile var garis = false
     @Volatile var mode = FishingMode.FULL
+    @Volatile var bigBiteAutoTap = true
+    @Volatile var bigBiteVibrate = true
+    @Volatile var bigBiteVibrateMs = BigBiteTuning.VIBRATE_DEFAULT_MS
 
-    fun snapshot() = AutoFeatures(lempar, minigame, boss, tutup, antiStuck, bagPenuh, debug, garis, mode)
+    fun snapshot() = AutoFeatures(
+        lempar = lempar,
+        minigame = minigame,
+        boss = boss,
+        tutup = tutup,
+        antiStuck = antiStuck,
+        bagPenuh = bagPenuh,
+        debug = debug,
+        garis = garis,
+        mode = mode,
+        bigBiteAutoTap = bigBiteAutoTap,
+        bigBiteVibrate = bigBiteVibrate,
+        bigBiteVibrateMs = bigBiteVibrateMs,
+    )
 
     fun apply(f: AutoFeatures) {
         lempar = f.lempar
         minigame = f.minigame
-        // Tas penuh dan Big bite selalu aktif; nilai tersimpan lama diabaikan.
+        // Tas penuh dan deteksi Big bite selalu aktif; auto tap/getar punya
+        // saklar sendiri. Nilai tersimpan lama diabaikan.
         boss = true
         tutup = f.tutup
         antiStuck = f.antiStuck
@@ -57,6 +78,9 @@ object FeatureSettings {
         debug = f.debug
         garis = f.garis
         mode = f.mode
+        bigBiteAutoTap = f.bigBiteAutoTap
+        bigBiteVibrate = f.bigBiteVibrate
+        bigBiteVibrateMs = BigBiteTuning.snapVibrateMs(f.bigBiteVibrateMs)
     }
 }
 
@@ -77,6 +101,11 @@ class FeaturePrefs(private val context: Context) {
             debug = p[DEBUG] ?: false,
             garis = p[GARIS] ?: false,
             mode = FishingMode.fromKey(p[MODE]),
+            bigBiteAutoTap = p[BIG_BITE_AUTO_TAP] ?: true,
+            bigBiteVibrate = p[BIG_BITE_VIBRATE] ?: true,
+            bigBiteVibrateMs = BigBiteTuning.snapVibrateMs(
+                p[BIG_BITE_VIBRATE_MS] ?: BigBiteTuning.VIBRATE_DEFAULT_MS,
+            ),
         )
     }
 
@@ -91,6 +120,9 @@ class FeaturePrefs(private val context: Context) {
             it[DEBUG] = f.debug
             it[GARIS] = f.garis
             it[MODE] = f.mode.name
+            it[BIG_BITE_AUTO_TAP] = f.bigBiteAutoTap
+            it[BIG_BITE_VIBRATE] = f.bigBiteVibrate
+            it[BIG_BITE_VIBRATE_MS] = BigBiteTuning.snapVibrateMs(f.bigBiteVibrateMs)
         }
     }
 
@@ -104,5 +136,8 @@ class FeaturePrefs(private val context: Context) {
         val DEBUG = booleanPreferencesKey("debug")
         val GARIS = booleanPreferencesKey("garis")
         val MODE = stringPreferencesKey("mode")
+        val BIG_BITE_AUTO_TAP = booleanPreferencesKey("big_bite_auto_tap")
+        val BIG_BITE_VIBRATE = booleanPreferencesKey("big_bite_vibrate")
+        val BIG_BITE_VIBRATE_MS = intPreferencesKey("big_bite_vibrate_ms")
     }
 }

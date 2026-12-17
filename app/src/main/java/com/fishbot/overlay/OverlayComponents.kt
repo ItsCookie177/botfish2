@@ -627,6 +627,13 @@ fun StepButton(icon: Int, description: String, enabled: Boolean, onClick: () -> 
 
 fun formatDelay(value: Int): String = "${value} ms"
 
+fun formatVibrateDuration(ms: Int): String {
+    val tenths = (ms / 100).coerceAtLeast(0)
+    val whole = tenths / 10
+    val fraction = tenths % 10
+    return if (fraction == 0) "$whole detik" else "$whole,$fraction detik"
+}
+
 fun valueFraction(value: Int, min: Int, max: Int): Float =
     ((value - min).toFloat() / (max - min)).coerceIn(0f, 1f)
 

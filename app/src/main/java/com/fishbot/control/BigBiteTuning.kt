@@ -43,6 +43,16 @@ object BigBiteTuning {
     const val TAP_HOLD_MIN_MS = 40L
     const val TAP_HOLD_MAX_MS = 70L
 
+    // Getar big bite: 0,5-5 detik, langkah 0,5 detik.
+    const val VIBRATE_MIN_MS = 500
+    const val VIBRATE_MAX_MS = 5_000
+    const val VIBRATE_STEP_MS = 500
+    const val VIBRATE_DEFAULT_MS = 2_000
+
+    fun snapVibrateMs(ms: Int): Int =
+        ((ms + VIBRATE_STEP_MS / 2) / VIBRATE_STEP_MS * VIBRATE_STEP_MS)
+            .coerceIn(VIBRATE_MIN_MS, VIBRATE_MAX_MS)
+
     data class Zone(val left: Float, val top: Float, val right: Float, val bottom: Float) {
         fun contains(x: Float, y: Float): Boolean =
             x in left..right && y in top..bottom

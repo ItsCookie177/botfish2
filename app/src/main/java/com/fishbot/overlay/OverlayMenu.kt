@@ -13,8 +13,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -22,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,13 +52,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -71,9 +73,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fishbot.R
+import com.fishbot.control.BigBiteTuning
 import com.fishbot.control.FishingMode
 import com.fishbot.design.FishTokens
 import com.fishbot.design.PanelColor
@@ -89,7 +93,7 @@ private enum class MenuPage(
     val icon: Int,
 ) {
     KONTROL("Kontrol", "Jalankan bot, capture, dan deteksi HUD", R.drawable.ic_nav_home),
-    FITUR("Fitur", "Delay, mode, dan fitur terkunci", R.drawable.ic_nav_fitur),
+    FITUR("Fitur", "Delay, mode, dan big bite", R.drawable.ic_nav_fitur),
     PENGATURAN("Pengaturan", "UI, tema, pil, dan panel", R.drawable.ic_settings),
     INFO("Info", "Versi dan penutupan overlay", R.drawable.ic_nav_tentang),
 }
@@ -109,6 +113,9 @@ private val SearchIndex = listOf(
     SearchEntry("Backend", MenuPage.KONTROL),
     SearchEntry("Delay lemparan", MenuPage.FITUR),
     SearchEntry("Mode", MenuPage.FITUR),
+    SearchEntry("Big bite auto tap", MenuPage.FITUR),
+    SearchEntry("Getar big bite", MenuPage.FITUR),
+    SearchEntry("Lama getar", MenuPage.FITUR),
     SearchEntry("Animasi", MenuPage.PENGATURAN, 0),
     SearchEntry("Getar", MenuPage.PENGATURAN, 0),
     SearchEntry("Blur latar", MenuPage.PENGATURAN, 0),
@@ -149,6 +156,9 @@ fun OverlayMenu(
     onPanel: (PanelState) -> Unit,
     onDelay: (Int) -> Unit,
     onMode: (FishingMode) -> Unit,
+    onBigBiteAutoTap: (Boolean) -> Unit,
+    onBigBiteVibrate: (Boolean) -> Unit,
+    onBigBiteVibrateMs: (Int) -> Unit,
     onCloseOverlay: () -> Unit,
 ) {
     val motion = LocalOverlayMotion.current
@@ -159,6 +169,9 @@ fun OverlayMenu(
     var query by remember { mutableStateOf("") }
     var panel by remember { mutableStateOf(ui.panel) }
     var resizing by remember { mutableStateOf(false) }
+    var modeMenuOpen by remember { mutableStateOf(false) }
+    var modeMenuAnchor by remember { mutableStateOf<Rect?>(null) }
+    val modeMenuProgress = remember { Animatable(0f) }
     val scroll = rememberScrollState()
 
     LaunchedEffect(ui.panel) {
@@ -166,6 +179,25 @@ fun OverlayMenu(
     }
     LaunchedEffect(phase, page, settingsTab, query) {
         if (query.isBlank()) scroll.scrollTo(0)
+    }
+    LaunchedEffect(page, query) {
+        modeMenuOpen = false
+    }
+    LaunchedEffect(modeMenuOpen, motion) {
+        if (modeMenuOpen) {
+            modeMenuProgress.animateTo(
+                1f,
+                tween(
+                    if (motion) OverlayTokens.DURATION_BASE_MS else 0,
+                    easing = EaseOutQuint,
+                ),
+            )
+        } else if (modeMenuProgress.value > 0f) {
+            modeMenuProgress.animateTo(
+                0f,
+                tween(if (motion) OverlayTokens.DURATION_CLOSE_MS else 0),
+            )
+        }
     }
 
     LaunchedEffect(phase) {
@@ -310,8 +342,17 @@ fun OverlayMenu(
                                         MenuPage.FITUR -> FeaturePage(
                                             delayMs = ui.delayMs,
                                             mode = ui.features.mode,
+                                            bigBiteAutoTap = ui.features.bigBiteAutoTap,
+                                            bigBiteVibrate = ui.features.bigBiteVibrate,
+                                            bigBiteVibrateMs = ui.features.bigBiteVibrateMs,
+                                            modeMenuOpen = modeMenuOpen,
+                                            onModeAnchor = { modeMenuAnchor = it },
+                                            onModeMenuOpen = { modeMenuOpen = it },
                                             onDelayCommit = onDelay,
                                             onMode = onMode,
+                                            onBigBiteAutoTap = onBigBiteAutoTap,
+                                            onBigBiteVibrate = onBigBiteVibrate,
+                                            onBigBiteVibrateMs = onBigBiteVibrateMs,
                                         )
                                         MenuPage.PENGATURAN -> SettingsPage(
                                             ui = ui,
@@ -353,6 +394,38 @@ fun OverlayMenu(
                             },
                             onResizing = { resizing = it },
                             modifier = Modifier.align(Alignment.BottomEnd),
+                        )
+                    }
+                }
+            }
+        }
+        if (modeMenuOpen || modeMenuProgress.value > 0f) {
+            val anchor = modeMenuAnchor
+            if (anchor != null) {
+                CompositionLocalProvider(
+                    LocalOverlayPalette provides OverlayTheme.panelPalette(panel.color),
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { modeMenuOpen = false },
+                                ),
+                        )
+                        ModeDropdownMenu(
+                            anchor = anchor,
+                            mode = ui.features.mode,
+                            radiusDp = panel.radiusDp,
+                            screenWidthDp = screenWidthDp,
+                            screenHeightDp = screenHeightDp,
+                            progress = { modeMenuProgress.value },
+                            onSelect = {
+                                onMode(it)
+                                modeMenuOpen = false
+                            },
                         )
                     }
                 }
@@ -860,14 +933,22 @@ private fun ControlPage(
     }
 }
 
-/** Halaman Fitur: delay lemparan dan mode bot. Tas penuh/Big bite selalu aktif, tanpa baris UI. */
-@OptIn(ExperimentalLayoutApi::class)
+/** Halaman Fitur: delay lemparan, mode bot, dan big bite. */
 @Composable
 private fun FeaturePage(
     delayMs: Int,
     mode: FishingMode,
+    bigBiteAutoTap: Boolean,
+    bigBiteVibrate: Boolean,
+    bigBiteVibrateMs: Int,
+    modeMenuOpen: Boolean,
+    onModeAnchor: (Rect) -> Unit,
+    onModeMenuOpen: (Boolean) -> Unit,
     onDelayCommit: (Int) -> Unit,
     onMode: (FishingMode) -> Unit,
+    onBigBiteAutoTap: (Boolean) -> Unit,
+    onBigBiteVibrate: (Boolean) -> Unit,
+    onBigBiteVibrateMs: (Int) -> Unit,
 ) {
     val palette = LocalOverlayPalette.current
     val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
@@ -884,6 +965,10 @@ private fun FeaturePage(
     val delayState = remember { mutableIntStateOf(delayMs) }
     LaunchedEffect(delayMs) {
         if (delayMs != delayState.intValue) delayState.intValue = delayMs
+    }
+    val vibrateState = remember { mutableIntStateOf(bigBiteVibrateMs) }
+    LaunchedEffect(bigBiteVibrateMs) {
+        if (bigBiteVibrateMs != vibrateState.intValue) vibrateState.intValue = bigBiteVibrateMs
     }
 
     fun commitDelay(next: Int) {
@@ -943,25 +1028,78 @@ private fun FeaturePage(
             )
         }
 
-        Column(card) {
-            Text(
-                "Mode",
-                color = palette.onSurface,
-                fontSize = OverlayTokens.SETTING_LABEL_SP.sp,
-                fontWeight = FontWeight.ExtraBold,
+        ModeSettingRow(
+            mode = mode,
+            expanded = modeMenuOpen,
+            onOpen = { anchor ->
+                onModeAnchor(anchor)
+                onModeMenuOpen(true)
+            },
+        )
+
+        Text(
+            "BIG BITE",
+            color = palette.onSurface2,
+            fontSize = OverlayTokens.SECTION_CAPTION_SP.sp,
+            fontWeight = FontWeight.ExtraBold,
+            letterSpacing = 0.8.sp,
+            modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+        )
+        SettingRow(
+            label = "Big bite auto tap",
+            detail = "Tap otomatis saat big bite muncul",
+        ) {
+            FishSwitch(
+                checked = bigBiteAutoTap,
+                onCheckedChange = onBigBiteAutoTap,
+                description = "Big bite auto tap",
             )
-            Spacer(Modifier.height(OverlayTokens.SPACE_1_DP.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(OverlayTokens.SPACE_1_DP.dp + 2.dp),
-                verticalArrangement = Arrangement.spacedBy(OverlayTokens.SPACE_1_DP.dp + 2.dp),
+        }
+        SettingRow(
+            label = "Getar big bite",
+            detail = "Getarkan HP saat big bite muncul",
+        ) {
+            FishSwitch(
+                checked = bigBiteVibrate,
+                onCheckedChange = onBigBiteVibrate,
+                description = "Getar big bite",
+            )
+        }
+        Column(card) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                FishingMode.entries.forEach { option ->
-                    ModeChip(option.label, option == mode) { onMode(option) }
-                }
+                Text(
+                    "Lama getar",
+                    color = if (bigBiteVibrate) palette.onSurface else palette.onSurface2,
+                    fontSize = OverlayTokens.SETTING_LABEL_SP.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                ValueChip(
+                    text = formatVibrateDuration(vibrateState.intValue),
+                    modifier = Modifier.graphicsLayer {
+                        alpha = if (bigBiteVibrate) 1f else OverlayTokens.DISABLED_ALPHA
+                    },
+                )
             }
-            Spacer(Modifier.height(OverlayTokens.SPACE_1_DP.dp))
+            Spacer(Modifier.height(OverlayTokens.SLIDER_LABEL_GAP_DP.dp))
+            FishSlider(
+                value = vibrateState.intValue,
+                onValueChange = {
+                    if (it != vibrateState.intValue) vibrateState.intValue = it
+                },
+                onCommit = { onBigBiteVibrateMs(vibrateState.intValue) },
+                enabled = bigBiteVibrate,
+                min = BigBiteTuning.VIBRATE_MIN_MS,
+                max = BigBiteTuning.VIBRATE_MAX_MS,
+                step = BigBiteTuning.VIBRATE_STEP_MS,
+                description = "Lama getar",
+                modifier = Modifier.fillMaxWidth(),
+            )
             Text(
-                mode.detail,
+                "Lama HP bergetar saat big bite muncul. Default 2 detik.",
                 color = palette.onSurface2,
                 fontSize = 11.sp,
                 lineHeight = 15.sp,
@@ -970,58 +1108,194 @@ private fun FeaturePage(
     }
 }
 
-/** Chip pilihan mode: selebar teksnya, ceklis menandai pilihan aktif. */
+/** Satu baris Mode; mengetuk membuka menu expand dari sisi kanan baris. */
 @Composable
-private fun ModeChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun ModeSettingRow(
+    mode: FishingMode,
+    expanded: Boolean,
+    onOpen: (Rect) -> Unit,
+) {
     val palette = LocalOverlayPalette.current
-    val shape = RoundedCornerShape(OverlayTokens.CHIP_RADIUS_DP.dp)
+    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
     val interaction = remember { MutableInteractionSource() }
+    var bounds by remember { mutableStateOf(Rect.Zero) }
+    val background = if (expanded) {
+        lerp(palette.surface2, Color.White, 0.08f)
+    } else {
+        palette.surface2
+    }
     Row(
         modifier = Modifier
-            .heightIn(min = OverlayTokens.CHIP_MIN_DP.dp)
+            .fillMaxWidth()
+            .heightIn(min = OverlayTokens.SETTING_ROW_MIN_DP.dp)
+            .onGloballyPositioned { bounds = it.boundsInRoot() }
             .overlayPress(interaction)
             .overlayFocusRing(shape)
             .clip(shape)
-            .background(
-                if (selected) {
-                    Brush.verticalGradient(listOf(FishTokens.Accent, FishTokens.AccentDeep))
-                } else {
-                    SolidColor(palette.surface2)
-                },
-                shape,
-            )
+            .background(background, shape)
             .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
-            .selectable(
-                selected = selected,
+            .clickable(
                 interactionSource = interaction,
                 indication = null,
-                role = Role.RadioButton,
-                onClick = onClick,
+                role = Role.Button,
+                onClick = { onOpen(bounds) },
             )
             .semantics {
-                contentDescription = label
-                stateDescription = if (selected) "Dipilih" else "Tidak dipilih"
+                contentDescription = "Mode"
+                stateDescription = mode.label
             }
-            .padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.Center,
+            .padding(start = 12.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selected) {
-            Icon(
-                painter = painterResource(R.drawable.ic_check),
-                contentDescription = null,
-                tint = FishTokens.OnAccent,
-                modifier = Modifier.size(16.dp),
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Mode",
+                color = palette.onSurface,
+                fontSize = OverlayTokens.SETTING_LABEL_SP.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+                mode.detail,
+                color = palette.onSurface2,
+                fontSize = OverlayTokens.SETTING_DETAIL_SP.sp,
+                maxLines = 2,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.graphicsLayer { alpha = if (expanded) 0.35f else 1f },
+        ) {
+            Text(
+                mode.label,
+                color = palette.onSurface2,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
             )
             Spacer(Modifier.width(4.dp))
+            Icon(
+                painter = painterResource(R.drawable.ic_updown),
+                contentDescription = null,
+                tint = palette.onSurface2,
+                modifier = Modifier.size(16.dp),
+            )
         }
-        Text(
-            label,
-            color = if (selected) FishTokens.OnAccent else palette.onSurface,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.ExtraBold,
-            maxLines = 1,
-        )
+    }
+}
+
+/** Menu Mode di atas panel (tidak terpotong clip panel), bisa di-scroll. */
+@Composable
+private fun ModeDropdownMenu(
+    anchor: Rect,
+    mode: FishingMode,
+    radiusDp: Int,
+    screenWidthDp: Float,
+    screenHeightDp: Float,
+    progress: () -> Float,
+    onSelect: (FishingMode) -> Unit,
+) {
+    val palette = LocalOverlayPalette.current
+    val density = LocalDensity.current
+    val shape = RoundedCornerShape(radiusDp.dp)
+    val scroll = rememberScrollState()
+    var measuredHeightPx by remember { mutableStateOf(0) }
+    val margin = with(density) { OverlayTokens.MODE_MENU_SCREEN_MARGIN_DP.dp.toPx() }
+    val gap = with(density) { OverlayTokens.MODE_MENU_GAP_DP.dp.toPx() }
+    val rowOffset = with(density) { 6.dp.toPx() }
+    val screenW = with(density) { screenWidthDp.dp.toPx() }
+    val screenH = with(density) { screenHeightDp.dp.toPx() }
+    val widthPx = with(density) { OverlayTokens.MODE_MENU_WIDTH_DP.dp.toPx() }
+        .coerceAtMost((screenW - margin * 2f).coerceAtLeast(0f))
+    val maxHeight = (screenH - margin * 2f).coerceAtLeast(0f)
+    val x = (anchor.right - widthPx - rowOffset)
+        .coerceIn(margin, (screenW - widthPx - margin).coerceAtLeast(margin))
+    val desiredY = anchor.top + gap
+    val y = if (measuredHeightPx > 0) {
+        val maxY = (screenH - measuredHeightPx - margin).coerceAtLeast(margin)
+        desiredY.coerceIn(margin, maxY)
+    } else {
+        desiredY.coerceIn(margin, (screenH - margin).coerceAtLeast(margin))
+    }
+    val value = progress()
+
+    Box(
+        Modifier
+            .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
+            .width(with(density) { widthPx.toDp() })
+            .heightIn(max = with(density) { maxHeight.toDp() })
+            .graphicsLayer {
+                val scale = OverlayTokens.MODE_MENU_OPEN_SCALE +
+                    (1f - OverlayTokens.MODE_MENU_OPEN_SCALE) * value
+                scaleX = scale
+                scaleY = scale
+                alpha = value
+                transformOrigin = TransformOrigin(1f, 0f)
+            }
+            .onGloballyPositioned { measuredHeightPx = it.size.height }
+            .shadow(4.dp, shape)
+            .clip(shape)
+            .background(palette.surface2, shape)
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {},
+            )
+            .verticalScroll(scroll)
+            .padding(OverlayTokens.MODE_MENU_PADDING_DP.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            FishingMode.entries.forEach { option ->
+                val selected = option == mode
+                val itemShape = RoundedCornerShape(OverlayTokens.MODE_MENU_ITEM_RADIUS_DP.dp)
+                val interaction = remember(option) { MutableInteractionSource() }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = OverlayTokens.MODE_MENU_ITEM_MIN_DP.dp)
+                        .clip(itemShape)
+                        .background(
+                            if (selected) {
+                                Color.White.copy(alpha = OverlayTokens.MODE_MENU_ACTIVE_ALPHA)
+                            } else {
+                                Color.Transparent
+                            },
+                            itemShape,
+                        )
+                        .selectable(
+                            selected = selected,
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(option) },
+                        )
+                        .semantics {
+                            contentDescription = option.label
+                            stateDescription = if (selected) "Dipilih" else "Tidak dipilih"
+                        }
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        option.label,
+                        color = if (selected) palette.onSurface else palette.onSurface2,
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                    if (selected) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_check),
+                            contentDescription = null,
+                            tint = palette.onSurface,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
