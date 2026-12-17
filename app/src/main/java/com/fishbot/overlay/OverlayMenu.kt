@@ -10,7 +10,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,9 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -73,6 +69,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -94,7 +91,7 @@ private enum class MenuPage(
 ) {
     KONTROL("Kontrol", "Jalankan bot, capture, dan deteksi HUD", R.drawable.ic_nav_home),
     FITUR("Fitur", "Delay, mode, dan big bite", R.drawable.ic_nav_fitur),
-    PENGATURAN("Pengaturan", "UI, tema, pil, dan panel", R.drawable.ic_settings),
+    PENGATURAN("Pengaturan", "Panel dan pil", R.drawable.ic_settings),
     INFO("Info", "Versi dan penutupan overlay", R.drawable.ic_nav_tentang),
 }
 
@@ -119,16 +116,17 @@ private val SearchIndex = listOf(
     SearchEntry("Animasi", MenuPage.PENGATURAN, 0),
     SearchEntry("Getar", MenuPage.PENGATURAN, 0),
     SearchEntry("Blur latar", MenuPage.PENGATURAN, 0),
+    SearchEntry("Skala UI", MenuPage.PENGATURAN, 0),
+    SearchEntry("Kunci ukuran", MenuPage.PENGATURAN, 0),
+    SearchEntry("Warna panel", MenuPage.PENGATURAN, 0),
+    SearchEntry("Lebar panel", MenuPage.PENGATURAN, 0),
+    SearchEntry("Tinggi panel", MenuPage.PENGATURAN, 0),
+    SearchEntry("Transparansi panel", MenuPage.PENGATURAN, 0),
+    SearchEntry("Sudut panel", MenuPage.PENGATURAN, 0),
     SearchEntry("Tema", MenuPage.PENGATURAN, 1),
-    SearchEntry("Ukuran pil", MenuPage.PENGATURAN, 2),
-    SearchEntry("Tampil di pil", MenuPage.PENGATURAN, 2),
-    SearchEntry("Pudar saat diam", MenuPage.PENGATURAN, 2),
-    SearchEntry("Kunci ukuran", MenuPage.PENGATURAN, 3),
-    SearchEntry("Warna panel", MenuPage.PENGATURAN, 3),
-    SearchEntry("Lebar panel", MenuPage.PENGATURAN, 3),
-    SearchEntry("Tinggi panel", MenuPage.PENGATURAN, 3),
-    SearchEntry("Transparansi panel", MenuPage.PENGATURAN, 3),
-    SearchEntry("Sudut panel", MenuPage.PENGATURAN, 3),
+    SearchEntry("Ukuran pil", MenuPage.PENGATURAN, 1),
+    SearchEntry("Tampil di pil", MenuPage.PENGATURAN, 1),
+    SearchEntry("Pudar saat diam", MenuPage.PENGATURAN, 1),
     SearchEntry("Versi", MenuPage.INFO),
     SearchEntry("Tutup overlay", MenuPage.INFO),
 )
@@ -173,6 +171,14 @@ fun OverlayMenu(
     var modeMenuAnchor by remember { mutableStateOf<Rect?>(null) }
     val modeMenuProgress = remember { Animatable(0f) }
     val scroll = rememberScrollState()
+    val baseDensity = LocalDensity.current
+    val contentScale = OverlayMetrics.uiScaleFactor(panel.uiScale)
+    val contentDensity = remember(baseDensity, contentScale) {
+        Density(
+            density = baseDensity.density * contentScale,
+            fontScale = baseDensity.fontScale,
+        )
+    }
 
     LaunchedEffect(ui.panel) {
         if (ui.panel != panel) panel = ui.panel
@@ -234,6 +240,10 @@ fun OverlayMenu(
         val screenHeightDp = maxHeight.value
         val panelWidth = OverlayMetrics.panelWidthDp(screenWidthDp, panel.widthDp.toFloat()).dp
         val panelHeight = OverlayMetrics.panelHeightDp(screenHeightDp, panel.heightDp.toFloat()).dp
+        val sidebarWidthPx = with(baseDensity) {
+            OverlayMetrics.sidebarWidthDp(panelWidth.value).dp.toPx()
+        }
+        val sidebarWidth = with(contentDensity) { sidebarWidthPx.toDp() }
         val shape = RoundedCornerShape(panel.radiusDp.dp)
         val alpha = panel.transparency.coerceIn(
             OverlayTokens.PANEL_TRANSPARENCY_MIN,
@@ -278,107 +288,109 @@ fun OverlayMenu(
                             onClick = {},
                         ),
                 ) {
-                    Row(Modifier.fillMaxSize()) {
-                        NavRail(
-                            page = page,
-                            version = ui.versionName,
-                            width = OverlayMetrics.sidebarWidthDp(panelWidth.value).dp,
-                            query = query,
-                            onQuery = { query = it },
-                            onClearSearch = { query = "" },
-                            onPage = {
-                                query = ""
-                                page = it
-                            },
-                        )
-                        Box(
-                            Modifier
-                                .width(OverlayTokens.PANEL_BORDER_DP.dp)
-                                .fillMaxHeight()
-                                .background(LocalOverlayPalette.current.outline),
-                        )
-                        Column(Modifier.weight(1f).fillMaxHeight()) {
-                            MenuHeader(
-                                title = if (query.isNotBlank()) "Pencarian" else page.title,
-                                subtitle = if (query.isNotBlank()) {
-                                    "${filterEntries(query).size} hasil"
-                                } else {
-                                    page.subtitle
+                    CompositionLocalProvider(LocalDensity provides contentDensity) {
+                        Row(Modifier.fillMaxSize()) {
+                            NavRail(
+                                page = page,
+                                version = ui.versionName,
+                                width = sidebarWidth,
+                                query = query,
+                                onQuery = { query = it },
+                                onClearSearch = { query = "" },
+                                onPage = {
+                                    query = ""
+                                    page = it
                                 },
-                                onClose = onClose,
                             )
-                            if (page == MenuPage.PENGATURAN && query.isBlank()) {
-                                PanelSubTabs(
-                                    options = listOf("UI", "Tema", "Pil", "Panel"),
-                                    selectedIndex = settingsTab,
-                                    onSelect = { settingsTab = it },
-                                )
-                            }
                             Box(
                                 Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .verticalScroll(scroll)
-                                    .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 36.dp),
-                            ) {
-                                if (query.isNotBlank()) {
-                                    SearchResults(
-                                        entries = filterEntries(query),
-                                        onOpen = { entry ->
-                                            page = entry.page
-                                            entry.tab?.let { settingsTab = it }
-                                            query = ""
-                                        },
+                                    .width(OverlayTokens.PANEL_BORDER_DP.dp)
+                                    .fillMaxHeight()
+                                    .background(LocalOverlayPalette.current.outline),
+                            )
+                            Column(Modifier.weight(1f).fillMaxHeight()) {
+                                MenuHeader(
+                                    title = if (query.isNotBlank()) "Pencarian" else page.title,
+                                    subtitle = if (query.isNotBlank()) {
+                                        "${filterEntries(query).size} hasil"
+                                    } else {
+                                        page.subtitle
+                                    },
+                                    onClose = onClose,
+                                )
+                                if (page == MenuPage.PENGATURAN && query.isBlank()) {
+                                    PanelSubTabs(
+                                        options = listOf("Panel", "Pil"),
+                                        selectedIndex = settingsTab,
+                                        onSelect = { settingsTab = it },
                                     )
-                                } else {
-                                    when (page) {
-                                        MenuPage.KONTROL -> ControlPage(
-                                            ui = ui,
-                                            onToggleBot = onToggleBot,
-                                            onToggleCapture = onToggleCapture,
-                                            onHudDetect = onHudDetect,
-                                            onBagDetect = onBagDetect,
-                                        )
-                                        MenuPage.FITUR -> FeaturePage(
-                                            delayMs = ui.delayMs,
-                                            mode = ui.features.mode,
-                                            bigBiteAutoTap = ui.features.bigBiteAutoTap,
-                                            bigBiteVibrate = ui.features.bigBiteVibrate,
-                                            bigBiteVibrateMs = ui.features.bigBiteVibrateMs,
-                                            modeMenuOpen = modeMenuOpen,
-                                            onModeAnchor = { modeMenuAnchor = it },
-                                            onModeMenuOpen = { modeMenuOpen = it },
-                                            onDelayCommit = onDelay,
-                                            onMode = onMode,
-                                            onBigBiteAutoTap = onBigBiteAutoTap,
-                                            onBigBiteVibrate = onBigBiteVibrate,
-                                            onBigBiteVibrateMs = onBigBiteVibrateMs,
-                                        )
-                                        MenuPage.PENGATURAN -> SettingsPage(
-                                            ui = ui,
-                                            panel = panel,
-                                            sub = settingsTab,
-                                            screenWidthDp = screenWidthDp,
-                                            screenHeightDp = screenHeightDp,
-                                            onPanelLive = { panel = it },
-                                            onPanelCommit = {
-                                                panel = it
-                                                onPanel(it)
+                                }
+                                Box(
+                                    Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .verticalScroll(scroll)
+                                        .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 36.dp),
+                                ) {
+                                    if (query.isNotBlank()) {
+                                        SearchResults(
+                                            entries = filterEntries(query),
+                                            onOpen = { entry ->
+                                                page = entry.page
+                                                entry.tab?.let { settingsTab = it }
+                                                query = ""
                                             },
-                                            onAnimations = onAnimations,
-                                            onVibration = onVibration,
-                                            onBlur = onBlur,
-                                            onTheme = onTheme,
-                                            onPillSize = onPillSize,
-                                            onShowTimer = onShowTimer,
-                                            onShowStats = onShowStats,
-                                            onShowBot = onShowBot,
-                                            onFadeIdle = onFadeIdle,
                                         )
-                                        MenuPage.INFO -> InfoPage(
-                                            version = ui.versionName,
-                                            onCloseOverlay = { showCloseDialog = true },
-                                        )
+                                    } else {
+                                        when (page) {
+                                            MenuPage.KONTROL -> ControlPage(
+                                                ui = ui,
+                                                onToggleBot = onToggleBot,
+                                                onToggleCapture = onToggleCapture,
+                                                onHudDetect = onHudDetect,
+                                                onBagDetect = onBagDetect,
+                                            )
+                                            MenuPage.FITUR -> FeaturePage(
+                                                delayMs = ui.delayMs,
+                                                mode = ui.features.mode,
+                                                bigBiteAutoTap = ui.features.bigBiteAutoTap,
+                                                bigBiteVibrate = ui.features.bigBiteVibrate,
+                                                bigBiteVibrateMs = ui.features.bigBiteVibrateMs,
+                                                modeMenuOpen = modeMenuOpen,
+                                                onModeAnchor = { modeMenuAnchor = it },
+                                                onModeMenuOpen = { modeMenuOpen = it },
+                                                onDelayCommit = onDelay,
+                                                onMode = onMode,
+                                                onBigBiteAutoTap = onBigBiteAutoTap,
+                                                onBigBiteVibrate = onBigBiteVibrate,
+                                                onBigBiteVibrateMs = onBigBiteVibrateMs,
+                                            )
+                                            MenuPage.PENGATURAN -> SettingsPage(
+                                                ui = ui,
+                                                panel = panel,
+                                                sub = settingsTab,
+                                                screenWidthDp = screenWidthDp,
+                                                screenHeightDp = screenHeightDp,
+                                                onPanelLive = { panel = it },
+                                                onPanelCommit = {
+                                                    panel = it
+                                                    onPanel(it)
+                                                },
+                                                onAnimations = onAnimations,
+                                                onVibration = onVibration,
+                                                onBlur = onBlur,
+                                                onTheme = onTheme,
+                                                onPillSize = onPillSize,
+                                                onShowTimer = onShowTimer,
+                                                onShowStats = onShowStats,
+                                                onShowBot = onShowBot,
+                                                onFadeIdle = onFadeIdle,
+                                            )
+                                            MenuPage.INFO -> InfoPage(
+                                                version = ui.versionName,
+                                                onCloseOverlay = { showCloseDialog = true },
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -421,6 +433,7 @@ fun OverlayMenu(
                             radiusDp = panel.radiusDp,
                             screenWidthDp = screenWidthDp,
                             screenHeightDp = screenHeightDp,
+                            scale = contentScale,
                             progress = { modeMenuProgress.value },
                             onSelect = {
                                 onMode(it)
@@ -780,7 +793,7 @@ private fun MenuHeader(title: String, subtitle: String, onClose: () -> Unit) {
     )
 }
 
-/** Sub-tab Pengaturan gaya panel: teks + garis bawah 2 dp, bukan segmen pil. */
+/** Sub-tab Pengaturan: dua tab sama lebar, mengisi header dari kiri ke kanan. */
 @Composable
 private fun PanelSubTabs(
     options: List<String>,
@@ -788,21 +801,19 @@ private fun PanelSubTabs(
     onSelect: (Int) -> Unit,
 ) {
     val palette = LocalOverlayPalette.current
-    val list = rememberLazyListState()
-    // Tab aktif digulir ke area terlihat saat berpindah atau panel menyempit.
-    LaunchedEffect(selectedIndex) {
-        runCatching { list.animateScrollToItem(selectedIndex) }
-    }
     Column(Modifier.fillMaxWidth()) {
-        LazyRow(
-            state = list,
+        Row(
             modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            itemsIndexed(options) { index, label ->
-                PanelSubTab(label, index == selectedIndex) { onSelect(index) }
+            options.forEachIndexed { index, label ->
+                PanelSubTab(
+                    label = label,
+                    selected = index == selectedIndex,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelect(index) },
+                )
             }
         }
         Box(
@@ -814,17 +825,19 @@ private fun PanelSubTabs(
     }
 }
 
-/**
- * Satu tab selebar teksnya sendiri. Garis bawah digambar, bukan view anak,
- * supaya lebar tab tidak ikut melebar mengikuti baris.
- */
+/** Satu tab dengan lebar bagian yang sama; garis bawah digambar, bukan view anak. */
 @Composable
-private fun PanelSubTab(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun PanelSubTab(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
     val palette = LocalOverlayPalette.current
     val interaction = remember { MutableInteractionSource() }
     val underline = if (selected) FishTokens.Accent else Color.Transparent
     Box(
-        Modifier
+        modifier
             .heightIn(min = OverlayTokens.NAV_ITEM_MIN_DP.dp)
             .overlayPress(interaction)
             .clickable(
@@ -1192,11 +1205,15 @@ private fun ModeDropdownMenu(
     radiusDp: Int,
     screenWidthDp: Float,
     screenHeightDp: Float,
+    scale: Float,
     progress: () -> Float,
     onSelect: (FishingMode) -> Unit,
 ) {
     val palette = LocalOverlayPalette.current
     val density = LocalDensity.current
+    val contentDensity = remember(density, scale) {
+        Density(density = density.density * scale, fontScale = density.fontScale)
+    }
     val shape = RoundedCornerShape(radiusDp.dp)
     val scroll = rememberScrollState()
     var measuredHeightPx by remember { mutableStateOf(0) }
@@ -1205,7 +1222,7 @@ private fun ModeDropdownMenu(
     val rowOffset = with(density) { 6.dp.toPx() }
     val screenW = with(density) { screenWidthDp.dp.toPx() }
     val screenH = with(density) { screenHeightDp.dp.toPx() }
-    val widthPx = with(density) { OverlayTokens.MODE_MENU_WIDTH_DP.dp.toPx() }
+    val widthPx = (with(density) { OverlayTokens.MODE_MENU_WIDTH_DP.dp.toPx() } * scale)
         .coerceAtMost((screenW - margin * 2f).coerceAtLeast(0f))
     val maxHeight = (screenH - margin * 2f).coerceAtLeast(0f)
     val x = (anchor.right - widthPx - rowOffset)
@@ -1245,53 +1262,55 @@ private fun ModeDropdownMenu(
             .verticalScroll(scroll)
             .padding(OverlayTokens.MODE_MENU_PADDING_DP.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            FishingMode.entries.forEach { option ->
-                val selected = option == mode
-                val itemShape = RoundedCornerShape(OverlayTokens.MODE_MENU_ITEM_RADIUS_DP.dp)
-                val interaction = remember(option) { MutableInteractionSource() }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = OverlayTokens.MODE_MENU_ITEM_MIN_DP.dp)
-                        .clip(itemShape)
-                        .background(
-                            if (selected) {
-                                Color.White.copy(alpha = OverlayTokens.MODE_MENU_ACTIVE_ALPHA)
-                            } else {
-                                Color.Transparent
-                            },
-                            itemShape,
+        CompositionLocalProvider(LocalDensity provides contentDensity) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                FishingMode.entries.forEach { option ->
+                    val selected = option == mode
+                    val itemShape = RoundedCornerShape(OverlayTokens.MODE_MENU_ITEM_RADIUS_DP.dp)
+                    val interaction = remember(option) { MutableInteractionSource() }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = OverlayTokens.MODE_MENU_ITEM_MIN_DP.dp)
+                            .clip(itemShape)
+                            .background(
+                                if (selected) {
+                                    Color.White.copy(alpha = OverlayTokens.MODE_MENU_ACTIVE_ALPHA)
+                                } else {
+                                    Color.Transparent
+                                },
+                                itemShape,
+                            )
+                            .selectable(
+                                selected = selected,
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.RadioButton,
+                                onClick = { onSelect(option) },
+                            )
+                            .semantics {
+                                contentDescription = option.label
+                                stateDescription = if (selected) "Dipilih" else "Tidak dipilih"
+                            }
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            option.label,
+                            color = if (selected) palette.onSurface else palette.onSurface2,
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
+                            maxLines = 1,
                         )
-                        .selectable(
-                            selected = selected,
-                            interactionSource = interaction,
-                            indication = null,
-                            role = Role.RadioButton,
-                            onClick = { onSelect(option) },
-                        )
-                        .semantics {
-                            contentDescription = option.label
-                            stateDescription = if (selected) "Dipilih" else "Tidak dipilih"
+                        if (selected) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_check),
+                                contentDescription = null,
+                                tint = palette.onSurface,
+                                modifier = Modifier.size(16.dp),
+                            )
                         }
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        option.label,
-                        color = if (selected) palette.onSurface else palette.onSurface2,
-                        fontSize = 13.sp,
-                        fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                    if (selected) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_check),
-                            contentDescription = null,
-                            tint = palette.onSurface,
-                            modifier = Modifier.size(16.dp),
-                        )
                     }
                 }
             }
@@ -1320,34 +1339,46 @@ private fun SettingsPage(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         when (sub) {
-            0 -> UiSettings(ui, onAnimations, onVibration, onBlur)
-            1 -> ThemeSettings(ui.settings.theme, onTheme)
-            2 -> PillSettings(ui.settings, onPillSize, onShowTimer, onShowStats, onShowBot, onFadeIdle)
-            else -> PanelSettings(
+            0 -> PanelSettings(
+                ui = ui,
                 panel = panel,
                 screenWidthDp = screenWidthDp,
                 screenHeightDp = screenHeightDp,
                 onLive = onPanelLive,
                 onCommit = onPanelCommit,
+                onAnimations = onAnimations,
+                onVibration = onVibration,
+                onBlur = onBlur,
+            )
+            else -> PillSettings(
+                settings = ui.settings,
+                onTheme = onTheme,
+                onPillSize = onPillSize,
+                onShowTimer = onShowTimer,
+                onShowStats = onShowStats,
+                onShowBot = onShowBot,
+                onFadeIdle = onFadeIdle,
             )
         }
     }
 }
 
 @Composable
-private fun UiSettings(
-    ui: OverlayUi,
-    onAnimations: (Boolean) -> Unit,
-    onVibration: (Boolean) -> Unit,
-    onBlur: (Int) -> Unit,
-) {
+private fun SettingsCaption(text: String) {
     val palette = LocalOverlayPalette.current
-    SettingRow("Animasi", "Gerak saat buka dan tutup") {
-        FishSwitch(ui.settings.animations, onAnimations, description = "Animasi")
-    }
-    SettingRow("Getar", "Umpan getar saat menempel dan menekan") {
-        FishSwitch(ui.settings.vibration, onVibration, description = "Getar")
-    }
+    Text(
+        text,
+        color = palette.onSurface2,
+        fontSize = OverlayTokens.SECTION_CAPTION_SP.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = 0.8.sp,
+        modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+    )
+}
+
+@Composable
+private fun BlurSetting(ui: OverlayUi, onBlur: (Int) -> Unit) {
+    val palette = LocalOverlayPalette.current
     Column(
         Modifier
             .fillMaxWidth()
@@ -1368,7 +1399,7 @@ private fun UiSettings(
             Text(
                 "Blur latar",
                 color = palette.onSurface,
-                fontSize = 13.sp,
+                fontSize = OverlayTokens.SETTING_LABEL_SP.sp,
                 fontWeight = FontWeight.ExtraBold,
             )
             ValueChip("${ui.settings.blurDp} dp")
@@ -1489,6 +1520,7 @@ private fun ThemeCard(
 @Composable
 private fun PillSettings(
     settings: OverlaySettings,
+    onTheme: (OverlayThemeName) -> Unit,
     onPillSize: (PillSize) -> Unit,
     onShowTimer: (Boolean) -> Unit,
     onShowStats: (Boolean) -> Unit,
@@ -1523,6 +1555,13 @@ private fun PillSettings(
         )
     }
     Text(
+        "Tema pil dan dialog",
+        color = palette.onSurface2,
+        fontSize = 12.sp,
+        modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+    )
+    ThemeSettings(settings.theme, onTheme)
+    Text(
         "Tampil di pil",
         color = palette.onSurface2,
         fontSize = 12.sp,
@@ -1540,11 +1579,15 @@ private fun PillSettings(
 
 @Composable
 private fun PanelSettings(
+    ui: OverlayUi,
     panel: PanelState,
     screenWidthDp: Float,
     screenHeightDp: Float,
     onLive: (PanelState) -> Unit,
     onCommit: (PanelState) -> Unit,
+    onAnimations: (Boolean) -> Unit,
+    onVibration: (Boolean) -> Unit,
+    onBlur: (Int) -> Unit,
 ) {
     val palette = LocalOverlayPalette.current
     // Layar sempit bisa lebih kecil dari batas minimum; slider tetap butuh rentang sah.
@@ -1552,13 +1595,17 @@ private fun PanelSettings(
         .coerceAtLeast(OverlayTokens.PANEL_WIDTH_MIN_DP.toFloat())
     val maxHeight = OverlayMetrics.panelHeightDp(screenHeightDp, Float.MAX_VALUE)
         .coerceAtLeast(OverlayTokens.PANEL_HEIGHT_MIN_DP.toFloat())
-    SettingRow("Kunci ukuran", "Cegah ukuran panel berubah tidak sengaja") {
-        FishSwitch(
-            checked = panel.locked,
-            onCheckedChange = { onCommit(panel.copy(locked = it)) },
-            description = "Kunci ukuran",
-        )
-    }
+    SettingsCaption("TAMPILAN")
+    PanelSlider(
+        label = "Skala UI",
+        value = panel.uiScale.coerceIn(OverlayTokens.UI_SCALE_MIN, OverlayTokens.UI_SCALE_MAX),
+        min = OverlayTokens.UI_SCALE_MIN,
+        max = OverlayTokens.UI_SCALE_MAX,
+        step = OverlayTokens.UI_SCALE_STEP,
+        suffix = "%",
+        onChange = { onLive(panel.copy(uiScale = it)) },
+        onCommit = { onCommit(panel) },
+    )
     Text(
         "Warna panel",
         color = palette.onSurface2,
@@ -1575,6 +1622,28 @@ private fun PanelSettings(
             )
         }
     }
+    PanelSlider(
+        label = "Transparansi",
+        value = panel.transparency,
+        min = OverlayTokens.PANEL_TRANSPARENCY_MIN,
+        max = OverlayTokens.PANEL_TRANSPARENCY_MAX,
+        step = 2,
+        suffix = "%",
+        onChange = { onLive(panel.copy(transparency = it)) },
+        onCommit = { onCommit(panel) },
+    )
+    BlurSetting(ui, onBlur)
+    PanelSlider(
+        label = "Sudut",
+        value = panel.radiusDp,
+        min = OverlayTokens.PANEL_RADIUS_MIN_DP,
+        max = OverlayTokens.PANEL_RADIUS_MAX_DP,
+        step = 2,
+        suffix = " dp",
+        onChange = { onLive(panel.copy(radiusDp = it)) },
+        onCommit = { onCommit(panel) },
+    )
+    SettingsCaption("UKURAN PANEL")
     PanelSlider(
         label = "Lebar",
         value = panel.widthDp.coerceIn(OverlayTokens.PANEL_WIDTH_MIN_DP, maxWidth.roundToInt()),
@@ -1597,26 +1666,13 @@ private fun PanelSettings(
         onChange = { onLive(panel.copy(heightDp = it)) },
         onCommit = { onCommit(panel) },
     )
-    PanelSlider(
-        label = "Transparansi",
-        value = panel.transparency,
-        min = OverlayTokens.PANEL_TRANSPARENCY_MIN,
-        max = OverlayTokens.PANEL_TRANSPARENCY_MAX,
-        step = 2,
-        suffix = "%",
-        onChange = { onLive(panel.copy(transparency = it)) },
-        onCommit = { onCommit(panel) },
-    )
-    PanelSlider(
-        label = "Sudut",
-        value = panel.radiusDp,
-        min = OverlayTokens.PANEL_RADIUS_MIN_DP,
-        max = OverlayTokens.PANEL_RADIUS_MAX_DP,
-        step = 2,
-        suffix = " dp",
-        onChange = { onLive(panel.copy(radiusDp = it)) },
-        onCommit = { onCommit(panel) },
-    )
+    SettingRow("Kunci ukuran", "Cegah ukuran panel berubah tidak sengaja") {
+        FishSwitch(
+            checked = panel.locked,
+            onCheckedChange = { onCommit(panel.copy(locked = it)) },
+            description = "Kunci ukuran",
+        )
+    }
     Text(
         "Seret sudut kanan bawah panel untuk mengubah ukuran dengan bebas.",
         color = palette.onSurface2,
@@ -1624,6 +1680,13 @@ private fun PanelSettings(
         lineHeight = 16.sp,
         modifier = Modifier.padding(horizontal = 4.dp),
     )
+    SettingsCaption("INTERAKSI")
+    SettingRow("Animasi", "Gerak saat buka dan tutup") {
+        FishSwitch(ui.settings.animations, onAnimations, description = "Animasi")
+    }
+    SettingRow("Getar", "Umpan getar saat menempel dan menekan") {
+        FishSwitch(ui.settings.vibration, onVibration, description = "Getar")
+    }
     SettingRow("Atur ulang panel", "Kembali ke ukuran dan warna awal") {
         FishButton(
             label = "Reset",

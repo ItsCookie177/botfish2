@@ -28,10 +28,14 @@ import android.view.View
 import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.TextView
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -256,11 +260,21 @@ class ToggleOverlayService : Service() {
                 theme = snapshot.settings.theme,
                 motion = snapshot.settings.animations && systemMotionEnabled(),
             ) {
-                FloatingPill(
-                    ui = snapshot,
-                    onToggleBot = { toggleBot() },
-                    onOpenMenu = { openMenu() },
-                )
+                val baseDensity = LocalDensity.current
+                val scale = OverlayMetrics.uiScaleFactor(snapshot.panel.uiScale)
+                val scaledDensity = remember(baseDensity, scale) {
+                    Density(
+                        density = baseDensity.density * scale,
+                        fontScale = baseDensity.fontScale,
+                    )
+                }
+                CompositionLocalProvider(LocalDensity provides scaledDensity) {
+                    FloatingPill(
+                        ui = snapshot,
+                        onToggleBot = { toggleBot() },
+                        onOpenMenu = { openMenu() },
+                    )
+                }
             }
         }
         val host = PillTouchHost(

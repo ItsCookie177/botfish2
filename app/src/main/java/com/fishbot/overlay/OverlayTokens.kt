@@ -46,6 +46,10 @@ object OverlayTokens {
     const val PANEL_TRANSPARENCY_MAX = FishTokens.PANEL_TRANSPARENCY_MAX
     const val PANEL_RADIUS_MIN_DP = FishTokens.RADIUS_PANEL_MIN
     const val PANEL_RADIUS_MAX_DP = FishTokens.RADIUS_PANEL_MAX
+    const val UI_SCALE_MIN = 80
+    const val UI_SCALE_MAX = 130
+    const val UI_SCALE_STEP = 5
+    const val UI_SCALE_DEFAULT = 100
     const val NAV_WIDTH_DP = FishTokens.PANEL_SIDEBAR_MIN
     const val NAV_RADIUS_DP = FishTokens.RADIUS_CONTROL
     const val NAV_ITEM_MIN_DP = 44

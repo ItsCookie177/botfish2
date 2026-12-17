@@ -26,6 +26,7 @@ data class PanelState(
     val heightDp: Int = FishTokens.PANEL_HEIGHT_DEFAULT,
     val transparency: Int = FishTokens.PANEL_TRANSPARENCY_DEFAULT,
     val radiusDp: Int = FishTokens.RADIUS_PANEL_DEFAULT,
+    val uiScale: Int = OverlayTokens.UI_SCALE_DEFAULT,
     val color: PanelColor = PanelColor.HITAM,
     val locked: Boolean = false,
 )
@@ -44,6 +45,8 @@ class PanelPrefs(private val context: Context) {
             heightDp = p[PANEL_HEIGHT] ?: FishTokens.PANEL_HEIGHT_DEFAULT,
             transparency = p[PANEL_TRANSPARENCY] ?: FishTokens.PANEL_TRANSPARENCY_DEFAULT,
             radiusDp = p[PANEL_RADIUS] ?: FishTokens.RADIUS_PANEL_DEFAULT,
+            uiScale = (p[PANEL_UI_SCALE] ?: OverlayTokens.UI_SCALE_DEFAULT)
+                .coerceIn(OverlayTokens.UI_SCALE_MIN, OverlayTokens.UI_SCALE_MAX),
             color = PanelColor.entries.firstOrNull { it.name == p[PANEL_COLOR] }
                 ?: PanelColor.HITAM,
             locked = p[PANEL_LOCKED] ?: false,
@@ -61,6 +64,7 @@ class PanelPrefs(private val context: Context) {
             it[PANEL_HEIGHT] = state.heightDp
             it[PANEL_TRANSPARENCY] = state.transparency
             it[PANEL_RADIUS] = state.radiusDp
+            it[PANEL_UI_SCALE] = state.uiScale
             it[PANEL_COLOR] = state.color.name
             it[PANEL_LOCKED] = state.locked
         }
@@ -76,6 +80,7 @@ class PanelPrefs(private val context: Context) {
         val PANEL_HEIGHT = intPreferencesKey("panel_height")
         val PANEL_TRANSPARENCY = intPreferencesKey("panel_transparency")
         val PANEL_RADIUS = intPreferencesKey("panel_radius")
+        val PANEL_UI_SCALE = intPreferencesKey("panel_ui_scale")
         val PANEL_COLOR = stringPreferencesKey("panel_color")
         val PANEL_LOCKED = booleanPreferencesKey("panel_locked")
     }

@@ -32,6 +32,10 @@ object OverlayMetrics {
         OverlayTokens.PANEL_HEIGHT_MAX_DP.toFloat(),
     )
 
+    /** Faktor skala UI dari persen; dipakai untuk isi panel, pil, dan menu Mode. */
+    fun uiScaleFactor(percent: Int): Float =
+        percent.coerceIn(OverlayTokens.UI_SCALE_MIN, OverlayTokens.UI_SCALE_MAX) / 100f
+
     /** Lebar sidebar: 30% panel, dijepit 132..168 dp. */
     fun sidebarWidthDp(panelWidthDp: Float): Float =
         (panelWidthDp * OverlayTokens.PANEL_SIDEBAR_FRACTION).coerceIn(
