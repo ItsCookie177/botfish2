@@ -10,7 +10,7 @@ package com.fishbot.vision
 object FrameVisionPure {
 
     /**
-     * Kalibrasi [calibration] sebagai array 34 nilai untuk [analyze].
+     * Kalibrasi [calibration] sebagai array 47 nilai untuk [analyze].
      *
      * Layout (urutan tetap):
      * `0..2` idleColor, `3..5` waitingColor, `6..8` minigameColor,
@@ -19,7 +19,10 @@ object FrameVisionPure {
      * `19..21` creamColor, `22` creamTolerance,
      * `23..26` barTrack (l,t,r,b), `27` barColumnInset,
      * `28` boxLumaMargin, `29` boxGreenMargin, `30` fishLumaMargin,
-     * `31` fishGreenMargin, `32` minBoxSpanRatio, `33` minBoxConfidence.
+     * `31` fishGreenMargin, `32` minBoxSpanRatio, `33` minBoxConfidence,
+     * `34..37` profileHeaderLeft (l,t,r,b), `38..41` profileHeaderRight,
+     * `42..44` profileHeaderColor, `45` profileHeaderTolerance,
+     * `46` profileHeaderMinHits.
      */
     @JvmStatic
     fun calOf(calibration: Calibration): DoubleArray = doubleArrayOf(
@@ -57,6 +60,19 @@ object FrameVisionPure {
         calibration.fishGreenMargin.toDouble(),
         calibration.minBoxSpanRatio.toDouble(),
         calibration.minBoxConfidence.toDouble(),
+        calibration.profileHeaderLeft.left.toDouble(),
+        calibration.profileHeaderLeft.top.toDouble(),
+        calibration.profileHeaderLeft.right.toDouble(),
+        calibration.profileHeaderLeft.bottom.toDouble(),
+        calibration.profileHeaderRight.left.toDouble(),
+        calibration.profileHeaderRight.top.toDouble(),
+        calibration.profileHeaderRight.right.toDouble(),
+        calibration.profileHeaderRight.bottom.toDouble(),
+        calibration.profileHeaderColor.r.toDouble(),
+        calibration.profileHeaderColor.g.toDouble(),
+        calibration.profileHeaderColor.b.toDouble(),
+        calibration.profileHeaderTolerance.toDouble(),
+        calibration.profileHeaderMinHits.toDouble(),
     )
 
     /**
@@ -67,10 +83,11 @@ object FrameVisionPure {
      * untuk memutuskan `readBar` seperti `CaptureService.onFrame`
      * (`readBar` saat raw atau state minigame).
      *
-     * Hasil: `[rawCode, orange, boxTop, boxBottom, fishY, boxConfidence, fishConfidence]`.
+     * Hasil: `[rawCode, orange, boxTop, boxBottom, fishY, boxConfidence, fishConfidence, panelCode]`.
      * `rawCode` = ordinal [GameState] atau `-1` saat tidak terbaca; `orange` = 1
      * saat kilau bite; `fishY` `-1.0` saat tidak ada ikan. Saat bar tidak ada,
      * `boxTop`/`boxBottom`/`fishY` = `-1` dan confidence = `0.0`.
+     * `panelCode` = ordinal [PanelKind] pada frame ini.
      */
     @JvmStatic
     fun analyze(
@@ -82,7 +99,7 @@ object FrameVisionPure {
         previousState: Int,
         cal: DoubleArray,
     ): DoubleArray {
-        require(cal.size == 34) { "cal harus 34 nilai" }
+        require(cal.size == 47) { "cal harus 47 nilai" }
         require(buttonRoi.isEmpty() || buttonRoi.size == 4) { "buttonRoi harus 0 atau 4 nilai" }
         val frame = Frame(width, height, argb)
         val calibration = Calibration.Default.copy(
@@ -114,6 +131,21 @@ object FrameVisionPure {
             fishGreenMargin = cal[31].toFloat(),
             minBoxSpanRatio = cal[32].toFloat(),
             minBoxConfidence = cal[33].toFloat(),
+            profileHeaderLeft = NormRect(
+                cal[34].toFloat(),
+                cal[35].toFloat(),
+                cal[36].toFloat(),
+                cal[37].toFloat(),
+            ),
+            profileHeaderRight = NormRect(
+                cal[38].toFloat(),
+                cal[39].toFloat(),
+                cal[40].toFloat(),
+                cal[41].toFloat(),
+            ),
+            profileHeaderColor = Rgb(cal[42].toInt(), cal[43].toInt(), cal[44].toInt()),
+            profileHeaderTolerance = cal[45].toFloat(),
+            profileHeaderMinHits = cal[46].toInt(),
         )
         val roi = if (buttonRoi.isEmpty()) {
             null
@@ -126,12 +158,14 @@ object FrameVisionPure {
             )
         }
         val detector = Detector(calibration)
-        val base = detector.detectState(frame, roi)
+        val panel = detector.detectPanel(frame)
+        val base = detector.detectState(frame, roi, panel)
         val orange = detector.isBite(frame, roi)
-        // Sama seperti CaptureService.onFrame: oranye hanya bite saat state
-        // sebelumnya WAITING; selain itu tombol oranye berarti "Lepas!".
+        // Sama seperti CaptureService.onFrame: panel profil menghentikan aksi
+        // bot; oranye hanya bite saat state sebelumnya WAITING.
         val raw = when {
-            base == GameState.RESULT -> GameState.RESULT
+            panel == PanelKind.RESULT -> GameState.RESULT
+            panel == PanelKind.PROFILE -> null
             orange && lastNonOrange == GameState.WAITING.ordinal -> GameState.WAITING
             orange -> GameState.CASTING
             else -> base
@@ -149,6 +183,7 @@ object FrameVisionPure {
             (bar?.fishY ?: -1).toDouble(),
             (bar?.boxConfidence ?: 0f).toDouble(),
             (bar?.fishConfidence ?: 0f).toDouble(),
+            panel.ordinal.toDouble(),
         )
     }
 }

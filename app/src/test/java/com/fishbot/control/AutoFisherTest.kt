@@ -1,6 +1,7 @@
 package com.fishbot.control
 
 import com.fishbot.vision.GameState
+import com.fishbot.vision.PanelKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -49,12 +50,73 @@ class AutoFisherTest {
     @Test
     fun resultWaitsThenTapsAndRetries() {
         val fisher = fisher()
-        assertNull(fisher.update(GameState.RESULT, bite = false, now = 0).action)
-        assertEquals(AutoAction.TAP_POPUP, fisher.update(GameState.RESULT, bite = false, now = 600).action)
-        assertNull(fisher.update(GameState.RESULT, bite = false, now = 1_500).action)
-        assertEquals(AutoAction.TAP_POPUP, fisher.update(GameState.RESULT, bite = false, now = 2_600).action)
-        assertEquals(AutoAction.TAP_POPUP, fisher.update(GameState.RESULT, bite = false, now = 4_600).action)
-        assertEquals(AutoAction.STOP, fisher.update(GameState.RESULT, bite = false, now = 6_600).action)
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 0, panel = PanelKind.RESULT).action)
+        assertEquals(
+            AutoAction.TAP_POPUP,
+            fisher.update(GameState.RESULT, bite = false, now = 600, panel = PanelKind.RESULT).action,
+        )
+        // Tap masih in-flight: jangan tap kedua walau popup terlihat.
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 5_000, panel = PanelKind.RESULT).action)
+        fisher.onPopupTapAcked(600)
+        // Frame pertama pasca-ACK adalah verifikasi, belum retry.
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 1_100, panel = PanelKind.RESULT).action)
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 2_500, panel = PanelKind.RESULT).action)
+        assertEquals(
+            AutoAction.TAP_POPUP,
+            fisher.update(GameState.RESULT, bite = false, now = 2_600, panel = PanelKind.RESULT).action,
+        )
+        fisher.onPopupTapAcked(2_600)
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 3_000, panel = PanelKind.RESULT).action)
+        assertEquals(
+            AutoAction.TAP_POPUP,
+            fisher.update(GameState.RESULT, bite = false, now = 4_600, panel = PanelKind.RESULT).action,
+        )
+        fisher.onPopupTapAcked(4_600)
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 5_000, panel = PanelKind.RESULT).action)
+        assertEquals(
+            AutoAction.STOP,
+            fisher.update(GameState.RESULT, bite = false, now = 6_600, panel = PanelKind.RESULT).action,
+        )
+    }
+
+    @Test
+    fun resultWithoutFreshPopupNeverTaps() {
+        val fisher = fisher()
+        // State stabilizer masih RESULT, tapi popup sudah hilang dari frame.
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 0, panel = PanelKind.NONE).action)
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 600, panel = PanelKind.NONE).action)
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 5_000, panel = PanelKind.NONE).action)
+        assertTrue(!fisher.stopped)
+    }
+
+    @Test
+    fun profilePanelNeverTriggersPopupTap() {
+        val fisher = fisher()
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 0, panel = PanelKind.PROFILE).action)
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 600, panel = PanelKind.PROFILE).action)
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 5_000, panel = PanelKind.PROFILE).action)
+        assertTrue(!fisher.stopped)
+    }
+
+    @Test
+    fun resultRetryWaitsForAckAndFreshFrame() {
+        val fisher = fisher()
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 0, panel = PanelKind.RESULT).action)
+        assertEquals(
+            AutoAction.TAP_POPUP,
+            fisher.update(GameState.RESULT, bite = false, now = 600, panel = PanelKind.RESULT).action,
+        )
+        // Tanpa ACK tidak ada retry walau sudah lama.
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 10_000, panel = PanelKind.RESULT).action)
+        fisher.onPopupTapAcked(1_000)
+        // Popup hilang setelah ACK: jangan tap. Saat muncul lagi, frame itu
+        // hanya verifikasi; retry baru boleh setelah retry delay.
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 1_500, panel = PanelKind.NONE).action)
+        assertNull(fisher.update(GameState.RESULT, bite = false, now = 3_600, panel = PanelKind.RESULT).action)
+        assertEquals(
+            AutoAction.TAP_POPUP,
+            fisher.update(GameState.RESULT, bite = false, now = 3_700, panel = PanelKind.RESULT).action,
+        )
     }
 
     @Test
@@ -141,8 +203,24 @@ class AutoFisherTest {
     @Test
     fun tutupOffLeavesPopupAlone() {
         val fisher = fisher()
-        assertNull(fisher.update(GameState.RESULT, bite = false, now = 0, AutoFeatures(tutup = false)).action)
-        assertNull(fisher.update(GameState.RESULT, bite = false, now = 5_000, AutoFeatures(tutup = false)).action)
+        assertNull(
+            fisher.update(
+                GameState.RESULT,
+                bite = false,
+                now = 0,
+                features = AutoFeatures(tutup = false),
+                panel = PanelKind.RESULT,
+            ).action,
+        )
+        assertNull(
+            fisher.update(
+                GameState.RESULT,
+                bite = false,
+                now = 5_000,
+                features = AutoFeatures(tutup = false),
+                panel = PanelKind.RESULT,
+            ).action,
+        )
     }
 
     @Test

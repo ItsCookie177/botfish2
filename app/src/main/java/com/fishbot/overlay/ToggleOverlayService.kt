@@ -116,6 +116,7 @@ class ToggleOverlayService : Service() {
 
     private var detectingHud = false
     private var lastStage: GameState? = null
+    private var lastFishCount: Int = -1
     private var lastBagFull = false
     private var wasCaptureRunning = false
     private var bigBitePassThrough = false
@@ -167,14 +168,11 @@ class ToggleOverlayService : Service() {
         scope.launch {
             CaptureBus.preview.collect { preview ->
                 val state = preview?.state
-                // Saat bot OFF hitungan ikan berhenti; bot ON baru lanjut.
-                if (BotSettings.running &&
-                    state == GameState.RESULT && lastStage != GameState.RESULT
-                ) {
-                    Session.caughtFish()
-                    refreshUi()
-                }
+                // Hitungan ikan diurus CaptureService sebagai event popup RESULT
+                // terkonfirmasi; overlay hanya menyegarkan tampilan.
+                if (state != lastStage || Session.fish != lastFishCount) refreshUi()
                 lastStage = state
+                lastFishCount = Session.fish
             }
         }
         scope.launch {

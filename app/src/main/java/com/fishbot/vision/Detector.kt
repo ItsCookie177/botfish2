@@ -10,9 +10,17 @@ import kotlin.math.roundToInt
 class Detector(private val calibration: Calibration = Calibration.Default) {
 
     /** RESULT is checked first, because the IDLE "Mancing" button stays visible behind the popup. */
-    fun detectState(frame: Frame, buttonRoi: NormRect? = null): GameState? {
-        if (isResultPopup(frame)) return GameState.RESULT
-        return classifyButton(frame, buttonRoi)
+    fun detectState(
+        frame: Frame,
+        buttonRoi: NormRect? = null,
+        panel: PanelKind? = null,
+    ): GameState? {
+        return when (panel ?: detectPanel(frame)) {
+            PanelKind.RESULT -> GameState.RESULT
+            // Panel profil tidak boleh dianggap RESULT (popup hasil) atau IDLE.
+            PanelKind.PROFILE -> null
+            PanelKind.NONE -> classifyButton(frame, buttonRoi)
+        }
     }
 
     /** Orange button flash that means a fish is biting; tap now or the catch is lost. */
@@ -31,11 +39,18 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
     }
 
     /**
-     * Cream grid inside the popup ROI, ignoring the border color: the border
-     * changes with rarity (green = Uncommon, blue = Rare, ...) but the popup
-     * background stays cream (docs/ref/result-issue.jpg).
+     * Panel krem di tengah layar. Popup hasil dan panel profil sama-sama krem,
+     * jadi header biru lebar milik panel profil dicek lebih dulu.
      */
-    fun isResultPopup(frame: Frame): Boolean {
+    fun detectPanel(frame: Frame): PanelKind {
+        if (!hasCreamPopupBody(frame)) return PanelKind.NONE
+        return if (isProfilePanel(frame)) PanelKind.PROFILE else PanelKind.RESULT
+    }
+
+    fun isResultPopup(frame: Frame): Boolean = detectPanel(frame) == PanelKind.RESULT
+
+    /** Cream grid inside the popup ROI, ignoring the border color. */
+    private fun hasCreamPopupBody(frame: Frame): Boolean {
         val roi = calibration.popup.toPixels(frame.width, frame.height)
         val creamHits = calibration.popupCreamPoints.count { point ->
             hasColorNear(
@@ -47,6 +62,40 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
             )
         }
         return creamHits >= calibration.popupCreamMinHits
+    }
+
+    private fun isProfilePanel(frame: Frame): Boolean {
+        val left = colorGridHits(
+            frame,
+            calibration.profileHeaderLeft,
+            calibration.profileHeaderColor,
+            calibration.profileHeaderTolerance,
+        )
+        if (left < calibration.profileHeaderMinHits) return false
+        val right = colorGridHits(
+            frame,
+            calibration.profileHeaderRight,
+            calibration.profileHeaderColor,
+            calibration.profileHeaderTolerance,
+        )
+        return right >= calibration.profileHeaderMinHits
+    }
+
+    /** 3x3 color hits inside [roi], same sampling in the Rust port. */
+    private fun colorGridHits(frame: Frame, roi: NormRect, reference: Rgb, tolerance: Float): Int {
+        val left = (roi.left * (frame.width - 1)).roundToInt()
+        val top = (roi.top * (frame.height - 1)).roundToInt()
+        val right = (roi.right * (frame.width - 1)).roundToInt()
+        val bottom = (roi.bottom * (frame.height - 1)).roundToInt()
+        var hits = 0
+        for (iy in 0..2) {
+            val y = top + ((bottom - top) * iy / 2f).roundToInt()
+            for (ix in 0..2) {
+                val x = left + ((right - left) * ix / 2f).roundToInt()
+                if (hasColorNear(frame, x, y, reference, tolerance)) hits++
+            }
+        }
+        return hits
     }
 
     fun classifyButton(frame: Frame, buttonRoi: NormRect? = null): GameState? {

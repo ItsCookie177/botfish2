@@ -48,6 +48,12 @@ data class Calibration(
     val popupCreamMinHits: Int,
     val creamColor: Rgb,
     val creamTolerance: Float,
+    val profileHeaderLeft: NormRect,
+    val profileHeaderRight: NormRect,
+    val profileHeaderColor: Rgb,
+    val profileHeaderTolerance: Float,
+    val profileHeaderMinHits: Int,
+    val profileScrimPoint: NormPoint,
     val castBar: NormRect,
     val castFillColor: Rgb,
     val castFillTolerance: Float,
@@ -109,6 +115,15 @@ data class Calibration(
             popupCreamMinHits = 10,
             creamColor = Rgb(254, 247, 229),
             creamTolerance = 30f,
+            // Panel profil pemain lain (docs/ref/profile.jpg): header biru
+            // lebar di kiri/kanan judul, jadi tidak boleh dianggap popup hasil.
+            profileHeaderLeft = NormRect(0.315f, 0.085f, 0.425f, 0.145f),
+            profileHeaderRight = NormRect(0.575f, 0.085f, 0.685f, 0.145f),
+            profileHeaderColor = Rgb(11, 108, 208),
+            profileHeaderTolerance = 45f,
+            profileHeaderMinHits = 5,
+            // Tap scrim di luar panel (kiri tengah), bukan area tombol HUD.
+            profileScrimPoint = NormPoint(0.14f, 0.48f),
             // Inner track of the small casting power bar next to the character.
             castBar = NormRect(0.5278f, 0.43115f, 0.5378f, 0.54798f),
             castFillColor = Rgb(243, 191, 69),

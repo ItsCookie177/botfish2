@@ -12,6 +12,11 @@ const WAITING: i32 = 2;
 const MINIGAME: i32 = 4;
 const RESULT: i32 = 5;
 
+/// `PanelKind`: NONE = 0, RESULT = 1, PROFILE = 2.
+const PANEL_NONE: i32 = 0;
+const PANEL_RESULT: i32 = 1;
+const PANEL_PROFILE: i32 = 2;
+
 /// Enam titik di dalam tombol aksi, sama dengan `Calibration.Default.statePoints`.
 const STATE_POINTS: [(f32, f32); 6] = [
     (0.8875, 0.8125),
@@ -59,6 +64,11 @@ struct Cal {
     fish_green_margin: f32,
     min_box_span_ratio: f32,
     min_box_confidence: f32,
+    profile_header_left: [f32; 4],
+    profile_header_right: [f32; 4],
+    profile_header: (i32, i32, i32),
+    profile_header_tolerance: f32,
+    profile_header_min_hits: i32,
 }
 
 #[derive(Clone, Copy)]
@@ -208,8 +218,8 @@ fn point_color(frame: &Frame<'_>, point: (f32, f32)) -> Result<(i32, i32), Strin
     Ok((x, y))
 }
 
-/// `isResultPopup`: grid krem di dalam ROI popup, border diabaikan.
-fn is_result_popup(frame: &Frame<'_>, cal: &Cal) -> Result<bool, String> {
+/// `hasCreamPopupBody`: grid krem di dalam ROI popup, border diabaikan.
+fn has_cream_popup_body(frame: &Frame<'_>, cal: &Cal) -> Result<bool, String> {
     let roi = to_pixels(cal.popup, frame.width, frame.height);
     let mut hits = 0;
     for point in CREAM_POINTS {
@@ -224,6 +234,63 @@ fn is_result_popup(frame: &Frame<'_>, cal: &Cal) -> Result<bool, String> {
         }
     }
     Ok(hits >= cal.cream_min_hits)
+}
+
+/// `colorGridHits`: grid 3x3 di dalam ROI, sampling sama dengan Kotlin.
+fn color_grid_hits(
+    frame: &Frame<'_>,
+    roi: [f32; 4],
+    reference: (i32, i32, i32),
+    tolerance: f32,
+) -> Result<i32, String> {
+    let wmax = frame.width.wrapping_sub(1) as f32;
+    let hmax = frame.height.wrapping_sub(1) as f32;
+    let left = round_to_int(roi[0] * wmax)?;
+    let top = round_to_int(roi[1] * hmax)?;
+    let right = round_to_int(roi[2] * wmax)?;
+    let bottom = round_to_int(roi[3] * hmax)?;
+    let mut hits = 0;
+    for iy in 0..3 {
+        let y = top.wrapping_add(round_to_int((bottom.wrapping_sub(top) * iy) as f32 / 2f32)?);
+        for ix in 0..3 {
+            let x = left.wrapping_add(round_to_int((right.wrapping_sub(left) * ix) as f32 / 2f32)?);
+            if has_color_near(frame, x, y, reference, tolerance)? {
+                hits += 1;
+            }
+        }
+    }
+    Ok(hits)
+}
+
+fn is_profile_panel(frame: &Frame<'_>, cal: &Cal) -> Result<bool, String> {
+    let left = color_grid_hits(
+        frame,
+        cal.profile_header_left,
+        cal.profile_header,
+        cal.profile_header_tolerance,
+    )?;
+    if left < cal.profile_header_min_hits {
+        return Ok(false);
+    }
+    let right = color_grid_hits(
+        frame,
+        cal.profile_header_right,
+        cal.profile_header,
+        cal.profile_header_tolerance,
+    )?;
+    Ok(right >= cal.profile_header_min_hits)
+}
+
+/// `detectPanel`: krem dulu, lalu header biru lebar membedakan profil.
+fn detect_panel(frame: &Frame<'_>, cal: &Cal) -> Result<i32, String> {
+    if !has_cream_popup_body(frame, cal)? {
+        return Ok(PANEL_NONE);
+    }
+    if is_profile_panel(frame, cal)? {
+        Ok(PANEL_PROFILE)
+    } else {
+        Ok(PANEL_RESULT)
+    }
 }
 
 /// `isBite`: kilau oranye di tombol aksi.
@@ -468,6 +535,11 @@ fn build_cal(cal: &[f64]) -> Cal {
         fish_green_margin: c(31),
         min_box_span_ratio: c(32),
         min_box_confidence: c(33),
+        profile_header_left: [c(34), c(35), c(36), c(37)],
+        profile_header_right: [c(38), c(39), c(40), c(41)],
+        profile_header: color(42),
+        profile_header_tolerance: c(45),
+        profile_header_min_hits: cal[46] as i32,
     }
 }
 
@@ -512,8 +584,8 @@ pub mod core_api {
         previous_state: i32,
         cal: &[f64],
     ) -> Result<Vec<f64>, String> {
-        if cal.len() != 34 {
-            return Err("IllegalArgumentException: cal harus 34 nilai".to_string());
+        if cal.len() != 47 {
+            return Err("IllegalArgumentException: cal harus 47 nilai".to_string());
         }
         if !button_roi.is_empty() && button_roi.len() != 4 {
             return Err("IllegalArgumentException: buttonRoi harus 0 atau 4 nilai".to_string());
@@ -545,8 +617,11 @@ pub mod core_api {
             ])
         };
 
-        let base = if is_result_popup(&frame, &calibration)? {
+        let panel = detect_panel(&frame, &calibration)?;
+        let base = if panel == PANEL_RESULT {
             Some(RESULT)
+        } else if panel == PANEL_PROFILE {
+            None
         } else {
             classify_button(&frame, roi, &calibration)?
         };
@@ -559,10 +634,12 @@ pub mod core_api {
             None => &STATE_POINTS,
         };
         let orange = is_bite(&frame, points, &calibration)?;
-        // Sama seperti CaptureService.onFrame: oranye hanya bite saat state
-        // sebelumnya WAITING; selain itu tombol oranye berarti "Lepas!".
-        let raw = if base == Some(RESULT) {
+        // Sama seperti CaptureService.onFrame: panel profil menghentikan aksi
+        // bot; oranye hanya bite saat state sebelumnya WAITING.
+        let raw = if panel == PANEL_RESULT {
             Some(RESULT)
+        } else if panel == PANEL_PROFILE {
+            None
         } else if orange && last_non_orange == WAITING {
             Some(WAITING)
         } else if orange {
@@ -586,6 +663,7 @@ pub mod core_api {
             bar.map_or(-1.0, |b| b[2]),
             bar.map_or(0.0, |b| b[3]),
             bar.map_or(0.0, |b| b[4]),
+            panel as f64,
         ])
     }
 }
@@ -599,7 +677,8 @@ mod tests {
         vec![
             18.0, 115.0, 215.0, 137.0, 150.0, 159.0, 49.0, 123.0, 58.0, 240.0, 145.0, 112.0, 60.0,
             90.0, 0.28625, 0.15972, 0.71375, 0.75694, 10.0, 254.0, 247.0, 229.0, 30.0, 0.6,
-            0.31667, 0.6331, 0.81805, 0.25, 2.0, 15.0, 8.0, 10.0, 0.06, 0.4,
+            0.31667, 0.6331, 0.81805, 0.25, 2.0, 15.0, 8.0, 10.0, 0.06, 0.4, 0.315, 0.085, 0.425,
+            0.145, 0.575, 0.085, 0.685, 0.145, 11.0, 108.0, 208.0, 45.0, 5.0,
         ]
     }
 
@@ -633,7 +712,7 @@ mod tests {
     fn blank_frame_has_no_state() {
         // Warna jauh dari ketiga warna state, jadi tidak ada yang menang.
         let got = analyze_frame(vec![argb((120, 20, 20)); 120 * 400], 120, 400).unwrap();
-        assert_eq!(got, vec![-1.0, 0.0, -1.0, -1.0, -1.0, 0.0, 0.0]);
+        assert_eq!(got, vec![-1.0, 0.0, -1.0, -1.0, -1.0, 0.0, 0.0, 0.0]);
     }
 
     #[test]
@@ -652,6 +731,41 @@ mod tests {
         }
         let got = analyze_frame(px, w as i64, h as i64).unwrap();
         assert_eq!(got[0], IDLE as f64);
+    }
+
+    #[test]
+    fn result_panel_detected_from_cream_body() {
+        // Seluruh frame krem: body popup RESULT terbaca, tanpa header profil.
+        let got = analyze_frame(vec![argb((254, 247, 229)); 400 * 180], 400, 180).unwrap();
+        assert_eq!(got[0], RESULT as f64);
+        assert_eq!(got[7], PANEL_RESULT as f64);
+    }
+
+    #[test]
+    fn profile_panel_needs_both_blue_headers() {
+        let (w, h) = (400usize, 180usize);
+        let cal = build_cal(&default_cal());
+        let mut px = vec![argb((254, 247, 229)); w * h];
+        let paint = |px: &mut Vec<i64>, roi: [f32; 4]| {
+            let left = (roi[0] * w as f32) as usize;
+            let top = (roi[1] * h as f32) as usize;
+            let right = (roi[2] * w as f32) as usize;
+            let bottom = (roi[3] * h as f32) as usize;
+            for y in top..bottom {
+                for x in left..right {
+                    px[y * w + x] = argb((11, 108, 208));
+                }
+            }
+        };
+        // Satu sisi biru belum cukup: harus dua-duanya.
+        paint(&mut px, cal.profile_header_left);
+        let one = analyze_frame(px.clone(), w as i64, h as i64).unwrap();
+        assert_eq!(one[7], PANEL_RESULT as f64);
+
+        paint(&mut px, cal.profile_header_right);
+        let profile = analyze_frame(px, w as i64, h as i64).unwrap();
+        assert_eq!(profile[0], -1.0);
+        assert_eq!(profile[7], PANEL_PROFILE as f64);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 package com.fishbot.vision
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -50,6 +51,22 @@ class DetectorTest {
     @Test
     fun detectsRareResultPopup() {
         assertEquals(GameState.RESULT, detector.detectState(frame("RESULT_RARE")))
+    }
+
+    @Test
+    fun resultPanelClassifiedAsResult() {
+        assertEquals(PanelKind.RESULT, detector.detectPanel(frame("RESULT")))
+        assertEquals(PanelKind.RESULT, detector.detectPanel(frame("RESULT_RARE")))
+        assertTrue(detector.isResultPopup(frame("RESULT_RARE")))
+        assertEquals(PanelKind.NONE, detector.detectPanel(frame("IDLE")))
+    }
+
+    @Test
+    fun profilePanelIsNotResultOrIdle() {
+        val frame = frame("PROFILE")
+        assertEquals(PanelKind.PROFILE, detector.detectPanel(frame))
+        assertFalse(detector.isResultPopup(frame))
+        assertNull(detector.detectState(frame))
     }
 
     @Test

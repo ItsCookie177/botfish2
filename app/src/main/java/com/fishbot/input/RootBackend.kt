@@ -11,6 +11,7 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Root backend: keeps one root shell writing raw input_event batches into the
@@ -60,6 +61,25 @@ class RootBackend private constructor(
         Log.i(TAG, "root TAP screen=$x,$y raw=$rx,$ry")
         return at
     }
+
+    override fun tapTracked(x: Float, y: Float, holdMs: Long): Long {
+        val (rx, ry) = mapToRaw(x, y)
+        val at = SystemClock.elapsedRealtimeNanos()
+        var upSeq = 0L
+        synchronized(encoder) {
+            writer.enqueue(encoder.down(rx, ry))
+            upSeq = writer.enqueue(encoder.up(), holdMs)
+        }
+        Log.i(
+            TAG,
+            "root TAP screen=$x,$y raw=$rx,$ry token=$upSeq " +
+                "queue=${(SystemClock.elapsedRealtimeNanos() - at) / 1_000_000}ms",
+        )
+        return upSeq
+    }
+
+    override fun isTapComplete(token: Long): Boolean =
+        token <= 0L || writer.isComplete(token)
 
     override fun close() {
         writer.stop()
@@ -123,6 +143,7 @@ class RootBackend private constructor(
 private class RootEventWriter(private val device: TouchDeviceInfo) {
 
     private data class Batch(
+        val seq: Long,
         val data: ByteArray,
         val delayMs: Long = 0,
         val stop: Boolean = false,
@@ -130,6 +151,8 @@ private class RootEventWriter(private val device: TouchDeviceInfo) {
 
     private val queue = LinkedBlockingQueue<Batch>()
     private val ready = CountDownLatch(1)
+    private val nextSeq = AtomicLong(0L)
+    private val completedSeq = AtomicLong(0L)
 
     @Volatile
     private var failure: String? = null
@@ -171,9 +194,20 @@ private class RootEventWriter(private val device: TouchDeviceInfo) {
                         while (true) {
                             val batch = queue.take()
                             if (batch.stop) break
-                            if (batch.delayMs > 0) Thread.sleep(batch.delayMs)
-                            stdin.write(batch.data)
-                            stdin.flush()
+                            try {
+                                if (batch.delayMs > 0) Thread.sleep(batch.delayMs)
+                                stdin.write(batch.data)
+                                stdin.flush()
+                                if (batch.seq > 0L) {
+                                    completedSeq.accumulateAndGet(batch.seq) { current, update ->
+                                        if (current > update) current else update
+                                    }
+                                }
+                            } catch (t: Throwable) {
+                                failure = t.message ?: t.javaClass.simpleName
+                                Log.e("FishBot", "root writer gagal: ${failure}", t)
+                                break
+                            }
                         }
                     }
                 })
@@ -189,11 +223,16 @@ private class RootEventWriter(private val device: TouchDeviceInfo) {
         failure?.let { throw IOException(it) }
     }
 
-    fun enqueue(data: ByteArray, delayMs: Long = 0) {
-        queue.put(Batch(data, delayMs))
+    fun enqueue(data: ByteArray, delayMs: Long = 0): Long {
+        val seq = nextSeq.incrementAndGet()
+        queue.put(Batch(seq, data, delayMs))
+        return seq
     }
 
+    fun isComplete(token: Long): Boolean =
+        failure != null || completedSeq.get() >= token
+
     fun stop() {
-        queue.offer(Batch(ByteArray(0), stop = true))
+        queue.offer(Batch(0L, ByteArray(0), stop = true))
     }
 }

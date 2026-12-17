@@ -17,5 +17,14 @@ interface InputBackend : AutoCloseable {
     /** Tap with an explicit hold duration; backends may ignore it. */
     fun tap(x: Float, y: Float, holdMs: Long): Long = tap(x, y)
 
+    /**
+     * Queue a tap and return a completion token untuk [isTapComplete].
+     * Token `0` berarti backend tidak melacak ACK (dianggap selesai).
+     */
+    fun tapTracked(x: Float, y: Float, holdMs: Long = 40L): Long = 0L
+
+    /** True setelah event UP untuk token ini benar-benar dikirim ke sistem. */
+    fun isTapComplete(token: Long): Boolean = true
+
     override fun close()
 }

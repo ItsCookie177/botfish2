@@ -1,6 +1,7 @@
 package com.fishbot.control
 
 import com.fishbot.vision.GameState
+import com.fishbot.vision.PanelKind
 
 enum class AutoAction { TAP_BUTTON, TAP_POPUP, STOP }
 
@@ -28,6 +29,9 @@ class AutoFisher(
     private var lastTapAt = -1L
     private var recoveries = 0
     private var biteTapped = false
+    private var resultTapPending = false
+    private var resultTapAckedAt = -1L
+    private var resultVerifiedAfterAck = false
 
     var stopped = false
         private set
@@ -37,6 +41,7 @@ class AutoFisher(
         bite: Boolean,
         now: Long,
         features: AutoFeatures = AutoFeatures(),
+        panel: PanelKind = PanelKind.NONE,
     ): Decision {
         if (stopped) return Decision()
         if (detected == null) return Decision()
@@ -47,6 +52,9 @@ class AutoFisher(
             enteredAt = now
             lastTapAt = -1L
             recoveries = 0
+            resultTapPending = false
+            resultTapAckedAt = -1L
+            resultVerifiedAfterAck = false
             if (detected == GameState.WAITING || detected == GameState.IDLE ||
                 detected == GameState.RESULT
             ) {
@@ -104,20 +112,53 @@ class AutoFisher(
 
             GameState.RESULT -> {
                 if (!features.tutup) return Decision()
+                // State stabilized bisa masih RESULT beberapa frame setelah popup
+                // hilang. Tap hanya boleh saat panel RESULT ada di frame terbaru.
+                if (panel != PanelKind.RESULT) return Decision()
+                if (resultTapPending) return Decision()
                 if (lastTapAt < 0) {
                     if (now - enteredAt < resultDelayMs) return Decision()
-                } else if (now - lastTapAt < resultRetryMs) {
-                    return Decision()
-                }
-                if (lastTapAt >= 0 && features.antiStuck) {
-                    recoveries++
-                    if (recoveries > maxRecoveries) return stop("popup RESULT tidak hilang")
+                } else {
+                    // Satu tap dulu, tunggu ACK backend, lalu pastikan frame
+                    // pasca-ACK masih menunjukkan panel RESULT sebelum retry.
+                    if (resultTapAckedAt < 0) return Decision()
+                    if (!resultVerifiedAfterAck) {
+                        // ACK bisa terdeteksi di frame yang sama dengan update;
+                        // jangan anggap frame itu verifikasi pasca-ACK.
+                        if (now <= resultTapAckedAt) return Decision()
+                        resultVerifiedAfterAck = true
+                        return Decision()
+                    }
+                    if (now - resultTapAckedAt < resultRetryMs) return Decision()
+                    if (features.antiStuck) {
+                        recoveries++
+                        if (recoveries > maxRecoveries) return stop("popup RESULT tidak hilang")
+                    }
                 }
                 lastTapAt = now
+                resultTapPending = true
+                resultTapAckedAt = -1L
+                resultVerifiedAfterAck = false
                 return Decision(AutoAction.TAP_POPUP)
             }
         }
         return Decision()
+    }
+
+    /** Dipanggil service setelah event UP tap popup benar-benar terkirim. */
+    fun onPopupTapAcked(now: Long) {
+        if (!resultTapPending) return
+        resultTapPending = false
+        resultTapAckedAt = now
+        resultVerifiedAfterAck = false
+    }
+
+    /** Tap gagal di-queue: beri backoff retry yang sama seperti ACK. */
+    fun onPopupTapFailed(now: Long) {
+        if (!resultTapPending) return
+        resultTapPending = false
+        resultTapAckedAt = now
+        resultVerifiedAfterAck = false
     }
 
     fun reset() {
@@ -126,6 +167,9 @@ class AutoFisher(
         lastTapAt = -1L
         recoveries = 0
         biteTapped = false
+        resultTapPending = false
+        resultTapAckedAt = -1L
+        resultVerifiedAfterAck = false
         stopped = false
     }
 

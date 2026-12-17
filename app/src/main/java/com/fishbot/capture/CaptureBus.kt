@@ -6,11 +6,13 @@ import com.fishbot.vision.ExcludedBigBite
 import com.fishbot.vision.Frame
 import com.fishbot.vision.GameState
 import com.fishbot.vision.NormPoint
+import com.fishbot.vision.PanelKind
 
 /** Latest detection snapshot shared with the preview UI / overlay HUD. */
 data class PreviewData(
     val frame: Frame,
     val rawState: GameState?,
+    val panel: PanelKind = PanelKind.NONE,
     val state: GameState?,
     val bar: BarReading?,
     val castFill: Float?,

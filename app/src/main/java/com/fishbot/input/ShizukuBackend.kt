@@ -14,6 +14,7 @@ import rikka.shizuku.SystemServiceHelper
 import java.lang.reflect.Method
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Shizuku backend: injects MotionEvents through InputManager via the Shizuku
@@ -40,6 +41,9 @@ class ShizukuBackend private constructor() : InputBackend {
 
     @Volatile
     private var downTime = 0L
+
+    private val nextToken = AtomicLong(0L)
+    private val completedToken = AtomicLong(0L)
 
     init {
         HiddenApiBypass.addHiddenApiExemptions("")
@@ -81,18 +85,40 @@ class ShizukuBackend private constructor() : InputBackend {
 
     override fun tap(x: Float, y: Float, holdMs: Long): Long {
         val at = SystemClock.elapsedRealtimeNanos()
+        enqueueTap(x, y, holdMs, at, token = 0L)
+        return at
+    }
+
+    override fun tapTracked(x: Float, y: Float, holdMs: Long): Long {
+        val token = nextToken.incrementAndGet()
+        val at = SystemClock.elapsedRealtimeNanos()
+        enqueueTap(x, y, holdMs, at, token)
+        return token
+    }
+
+    override fun isTapComplete(token: Long): Boolean =
+        token <= 0L || completedToken.get() >= token
+
+    private fun enqueueTap(x: Float, y: Float, holdMs: Long, queuedAt: Long, token: Long) {
         executor.execute {
             val start = SystemClock.uptimeMillis()
             lastDownX = x
             lastDownY = y
             downTime = start
-            inject(MotionEvent.ACTION_DOWN, x, y, start)
-            Thread.sleep(holdMs)
-            inject(MotionEvent.ACTION_UP, x, y, SystemClock.uptimeMillis())
-            downTime = 0L
-            Log.i(TAG, "shizuku TAP $x,$y")
+            try {
+                inject(MotionEvent.ACTION_DOWN, x, y, start)
+                Thread.sleep(holdMs)
+                inject(MotionEvent.ACTION_UP, x, y, SystemClock.uptimeMillis())
+                Log.i(
+                    TAG,
+                    "shizuku TAP $x,$y token=$token " +
+                        "send=${(SystemClock.elapsedRealtimeNanos() - queuedAt) / 1_000_000}ms",
+                )
+            } finally {
+                downTime = 0L
+                if (token > 0L) completedToken.accumulateAndGet(token) { current, update -> if (current > update) current else update }
+            }
         }
-        return at
     }
 
     override fun close() {
