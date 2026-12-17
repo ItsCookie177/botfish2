@@ -4,8 +4,11 @@ enum class BigBiteResponse { STOP_AND_ALERT, TAP_THEN_STOP }
 
 /** All tunables for the big-fish (epic+) tap button, in one place. */
 object BigBiteTuning {
-    /** Default: big fish cannot be finished by the bot, so stop and alert. */
-    val BIG_BITE_ACTION: BigBiteResponse = BigBiteResponse.STOP_AND_ALERT
+    /**
+     * Default: deteksi ikon big fish -> ketuk di tengah ikon (konfirmasi 2
+     * frame, retry tiap 500 ms maks 3x) -> setelah ikon hilang baru stop.
+     */
+    val BIG_BITE_ACTION: BigBiteResponse = BigBiteResponse.TAP_THEN_STOP
 
     // Detector: 4x downscale on both axes, one pass over the RGBA buffer.
     const val SAMPLE_STEP = 4
@@ -27,12 +30,13 @@ object BigBiteTuning {
     const val FRAME_ASPECT_WARN = 16f / 9f
     const val FRAME_ASPECT_TOLERANCE = 0.02f
 
-    // Scheduler: button lives ~1 s, keep the whole retry chain under 900 ms.
+    // Scheduler: button lives ~1 s. Confirm 2 frame berturut-turut sebelum
+    // ketuk pertama, cek ulang tiap 500 ms, maksimal 3 percobaan.
     const val CONFIRM_FRAMES = 2
     const val GONE_AREA_FRACTION = 0.30f
-    const val RETRY_DELAY_MS = 150L
+    const val RETRY_DELAY_MS = 500L
     const val MAX_ATTEMPTS = 3
-    const val TOTAL_BUDGET_MS = 900L
+    const val TOTAL_BUDGET_MS = 3_000L
 
     // Tap jitter/hold.
     const val TAP_JITTER_FRACTION = 0.10f

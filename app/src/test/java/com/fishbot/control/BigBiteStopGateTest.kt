@@ -7,8 +7,8 @@ import org.junit.Test
 
 class BigBiteStopGateTest {
     @Test
-    fun defaultModeIsStopAndAlert() {
-        assertEquals(BigBiteResponse.STOP_AND_ALERT, BigBiteTuning.BIG_BITE_ACTION)
+    fun defaultModeIsTapThenStop() {
+        assertEquals(BigBiteResponse.TAP_THEN_STOP, BigBiteTuning.BIG_BITE_ACTION)
     }
 
     @Test

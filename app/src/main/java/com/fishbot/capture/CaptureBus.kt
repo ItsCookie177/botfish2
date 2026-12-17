@@ -33,4 +33,6 @@ object CaptureBus {
     val analysisPaused = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** Bot tetap jalan saat menu terbuka; analisis diturunkan prioritasnya. */
     val analysisLowPriority = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** Rantai tap big bite aktif: overlay harus tidak menutupi/menelan tap. */
+    val bigBiteTapping = kotlinx.coroutines.flow.MutableStateFlow(false)
 }

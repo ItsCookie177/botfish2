@@ -57,6 +57,7 @@ import com.fishbot.vision.BigBiteCandidate
 import com.fishbot.vision.Calibration
 import com.fishbot.vision.Detector
 import com.fishbot.vision.Frame
+import com.fishbot.vision.FrameMap
 import com.fishbot.vision.FrameVisionNative
 import com.fishbot.vision.FrameVisionPure
 import com.fishbot.vision.GameState
@@ -91,6 +92,8 @@ class CaptureService : Service(), CaptureEngine.Listener {
     private val bagChecks = BagCheckScheduler()
     private val bigBiteScheduler = BigBiteScheduler()
     private val bigBiteStopGate = BigBiteStopGate()
+    private var lastBigBiteFramePoint: Pair<Float, Float>? = null
+    private var lastBigBiteScreenPoint: Pair<Float, Float>? = null
     private val castPlanner = CastPlanner()
     private val castLearningStore by lazy { CastLearningStore(this) }
     private val releasePrefs by lazy { ReleasePrefs(this) }
@@ -221,6 +224,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
         releaseCast(BackendManager.current(), SystemClock.uptimeMillis())
         debugSaver?.close()
         debugSaver = null
+        setBigBiteTapping(false)
         CaptureBus.auto.value = "auto: berhenti"
         val current = engine
         engine = null
@@ -313,6 +317,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
             autoFisher.reset()
             bagChecks.reset()
             bigBiteScheduler.reset()
+            setBigBiteTapping(false)
             hudBaseline = null
             releaseHold()
             releaseCast(BackendManager.current(), now)
@@ -394,6 +399,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
         var bigBiteStopped = false
         if (!bigBiteEnabled) {
             if (bigBiteScheduler.active) bigBiteScheduler.reset()
+            setBigBiteTapping(false)
         } else if (BigBiteTuning.BIG_BITE_ACTION == BigBiteResponse.STOP_AND_ALERT) {
             if (!bigBiteStopGate.handled && bigBite != null && state == GameState.WAITING) {
                 stopForBigBite(now, nowRealtime)
@@ -401,9 +407,19 @@ class CaptureService : Service(), CaptureEngine.Listener {
             }
         } else {
             when (bigBiteScheduler.onFrame(now, bigBite, bar != null, state == GameState.WAITING)) {
+                BigBiteAction.PREPARE -> {
+                    // Ikon terlihat: hentikan aksi lain dan lepas sentuhan yang
+                    // masih ditahan sebelum tap pertama di frame berikutnya.
+                    lastBigBiteFramePoint = null
+                    lastBigBiteScreenPoint = null
+                    setBigBiteTapping(true)
+                    releaseHold()
+                    releaseCast(BackendManager.current(), now, tapIfNeeded = false)
+                    logBigBitePrepare(bigBiteScheduler.tapCandidate)
+                }
                 BigBiteAction.TAP -> {
-                    if (!tapBigBite(frame, bigBiteScheduler.tapCandidate, now, features)) {
-                        logBigBiteResult("tap_failed", now)
+                    if (!tapBigBite(bigBiteScheduler.tapCandidate, now, features)) {
+                        logBigBiteResult("failed", now)
                         stopForBigBite(now, nowRealtime)
                         bigBiteStopped = true
                     }
@@ -414,7 +430,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
                     bigBiteStopped = true
                 }
                 BigBiteAction.FAILED -> {
-                    logBigBiteResult("tap_failed", now)
+                    logBigBiteResult("failed", now)
                     stopForBigBite(now, nowRealtime)
                     bigBiteStopped = true
                 }
@@ -440,20 +456,21 @@ class CaptureService : Service(), CaptureEngine.Listener {
         engine?.setBigBiteDebug(BuildConfig.DEBUG && features.debug)
 
         val bite = orange && lastNonOrange == GameState.WAITING
+        val bigBiteBusy = bigBiteStopped || bigBiteScheduler.active
         val autoBite = bite && !bigBiteScheduler.active
-        val autoTapped = running && !bagStopped && !bagChecks.pending &&
+        val autoTapped = running && !bagStopped && !bigBiteBusy && !bagChecks.pending &&
             driveAuto(state, autoBite, now, tsMs, features)
         if (!(autoTapped && state == GameState.MINIGAME)) {
-            if (running && !bagStopped && features.minigame && features.mode.minigame) {
+            if (running && !bagStopped && !bigBiteBusy && features.minigame && features.mode.minigame) {
                 driveController(state, bar, now, tsMs)
             } else {
                 driveController(null, null, now, tsMs)
             }
         }
-        if (running && !bagStopped && features.lempar && features.mode.cast) {
+        if (running && !bagStopped && !bigBiteBusy && features.lempar && features.mode.cast) {
             driveCast(state, castFill, now, tsMs, castRatio, castFullRows)
         } else if (castActive) {
-            releaseCast(BackendManager.current(), now)
+            releaseCast(BackendManager.current(), now, tapIfNeeded = !bigBiteBusy)
             castActive = false
         }
         if (BuildConfig.DEBUG && features.debug && running && !bagStopped) {
@@ -970,8 +987,27 @@ class CaptureService : Service(), CaptureEngine.Listener {
         return size
     }
 
+    private fun setBigBiteTapping(active: Boolean) {
+        if (CaptureBus.bigBiteTapping.value != active) CaptureBus.bigBiteTapping.value = active
+    }
+
+    private fun logBigBitePrepare(candidate: BigBiteCandidate?) {
+        candidate ?: return
+        Log.i(
+            TAG,
+            "big_bite_detect frame_center=%.1f,%.1f frame=${candidate.frameWidth}x${candidate.frameHeight} " +
+                "size=${candidate.widthPx}x${candidate.heightPx} confirm=${BigBiteTuning.CONFIRM_FRAMES}f".format(
+                    candidate.centerX,
+                    candidate.centerY,
+                ),
+        )
+    }
+
+    /**
+     * Ketuk pusat ikon big bite. Koordinat frame (hasil downscale MediaProjection)
+     * dipetakan ke koordinat layar asli lewat [FrameMap]; posisi tidak di-hardcode.
+     */
     private fun tapBigBite(
-        frame: Frame,
         candidate: BigBiteCandidate?,
         now: Long,
         features: AutoFeatures,
@@ -980,28 +1016,67 @@ class CaptureService : Service(), CaptureEngine.Listener {
         val size = screenSize()
         if (candidate == null || backend == null || size == null) {
             bigBiteScheduler.onTapFailed(now)
+            Log.w(
+                TAG,
+                "big_bite_tap attempt=${bigBiteScheduler.attempts} gagal: " +
+                    "kandidat=${candidate != null} backend=${backend != null} layar=${size != null}",
+            )
             return false
         }
-        val scaleX = (size.x - 1).toFloat() / frame.width
-        val scaleY = (size.y - 1).toFloat() / frame.height
-        val radius = candidate.widthPx * 0.5f * scaleX * BigBiteTuning.TAP_JITTER_FRACTION
-        val x = candidate.centerX * scaleX + (Random.nextFloat() * 2f - 1f) * radius
-        val y = candidate.centerY * scaleY + (Random.nextFloat() * 2f - 1f) * radius
+        // Frame sudah upright (CaptureEngine recreate virtual display saat rotasi)
+        // dan mencakup layar penuh, jadi origin ROI = 0.
+        val map = FrameMap(
+            frameWidth = candidate.frameWidth,
+            frameHeight = candidate.frameHeight,
+            screenWidth = size.x,
+            screenHeight = size.y,
+        )
+        if (!map.usable) {
+            bigBiteScheduler.onTapFailed(now)
+            Log.w(
+                TAG,
+                "big_bite_tap attempt=${bigBiteScheduler.attempts} gagal: frame " +
+                    "${candidate.frameWidth}x${candidate.frameHeight} tidak cocok layar ${size.x}x${size.y}",
+            )
+            return false
+        }
+        val radius = candidate.widthPx * 0.5f * BigBiteTuning.TAP_JITTER_FRACTION
+        val jitterX = (Random.nextFloat() * 2f - 1f) * radius
+        val jitterY = (Random.nextFloat() * 2f - 1f) * radius
+        val x = map.toScreenX(candidate.centerX + jitterX)
+        val y = map.toScreenY(candidate.centerY + jitterY)
         val hold = Random.nextLong(BigBiteTuning.TAP_HOLD_MIN_MS, BigBiteTuning.TAP_HOLD_MAX_MS + 1)
         val at = SystemClock.elapsedRealtimeNanos()
         try {
             backend.tap(x, y, hold)
         } catch (t: Throwable) {
             bigBiteScheduler.onTapFailed(now)
-            Log.e(TAG, "big_bite inject gagal: ${t.message}", t)
+            Log.e(
+                TAG,
+                "big_bite_tap attempt=${bigBiteScheduler.attempts} gagal inject: ${t.message}",
+                t,
+            )
             return false
         }
+        lastBigBiteFramePoint = candidate.centerX to candidate.centerY
+        lastBigBiteScreenPoint = x to y
+        Log.i(
+            TAG,
+            "big_bite_tap attempt=${bigBiteScheduler.attempts} " +
+                "frame=%.1f,%.1f screen=%.1f,%.1f scale=%.3f,%.3f hold=${hold}ms".format(
+                    candidate.centerX,
+                    candidate.centerY,
+                    x,
+                    y,
+                    map.scaleX,
+                    map.scaleY,
+                ),
+        )
         if (BuildConfig.DEBUG && features.debug) {
             Log.d(
                 TAG,
-                "big_bite_tap center=%.1f%%,%.1f%% size=%.1f%% hue=${candidate.medianHue} " +
+                "big_bite_tap detail center=%.1f%%,%.1f%% size=%.1f%% hue=${candidate.medianHue} " +
                     "rgb=${candidate.avgR}/${candidate.avgG}/${candidate.avgB} " +
-                    "attempt=${bigBiteScheduler.attempts} hold=${hold}ms " +
                     "inject=${(SystemClock.elapsedRealtimeNanos() - at) / 1_000_000f}ms",
             )
         }
@@ -1015,6 +1090,8 @@ class CaptureService : Service(), CaptureEngine.Listener {
      */
     private fun stopForBigBite(now: Long, nowRealtime: Long) {
         if (!bigBiteStopGate.claim()) return
+        val event = bigBiteScheduler.lastEvent
+        setBigBiteTapping(false)
         notifyBigBite()
         vibrateBigBite()
         val backend = BackendManager.current()
@@ -1033,7 +1110,11 @@ class CaptureService : Service(), CaptureEngine.Listener {
         bigBiteScheduler.reset()
         CaptureBus.auto.value = "auto: ikan besar, bot OFF"
         updateNotification("Ikan besar, bot OFF")
-        Log.w(TAG, "big bite: bot OFF, tarik manual")
+        Log.w(
+            TAG,
+            "big bite: bot OFF result=${event?.reason ?: "success"} " +
+                "attempts=${event?.attempts ?: 0}",
+        )
     }
 
     private fun notifyBigBite() {
@@ -1064,16 +1145,25 @@ class CaptureService : Service(), CaptureEngine.Listener {
     }
 
     private fun logBigBiteResult(kind: String, now: Long) {
-        if (!BuildConfig.DEBUG) return
-        val event = bigBiteScheduler.lastEvent ?: return
-        val hud = hudBaseline?.let { "hud=%.1f".format(it) } ?: "hud=-"
-        val hudNow = hudSignature(CaptureBus.preview.value?.frame)?.let { "%.1f".format(it) }
-        Log.d(
+        val event = bigBiteScheduler.lastEvent
+        val framePoint = lastBigBiteFramePoint
+        val screenPoint = lastBigBiteScreenPoint
+        Log.i(
             TAG,
-            "big_bite_$kind reason=${event.reason} attempts=${event.attempts} " +
-                "age=${event.ageMs}ms $hud->${hudNow ?: "-"} " +
-                "fps=%.1f".format(fpsMedian()),
+            "big_bite_result=$kind reason=${event?.reason ?: "-"} " +
+                "attempts=${event?.attempts ?: bigBiteScheduler.attempts} " +
+                "age=${event?.ageMs ?: (now - bigBiteScheduler.firstSeenAt)}ms " +
+                "frame=${framePoint?.let { "%.1f,%.1f".format(it.first, it.second) } ?: "-"} " +
+                "screen=${screenPoint?.let { "%.1f,%.1f".format(it.first, it.second) } ?: "-"}",
         )
+        if (BuildConfig.DEBUG) {
+            val hud = hudBaseline?.let { "hud=%.1f".format(it) } ?: "hud=-"
+            val hudNow = hudSignature(CaptureBus.preview.value?.frame)?.let { "%.1f".format(it) }
+            Log.d(
+                TAG,
+                "big_bite_$kind $hud->${hudNow ?: "-"} fps=%.1f".format(fpsMedian()),
+            )
+        }
     }
 
     private fun hudSignature(frame: Frame?): Float? {

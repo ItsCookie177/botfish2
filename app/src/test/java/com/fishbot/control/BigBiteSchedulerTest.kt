@@ -3,6 +3,7 @@ package com.fishbot.control
 import com.fishbot.vision.BigBiteCandidate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,10 +23,26 @@ class BigBiteSchedulerTest {
     )
 
     @Test
-    fun tapsImmediatelyOnFirstFrame() {
+    fun preparesFirstThenTapsOnSecondConsecutiveFrame() {
         val scheduler = BigBiteScheduler()
-        assertEquals(BigBiteAction.TAP, scheduler.onFrame(1_000, candidate, false, true))
+        assertEquals(BigBiteAction.PREPARE, scheduler.onFrame(1_000, candidate, false, true))
         assertTrue(scheduler.active)
+        assertEquals(0, scheduler.attempts)
+
+        assertEquals(BigBiteAction.TAP, scheduler.onFrame(1_016, candidate, false, true))
+        assertTrue(scheduler.active)
+        assertEquals(1, scheduler.attempts)
+    }
+
+    @Test
+    fun nonConsecutiveDetectionDoesNotTap() {
+        val scheduler = BigBiteScheduler()
+        assertEquals(BigBiteAction.PREPARE, scheduler.onFrame(1_000, candidate, false, true))
+        assertEquals(BigBiteAction.NONE, scheduler.onFrame(1_016, null, false, true))
+        // Deteksi baru setelah putus tidak dihitung frame berurutan.
+        assertEquals(BigBiteAction.NONE, scheduler.onFrame(1_032, candidate, false, true))
+        assertEquals(0, scheduler.attempts)
+        assertEquals(BigBiteAction.TAP, scheduler.onFrame(1_048, candidate, false, true))
         assertEquals(1, scheduler.attempts)
     }
 
@@ -33,31 +50,50 @@ class BigBiteSchedulerTest {
     fun succeedsWhenBarAppears() {
         val scheduler = BigBiteScheduler()
         scheduler.onFrame(1_000, candidate, false, true)
-        assertEquals(BigBiteAction.SUCCESS, scheduler.onFrame(1_016, candidate, true, true))
+        scheduler.onFrame(1_016, candidate, false, true)
+        assertEquals(BigBiteAction.SUCCESS, scheduler.onFrame(1_032, candidate, true, true))
         assertFalse(scheduler.active)
-        assertEquals(16L, scheduler.lastEvent?.ageMs)
+        assertEquals(32L, scheduler.lastEvent?.ageMs)
         assertEquals("bar", scheduler.lastEvent?.reason)
+        assertEquals(1, scheduler.lastEvent?.attempts)
     }
 
     @Test
-    fun oneFrameButtonSucceedsWhenGone() {
+    fun iconGoneForTwoFramesSucceeds() {
         val scheduler = BigBiteScheduler()
-        scheduler.onFrame(1_000, candidate, false, true)
-        assertEquals(BigBiteAction.NONE, scheduler.onFrame(1_016, null, false, true))
-        assertEquals(BigBiteAction.SUCCESS, scheduler.onFrame(1_032, null, false, true))
+        assertEquals(BigBiteAction.PREPARE, scheduler.onFrame(1_000, candidate, false, true))
+        assertEquals(BigBiteAction.TAP, scheduler.onFrame(1_016, candidate, false, true))
+        assertEquals(BigBiteAction.NONE, scheduler.onFrame(1_032, null, false, true))
+        assertEquals(BigBiteAction.SUCCESS, scheduler.onFrame(1_048, null, false, true))
         assertEquals("gone", scheduler.lastEvent?.reason)
     }
 
     @Test
-    fun retriesEvery150msAndStopsAfterThreeAttempts() {
+    fun retriesEvery500msAtLatestPosition() {
         val scheduler = BigBiteScheduler()
-        assertEquals(BigBiteAction.TAP, scheduler.onFrame(1_000, candidate, false, true))
-        assertEquals(BigBiteAction.NONE, scheduler.onFrame(1_100, candidate, false, true))
-        assertEquals(BigBiteAction.TAP, scheduler.onFrame(1_150, candidate, false, true))
-        assertEquals(BigBiteAction.NONE, scheduler.onFrame(1_200, candidate, false, true))
-        assertEquals(BigBiteAction.TAP, scheduler.onFrame(1_300, candidate, false, true))
-        assertEquals(BigBiteAction.NONE, scheduler.onFrame(1_400, candidate, false, true))
-        assertEquals(BigBiteAction.FAILED, scheduler.onFrame(1_450, candidate, false, true))
+        assertEquals(BigBiteAction.PREPARE, scheduler.onFrame(1_000, candidate, false, true))
+        assertEquals(BigBiteAction.TAP, scheduler.onFrame(1_016, candidate, false, true))
+        assertEquals(candidate, scheduler.tapCandidate)
+
+        val moved = candidate.copy(centerX = 900f, centerY = 400f)
+        assertEquals(BigBiteAction.NONE, scheduler.onFrame(1_100, moved, false, true))
+        assertEquals(BigBiteAction.NONE, scheduler.onFrame(1_500, moved, false, true))
+        assertSame(moved, scheduler.tapCandidate)
+        assertEquals(BigBiteAction.TAP, scheduler.onFrame(1_516, moved, false, true))
+        assertEquals(2, scheduler.attempts)
+        assertSame(moved, scheduler.tapCandidate)
+    }
+
+    @Test
+    fun stopsAfterThreeAttempts() {
+        val scheduler = BigBiteScheduler()
+        assertEquals(BigBiteAction.PREPARE, scheduler.onFrame(1_000, candidate, false, true))
+        assertEquals(BigBiteAction.TAP, scheduler.onFrame(1_016, candidate, false, true))
+        assertEquals(BigBiteAction.TAP, scheduler.onFrame(1_516, candidate, false, true))
+        assertEquals(BigBiteAction.TAP, scheduler.onFrame(2_016, candidate, false, true))
+        assertEquals(3, scheduler.attempts)
+        assertEquals(BigBiteAction.NONE, scheduler.onFrame(2_400, candidate, false, true))
+        assertEquals(BigBiteAction.FAILED, scheduler.onFrame(2_516, candidate, false, true))
         assertFalse(scheduler.active)
         assertEquals(3, scheduler.lastEvent?.attempts)
         assertEquals("3 attempts", scheduler.lastEvent?.reason)
@@ -67,36 +103,45 @@ class BigBiteSchedulerTest {
     fun smallButtonCountsAsGone() {
         val scheduler = BigBiteScheduler()
         scheduler.onFrame(1_000, candidate, false, true)
+        scheduler.onFrame(1_016, candidate, false, true)
         val tiny = candidate.copy(areaPx = 1_000)
-        assertEquals(BigBiteAction.NONE, scheduler.onFrame(1_016, tiny, false, true))
-        assertEquals(BigBiteAction.SUCCESS, scheduler.onFrame(1_032, tiny, false, true))
+        assertEquals(BigBiteAction.NONE, scheduler.onFrame(1_032, tiny, false, true))
+        assertEquals(BigBiteAction.SUCCESS, scheduler.onFrame(1_048, tiny, false, true))
     }
 
     @Test
-    fun leavingWaitingWithoutBarFails() {
+    fun keepsRetryingWhileIconStillVisibleEvenIfWaitingFlagDrops() {
         val scheduler = BigBiteScheduler()
         scheduler.onFrame(1_000, candidate, false, true)
-        assertEquals(BigBiteAction.FAILED, scheduler.onFrame(1_016, candidate, false, false))
-        assertEquals("state", scheduler.lastEvent?.reason)
+        scheduler.onFrame(1_016, candidate, false, true)
+        assertEquals(BigBiteAction.NONE, scheduler.onFrame(1_100, candidate, false, false))
+        assertEquals(BigBiteAction.TAP, scheduler.onFrame(1_516, candidate, false, false))
+        assertEquals(2, scheduler.attempts)
     }
 
     @Test
     fun injectionFailureKeepsAge() {
         val scheduler = BigBiteScheduler()
         scheduler.onFrame(1_000, candidate, false, true)
+        scheduler.onFrame(1_016, candidate, false, true)
         scheduler.onTapFailed(1_020)
         assertFalse(scheduler.active)
         assertEquals("inject", scheduler.lastEvent?.reason)
         assertEquals(20L, scheduler.lastEvent?.ageMs)
+        assertEquals(1, scheduler.lastEvent?.attempts)
     }
 
     @Test
     fun resetClearsState() {
         val scheduler = BigBiteScheduler()
         scheduler.onFrame(1_000, candidate, false, true)
+        scheduler.onFrame(1_016, candidate, false, true)
         scheduler.reset()
         assertFalse(scheduler.active)
         assertEquals(0, scheduler.attempts)
         assertEquals(null, scheduler.lastEvent)
+        assertEquals(null, scheduler.tapCandidate)
+        // Setelah reset, deteksi pertama kembali mulai dari PREPARE.
+        assertEquals(BigBiteAction.PREPARE, scheduler.onFrame(2_000, candidate, false, true))
     }
 }

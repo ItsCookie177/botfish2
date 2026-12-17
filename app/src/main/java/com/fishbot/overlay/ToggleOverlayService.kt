@@ -117,6 +117,7 @@ class ToggleOverlayService : Service() {
     private var lastStage: GameState? = null
     private var lastBagFull = false
     private var wasCaptureRunning = false
+    private var bigBitePassThrough = false
 
     private val ticker = object : Runnable {
         override fun run() {
@@ -174,6 +175,34 @@ class ToggleOverlayService : Service() {
                 }
                 lastStage = state
             }
+        }
+        scope.launch {
+            CaptureBus.bigBiteTapping.collect { applyBigBitePassThrough(it) }
+        }
+    }
+
+    /**
+     * Saat rantai tap big bite jalan, pil (dan menu kalau terbuka) disembunyikan
+     * dan dibuat tidak bisa menerima sentuhan, supaya ketukan jatuh ke game.
+     */
+    private fun applyBigBitePassThrough(active: Boolean) {
+        if (bigBitePassThrough == active) return
+        bigBitePassThrough = active
+        if (active) {
+            if (phase.value != MenuPhase.Closed) finishMenuImmediately()
+            removeFade()
+            val host = pillHost ?: return
+            val params = pillParams ?: return
+            host.visibility = View.GONE
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            runCatching { windowManager.updateViewLayout(host, params) }
+        } else {
+            val host = pillHost ?: return
+            val params = pillParams ?: return
+            host.visibility = View.VISIBLE
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            runCatching { windowManager.updateViewLayout(host, params) }
+            scheduleFade()
         }
     }
 
