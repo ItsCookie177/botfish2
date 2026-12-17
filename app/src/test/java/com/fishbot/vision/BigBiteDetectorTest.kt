@@ -10,6 +10,7 @@ import java.io.BufferedInputStream
 import java.io.DataInputStream
 import java.nio.ByteBuffer
 import java.util.zip.GZIPInputStream
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 class BigBiteDetectorTest {
@@ -42,6 +43,42 @@ class BigBiteDetectorTest {
         assertNotNull(large)
         assertEquals(small!!.centerXFrac, large!!.centerXFrac, 0.01f)
         assertEquals(small.centerYFrac, large.centerYFrac, 0.01f)
+    }
+
+    @Test
+    fun findsButtonAtCaptureResolution() {
+        val (buffer, w, h) = load("BIGBITE_BUTTON.argb.gz")
+        val source = buffer.duplicate()
+        val smallWidth = w / 2
+        val smallHeight = h / 2
+        val pixels = IntArray(smallWidth * smallHeight)
+        for (y in 0 until smallHeight) {
+            for (x in 0 until smallWidth) {
+                var r = 0
+                var g = 0
+                var b = 0
+                for (dy in 0..1) {
+                    for (dx in 0..1) {
+                        val p = ((y * 2 + dy) * w + (x * 2 + dx)) * 4
+                        r += source.get(p).toInt() and 0xFF
+                        g += source.get(p + 1).toInt() and 0xFF
+                        b += source.get(p + 2).toInt() and 0xFF
+                    }
+                }
+                pixels[y * smallWidth + x] =
+                    (0xFF shl 24) or ((r / 4) shl 16) or ((g / 4) shl 8) or (b / 4)
+            }
+        }
+        val found = detector.scan(intBuffer(pixels), 4, smallWidth * 4, smallWidth, smallHeight)
+        assertNotNull(found)
+        found!!
+        assertEquals(460f, found.centerX, 8f)
+        assertEquals(172f, found.centerY, 8f)
+    }
+
+    @Test
+    fun orangeBlobWithoutFishIconIsRejected() {
+        assertNull(scanSynthetic(1600, 720, 0.55f, 0.60f, 12f, 1f, withFish = false))
     }
 
     @Test
@@ -96,6 +133,7 @@ class BigBiteDetectorTest {
         cy: Float,
         hue: Float,
         sizeScale: Float,
+        withFish: Boolean = true,
     ): BigBiteCandidate? {
         val pixels = IntArray(w * h) { 0xFF0C1824.toInt() }
         val radius = h * 0.08f * sizeScale
@@ -110,7 +148,55 @@ class BigBiteDetectorTest {
                 if (sqrt(dx * dx + dy * dy) <= radius) pixels[y * w + x] = color
             }
         }
+        if (withFish) paintFish(pixels, w, h, centerX, centerY, radius)
         return detector.scan(intBuffer(pixels), 4, w * 4, w, h)
+    }
+
+    private fun paintFish(pixels: IntArray, w: Int, h: Int, cx: Float, cy: Float, radius: Float) {
+        val (templateWidth, templateHeight, gray) = template()
+        val diameter = radius * 2f
+        val targetWidth = maxOf(
+            8,
+            (diameter * BigBiteTuning.FISH_TEMPLATE_WIDTH_FRAC).roundToInt(),
+        )
+        val targetHeight = maxOf(
+            6,
+            (diameter * BigBiteTuning.FISH_TEMPLATE_HEIGHT_FRAC).roundToInt(),
+        )
+        val left = (cx - targetWidth / 2f).roundToInt()
+        val top = (cy - targetHeight / 2f).roundToInt()
+        for (y in 0 until targetHeight) {
+            val sy = (y + 0.5f) * templateHeight / targetHeight - 0.5f
+            val y0 = sy.toInt().coerceIn(0, templateHeight - 1)
+            val y1 = (y0 + 1).coerceAtMost(templateHeight - 1)
+            val fy = (sy - y0).coerceIn(0f, 1f)
+            for (x in 0 until targetWidth) {
+                val sx = (x + 0.5f) * templateWidth / targetWidth - 0.5f
+                val x0 = sx.toInt().coerceIn(0, templateWidth - 1)
+                val x1 = (x0 + 1).coerceAtMost(templateWidth - 1)
+                val fx = (sx - x0).coerceIn(0f, 1f)
+                val topValue =
+                    gray[y0 * templateWidth + x0] * (1 - fx) + gray[y0 * templateWidth + x1] * fx
+                val bottomValue =
+                    gray[y1 * templateWidth + x0] * (1 - fx) + gray[y1 * templateWidth + x1] * fx
+                val value = (topValue * (1 - fy) + bottomValue * fy).toInt().coerceIn(0, 255)
+                val px = left + x
+                val py = top + y
+                if (px in 0 until w && py in 0 until h) {
+                    pixels[py * w + px] = (0xFF shl 24) or (value shl 16) or (value shl 8) or value
+                }
+            }
+        }
+    }
+
+    private fun template(): Triple<Int, Int, IntArray> {
+        val bytes = javaClass.getResourceAsStream("/big_bite_fish.gray")!!
+            .use { it.readBytes() }
+        val buffer = ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        val width = buffer.int
+        val height = buffer.int
+        val gray = IntArray(width * height) { bytes[8 + it].toInt() and 0xFF }
+        return Triple(width, height, gray)
     }
 
     private fun hsv(h: Float, s: Float, v: Float): Triple<Int, Int, Int> {

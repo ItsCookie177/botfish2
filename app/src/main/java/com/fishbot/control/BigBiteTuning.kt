@@ -27,6 +27,13 @@ object BigBiteTuning {
     const val MIN_ASPECT = 0.85f
     const val MAX_ASPECT = 1.18f
     const val MIN_EXTENT = 0.40f
+    // Content check: template ikon ikan di tengah tombol (rasio terhadap bbox
+    // kandidat + NCC), supaya blob oranye non-tombol tidak ikut lolos.
+    const val FISH_TEMPLATE_WIDTH_FRAC = 0.759f
+    const val FISH_TEMPLATE_HEIGHT_FRAC = 0.50f
+    const val TEMPLATE_SEARCH_FRAC = 0.10f
+    const val TEMPLATE_SAMPLE_MIN_WIDTH = 24
+    const val MIN_TEMPLATE_SCORE = 0.55f
     const val FRAME_ASPECT_WARN = 16f / 9f
     const val FRAME_ASPECT_TOLERANCE = 0.02f
 

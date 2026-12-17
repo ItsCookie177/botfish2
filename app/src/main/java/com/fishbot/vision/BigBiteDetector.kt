@@ -183,6 +183,22 @@ class BigBiteDetector {
                 continue
             }
 
+            val templateScore = BigBiteTemplateMatcher.score(
+                buffer = buffer,
+                pixelStride = pixelStride,
+                rowStride = rowStride,
+                frameWidth = width,
+                frameHeight = height,
+                centerX = centerX,
+                centerY = centerY,
+                widthPx = widthPx,
+                heightPx = heightPx,
+            )
+            if (templateScore < BigBiteTuning.MIN_TEMPLATE_SCORE) {
+                i++
+                continue
+            }
+
             val aspectError = kotlin.math.abs(1f - aspect)
             val areaPx = area * step * step
             if (aspectError < bestAspectError - 0.01f ||

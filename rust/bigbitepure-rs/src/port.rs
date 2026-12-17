@@ -26,6 +26,13 @@ const MAX_WIDTH_FRAC_OF_HEIGHT: f32 = 0.21;
 const MIN_ASPECT: f32 = 0.85;
 const MAX_ASPECT: f32 = 1.18;
 const MIN_EXTENT: f32 = 0.40;
+const FISH_TEMPLATE_WIDTH_FRAC: f32 = 0.759;
+const FISH_TEMPLATE_HEIGHT_FRAC: f32 = 0.50;
+const TEMPLATE_SEARCH_FRAC: f32 = 0.10;
+const TEMPLATE_SAMPLE_MIN_WIDTH: i32 = 24;
+const MIN_TEMPLATE_SCORE: f32 = 0.55;
+const FISH_TEMPLATE_BYTES: &[u8] =
+    include_bytes!("../../../app/src/main/resources/big_bite_fish.gray");
 
 /// Zona HUD yang tidak boleh di-tap (`BigBiteTuning.EXCLUSION_ZONES`).
 const ZONES: [(f32, f32, f32, f32); 7] = [
@@ -251,6 +258,22 @@ impl Scanner {
                 continue;
             }
 
+            let probe = FishProbe {
+                bytes,
+                pixel_stride,
+                row_stride,
+                frame_width: width,
+                frame_height: height,
+                center_x,
+                center_y,
+                width_px,
+                height_px,
+            };
+            if template_score(&probe) < MIN_TEMPLATE_SCORE {
+                i += 1;
+                continue;
+            }
+
             let aspect_error = (1.0f32 - aspect).abs();
             let area_px = area * step * step;
             if aspect_error < best_aspect_error - 0.01
@@ -432,11 +455,200 @@ fn push_chunk(out: &mut Vec<u8>, chunk: [u8; 4], padding: usize) -> Result<(), S
     Ok(())
 }
 
+struct FishTemplate {
+    width: i32,
+    height: i32,
+    gray: Vec<f32>,
+}
+
+impl FishTemplate {
+    fn parse(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() < 8 {
+            return None;
+        }
+        let width = i32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+        let height = i32::from_le_bytes([bytes[4], bytes[5], bytes[6], bytes[7]]);
+        if width <= 0 || height <= 0 {
+            return None;
+        }
+        let (w, h) = (width as usize, height as usize);
+        if bytes.len() < 8 + w * h {
+            return None;
+        }
+        let gray = bytes[8..8 + w * h].iter().map(|&v| v as f32).collect();
+        Some(Self {
+            width,
+            height,
+            gray,
+        })
+    }
+
+    fn resized(&self, target_width: i32, target_height: i32) -> Vec<f32> {
+        if target_width == self.width && target_height == self.height {
+            return self.gray.clone();
+        }
+        let mut out = vec![0.0f32; (target_width * target_height) as usize];
+        for y in 0..target_height {
+            let sy = (y as f32 + 0.5) * self.height as f32 / target_height as f32 - 0.5;
+            let y0 = (sy as i32).clamp(0, self.height - 1);
+            let y1 = (y0 + 1).min(self.height - 1);
+            let fy = (sy - y0 as f32).clamp(0.0, 1.0);
+            for x in 0..target_width {
+                let sx = (x as f32 + 0.5) * self.width as f32 / target_width as f32 - 0.5;
+                let x0 = (sx as i32).clamp(0, self.width - 1);
+                let x1 = (x0 + 1).min(self.width - 1);
+                let fx = (sx - x0 as f32).clamp(0.0, 1.0);
+                let top = self.gray[(y0 * self.width + x0) as usize] * (1.0 - fx)
+                    + self.gray[(y0 * self.width + x1) as usize] * fx;
+                let bottom = self.gray[(y1 * self.width + x0) as usize] * (1.0 - fx)
+                    + self.gray[(y1 * self.width + x1) as usize] * fx;
+                out[(y * target_width + x) as usize] = top * (1.0 - fy) + bottom * fy;
+            }
+        }
+        out
+    }
+}
+
+fn fish_template() -> Option<&'static FishTemplate> {
+    static TEMPLATE: std::sync::OnceLock<Option<FishTemplate>> = std::sync::OnceLock::new();
+    TEMPLATE
+        .get_or_init(|| FishTemplate::parse(FISH_TEMPLATE_BYTES))
+        .as_ref()
+}
+
+#[derive(Clone, Copy)]
+struct FishProbe<'a> {
+    bytes: &'a [u8],
+    pixel_stride: i32,
+    row_stride: i32,
+    frame_width: i32,
+    frame_height: i32,
+    center_x: f32,
+    center_y: f32,
+    width_px: i32,
+    height_px: i32,
+}
+
+fn template_score(probe: &FishProbe<'_>) -> f32 {
+    let FishProbe {
+        bytes,
+        pixel_stride,
+        row_stride,
+        frame_width,
+        frame_height,
+        center_x,
+        center_y,
+        width_px,
+        height_px,
+    } = *probe;
+    let Some(template) = fish_template() else {
+        return 0.0;
+    };
+    let target_width = ((width_px as f32 * FISH_TEMPLATE_WIDTH_FRAC).round() as i32).max(8);
+    let target_height = ((height_px as f32 * FISH_TEMPLATE_HEIGHT_FRAC).round() as i32).max(6);
+    if target_width > frame_width || target_height > frame_height {
+        return 0.0;
+    }
+    let sample_step = if target_width >= TEMPLATE_SAMPLE_MIN_WIDTH {
+        2
+    } else {
+        1
+    };
+    let xs: Vec<i32> = (0..target_width).step_by(sample_step as usize).collect();
+    let ys: Vec<i32> = (0..target_height).step_by(sample_step as usize).collect();
+    let count = xs.len() * ys.len();
+    if count < 8 {
+        return 0.0;
+    }
+
+    let scaled = template.resized(target_width, target_height);
+    let mut template_values = Vec::with_capacity(count);
+    let mut template_sum = 0.0f32;
+    for &y in &ys {
+        for &x in &xs {
+            let value = scaled[(y * target_width + x) as usize];
+            template_values.push(value);
+            template_sum += value;
+        }
+    }
+    let template_mean = template_sum / count as f32;
+    let mut template_variance = 0.0f32;
+    for value in &template_values {
+        let delta = *value - template_mean;
+        template_variance += delta * delta;
+    }
+    if template_variance <= 1e-6 {
+        return 0.0;
+    }
+    let template_norm = template_variance.sqrt();
+    for value in &mut template_values {
+        *value = (*value - template_mean) / template_norm;
+    }
+
+    let mut patch = vec![0.0f32; count];
+    let search_radius = ((width_px as f32 * TEMPLATE_SEARCH_FRAC).round() as i32).max(2);
+    let base_x = (center_x - target_width as f32 / 2.0).round() as i32;
+    let base_y = (center_y - target_height as f32 / 2.0).round() as i32;
+    let mut best = -2.0f32;
+    for oy in -search_radius..=search_radius {
+        for ox in -search_radius..=search_radius {
+            let x0 = base_x + ox;
+            let y0 = base_y + oy;
+            if x0 < 0
+                || y0 < 0
+                || x0 + target_width > frame_width
+                || y0 + target_height > frame_height
+            {
+                continue;
+            }
+            let mut p = 0usize;
+            let mut patch_sum = 0.0f32;
+            for &y in &ys {
+                let row = (y0 + y) * row_stride;
+                for &x in &xs {
+                    let pos = (row + (x0 + x) * pixel_stride) as usize;
+                    let r = bytes[pos] as f32;
+                    let g = bytes[pos + 1] as f32;
+                    let b = bytes[pos + 2] as f32;
+                    let luma = 0.299 * r + 0.587 * g + 0.114 * b;
+                    patch[p] = luma;
+                    p += 1;
+                    patch_sum += luma;
+                }
+            }
+            let patch_mean = patch_sum / count as f32;
+            let mut patch_variance = 0.0f32;
+            let mut dot = 0.0f32;
+            for k in 0..count {
+                let delta = patch[k] - patch_mean;
+                patch_variance += delta * delta;
+                dot += delta * template_values[k];
+            }
+            if patch_variance > 1e-4 {
+                let current = dot / patch_variance.sqrt();
+                if current > best {
+                    best = current;
+                }
+            }
+        }
+    }
+    best
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn base64_rgba(width: i32, height: i32, blobs: &[(i32, i32, i32, i32)]) -> String {
+        base64_encode(&rgba_bytes(width, height, blobs, true))
+    }
+
+    fn rgba_bytes(
+        width: i32,
+        height: i32,
+        blobs: &[(i32, i32, i32, i32)],
+        with_fish: bool,
+    ) -> Vec<u8> {
         let stride = width * 4;
         let mut bytes = vec![0u8; (stride * height) as usize];
         for y in 0..height {
@@ -452,7 +664,45 @@ mod tests {
                 bytes[p + 3] = 255;
             }
         }
-        base64_encode(&bytes)
+        if with_fish {
+            for &blob in blobs {
+                paint_fish(&mut bytes, width, height, stride, blob);
+            }
+        }
+        bytes
+    }
+
+    fn paint_fish(
+        bytes: &mut [u8],
+        width: i32,
+        height: i32,
+        stride: i32,
+        blob: (i32, i32, i32, i32),
+    ) {
+        let Some(template) = fish_template() else {
+            return;
+        };
+        let (x0, y0, x1, y1) = blob;
+        let (bw, bh) = (x1 - x0, y1 - y0);
+        let tw = ((bw as f32 * FISH_TEMPLATE_WIDTH_FRAC).round() as i32).max(8);
+        let th = ((bh as f32 * FISH_TEMPLATE_HEIGHT_FRAC).round() as i32).max(6);
+        let scaled = template.resized(tw, th);
+        let left = x0 + (bw - tw) / 2;
+        let top = y0 + (bh - th) / 2;
+        for y in 0..th {
+            for x in 0..tw {
+                let px = left + x;
+                let py = top + y;
+                if px < 0 || py < 0 || px >= width || py >= height {
+                    continue;
+                }
+                let value = scaled[(y * tw + x) as usize] as u8;
+                let p = (py * stride + px * 4) as usize;
+                bytes[p] = value;
+                bytes[p + 1] = value;
+                bytes[p + 2] = value;
+            }
+        }
     }
 
     fn base64_encode(bytes: &[u8]) -> String {
@@ -509,6 +759,19 @@ mod tests {
         assert_eq!(got[0], 1.0);
         assert_eq!(&got[1..4], &[92.0, 202.0, 64.0]);
         assert_eq!(got[10], 0.0);
+    }
+
+    #[test]
+    fn orange_blob_without_fish_is_rejected() {
+        let got = scan(
+            base64_encode(&rgba_bytes(180, 400, &[(58, 170, 122, 230)], false)),
+            4,
+            720,
+            180,
+            400,
+        )
+        .unwrap();
+        assert_eq!(got[0], 0.0);
     }
 
     #[test]
