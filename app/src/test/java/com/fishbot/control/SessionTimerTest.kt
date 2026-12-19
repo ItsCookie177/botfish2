@@ -33,6 +33,24 @@ class SessionTimerTest {
     }
 
     @Test
+    fun resumeContinuesFromPausedValueWithoutReset() {
+        val timer = SessionTimer()
+        timer.start(1_000)
+        assertEquals(4_000L, timer.elapsedMs(5_000))
+        timer.stop(5_000)
+        assertEquals(4_000L, timer.elapsedMs(60_000))
+        // Bot OFF/ON: lanjut dari 4 detik, bukan reset ke 0.
+        timer.resume(60_000)
+        assertEquals(4_000L, timer.elapsedMs(60_000))
+        assertEquals(6_500L, timer.elapsedMs(62_500))
+        timer.resume(70_000) // idempotent saat sudah jalan
+        assertEquals(6_500L, timer.elapsedMs(62_500))
+        // Reset hanya saat start sesi capture baru.
+        timer.start(80_000)
+        assertEquals(0L, timer.elapsedMs(80_000))
+    }
+
+    @Test
     fun formatsHoursMinutesSeconds() {
         assertEquals("0:00:00", formatSessionTime(0))
         assertEquals("0:00:05", formatSessionTime(5_900))

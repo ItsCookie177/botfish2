@@ -171,7 +171,11 @@ class ToggleOverlayService : Service() {
         }
         scope.launch {
             CaptureBus.preview.collect { preview ->
-                val state = preview?.state
+                val state = if (preview?.bigBiteActive == true) {
+                    GameState.BIG_BITE
+                } else {
+                    preview?.state
+                }
                 // Hitungan ikan diurus CaptureService sebagai event popup RESULT
                 // terkonfirmasi; overlay hanya menyegarkan tampilan.
                 if (state != lastStage || Session.fish != lastFishCount) refreshUi()
@@ -767,7 +771,8 @@ class ToggleOverlayService : Service() {
             BotSettings.running = true
             Session.onBotStarted()
             lastStage = CaptureBus.preview.value?.state
-            SessionClock.start()
+            // Bot ON melanjutkan timer sesi; reset hanya saat capture dimulai.
+            SessionClock.resume()
         }
         refreshUi()
         updateAnalysisPause()
@@ -863,7 +868,9 @@ class ToggleOverlayService : Service() {
                 OverlayTokens.DELAY_MAX_MS,
             ),
             settings = settings,
-            stageLabel = stageLabel(preview?.state),
+            stageLabel = stageLabel(
+                if (preview?.bigBiteActive == true) GameState.BIG_BITE else preview?.state,
+            ),
             errorText = BotSettings.error,
             fishCount = Session.fish,
             bagFull = bagFull,

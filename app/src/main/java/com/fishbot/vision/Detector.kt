@@ -49,19 +49,64 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
 
     fun isResultPopup(frame: Frame): Boolean = detectPanel(frame) == PanelKind.RESULT
 
-    /** Cream grid inside the popup ROI, ignoring the border color. */
+    /**
+     * Popup hasil adalah panel krem padat di ROI tengah dengan tepi/border
+     * yang kontras. Sampling 13 titik lama terlalu longgar: pasir, papan
+     * dunia, banner event, atau UI krem lain bisa ikut cocok (lihat kasus
+     * zoom-out peta / layar ramai). Jadi cek dua hal sekaligus:
+     * 1) grid 9x7 di dalam badan popup hampir seluruhnya krem, dan
+     * 2) cincin tepi ROI tidak seluruhnya krem (ada border/tepi panel).
+     */
     private fun hasCreamPopupBody(frame: Frame): Boolean {
         val roi = calibration.popup.toPixels(frame.width, frame.height)
-        val creamHits = calibration.popupCreamPoints.count { point ->
-            hasColorNear(
-                frame = frame,
-                x = roi.left + (point.x * (roi.width - 1)).roundToInt(),
-                y = roi.top + (point.y * (roi.height - 1)).roundToInt(),
-                reference = calibration.creamColor,
-                tolerance = calibration.creamTolerance,
-            )
+        if (roi.width < 4 || roi.height < 4) return false
+
+        var interiorHits = 0
+        var interiorTotal = 0
+        for (iy in 0 until POPUP_GRID_ROWS) {
+            val fy = POPUP_GRID_INSET +
+                (1f - 2f * POPUP_GRID_INSET) * iy / (POPUP_GRID_ROWS - 1)
+            val y = roi.top + (fy * (roi.height - 1)).roundToInt()
+            for (ix in 0 until POPUP_GRID_COLS) {
+                val fx = POPUP_GRID_INSET +
+                    (1f - 2f * POPUP_GRID_INSET) * ix / (POPUP_GRID_COLS - 1)
+                val x = roi.left + (fx * (roi.width - 1)).roundToInt()
+                interiorTotal++
+                if (hasColorNear(frame, x, y, calibration.creamColor, calibration.creamTolerance)) {
+                    interiorHits++
+                }
+            }
         }
-        return creamHits >= calibration.popupCreamMinHits
+        if (interiorHits < (interiorTotal * POPUP_MIN_CREAM_FILL).roundToInt()) return false
+
+        var edgeSamples = 0
+        var edgeContrast = 0
+        val edgeInset = 0.02f
+        val edgeRight = roi.right - (edgeInset * (roi.width - 1)).roundToInt()
+        val edgeBottom = roi.bottom - (edgeInset * (roi.height - 1)).roundToInt()
+        val edgeLeft = roi.left + (edgeInset * (roi.width - 1)).roundToInt()
+        val edgeTop = roi.top + (edgeInset * (roi.height - 1)).roundToInt()
+        val limit = calibration.creamTolerance * calibration.creamTolerance
+        for (i in 0 until POPUP_EDGE_SAMPLES) {
+            val f = i.toFloat() / (POPUP_EDGE_SAMPLES - 1)
+            val xL = edgeLeft + (f * (edgeRight - edgeLeft)).roundToInt()
+            val xB = edgeLeft + ((1f - f) * (edgeRight - edgeLeft)).roundToInt()
+            val yT = edgeTop + (f * (edgeBottom - edgeTop)).roundToInt()
+            val yB = edgeTop + ((1f - f) * (edgeBottom - edgeTop)).roundToInt()
+            val samples = arrayOf(
+                xL to edgeTop,
+                xB to edgeBottom,
+                edgeLeft to yT,
+                edgeRight to yB,
+            )
+            for ((x, y) in samples) {
+                edgeSamples++
+                if (distanceSq(frame.pixel(x, y), calibration.creamColor) > limit) {
+                    edgeContrast++
+                }
+            }
+        }
+        return edgeSamples > 0 && edgeContrast >= (edgeSamples * POPUP_MIN_EDGE_CONTRAST).roundToInt()
     }
 
     private fun isProfilePanel(frame: Frame): Boolean {
@@ -353,6 +398,19 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
         val g = (argb ushr 8) and 0xFF
         val b = argb and 0xFF
         return 0.299f * r + 0.587f * g + 0.114f * b
+    }
+
+    private companion object {
+        const val POPUP_GRID_COLS = 9
+        const val POPUP_GRID_ROWS = 7
+        const val POPUP_GRID_INSET = 0.08f
+
+        /** Minimal 55% dari 63 titik grid badan popup harus krem. */
+        const val POPUP_MIN_CREAM_FILL = 0.55f
+
+        /** Minimal 20% sampel tepi ROI harus berbeda dari krem (border). */
+        const val POPUP_MIN_EDGE_CONTRAST = 0.20f
+        const val POPUP_EDGE_SAMPLES = 20
     }
 }
 

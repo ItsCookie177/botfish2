@@ -3,37 +3,45 @@ package com.fishbot.control
 import android.os.SystemClock
 
 /**
- * Session stopwatch based on elapsedRealtime. The elapsed value survives a
- * stop so the UI can keep showing it until the next start.
+ * Session stopwatch based on elapsedRealtime. `stop` pauses and keeps the
+ * accumulated value; `resume` continues from that value. Only `start`/`reset`
+ * clears it (called when a capture session truly starts or stops).
  */
 class SessionTimer {
     private var startedAt = 0L
-    private var stoppedElapsedMs = 0L
+    private var accumulatedMs = 0L
 
     val running: Boolean get() = startedAt != 0L
 
+    /** Reset to zero and start running. New capture session only. */
     @Synchronized
     fun start(now: Long) {
         startedAt = now
-        stoppedElapsedMs = 0L
+        accumulatedMs = 0L
     }
 
-    /** Idempotent: a second stop keeps the value from the first stop. */
+    /** Continue from the paused value; no-op when already running. */
+    @Synchronized
+    fun resume(now: Long) {
+        if (startedAt == 0L) startedAt = now
+    }
+
+    /** Pause: keep the elapsed value so the UI still shows it. */
     @Synchronized
     fun stop(now: Long) {
         if (startedAt == 0L) return
-        stoppedElapsedMs = (now - startedAt).coerceAtLeast(0L)
+        accumulatedMs += (now - startedAt).coerceAtLeast(0L)
         startedAt = 0L
     }
 
     @Synchronized
     fun elapsedMs(now: Long): Long =
-        if (startedAt != 0L) (now - startedAt).coerceAtLeast(0L) else stoppedElapsedMs
+        accumulatedMs + if (startedAt != 0L) (now - startedAt).coerceAtLeast(0L) else 0L
 
     @Synchronized
     fun reset() {
         startedAt = 0L
-        stoppedElapsedMs = 0L
+        accumulatedMs = 0L
     }
 }
 
@@ -43,11 +51,14 @@ object SessionClock {
 
     val isRunning: Boolean get() = timer.running
 
+    /** Reset ke 0 lalu jalan; dipakai saat capture session baru dimulai. */
     fun start(now: Long = SystemClock.elapsedRealtime()) = timer.start(now)
 
-    fun startIfIdle(now: Long = SystemClock.elapsedRealtime()) {
-        if (!timer.running) timer.start(now)
-    }
+    /** Lanjut dari nilai pause; bot OFF/ON tidak mereset timer. */
+    fun resume(now: Long = SystemClock.elapsedRealtime()) = timer.resume(now)
+
+    /** Nama lama dipertahankan: jangan reset bila timer hanya pause. */
+    fun startIfIdle(now: Long = SystemClock.elapsedRealtime()) = timer.resume(now)
 
     fun stop(now: Long = SystemClock.elapsedRealtime()) = timer.stop(now)
 

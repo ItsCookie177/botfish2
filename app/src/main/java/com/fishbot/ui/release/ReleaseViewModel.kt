@@ -215,7 +215,7 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
         BotSettings.error = null
         BotSettings.bigBiteStop = false
         BotSettings.running = true
-        SessionClock.start()
+        SessionClock.resume()
         _overlayShown.value = true
         _starting.value = false
         showToast("Bot dimulai")
@@ -394,7 +394,11 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
                 _buttonDetected.value = detected
                 if (detected) _buttonMismatch.value = false
             }
-            _gameState.value = preview?.state
+            _gameState.value = if (preview?.bigBiteActive == true) {
+                GameState.BIG_BITE
+            } else {
+                preview?.state
+            }
             val fishCount = Session.fish
             _durationSec.value = SessionClock.elapsedMs(now) / 1000
             _backend.value = _backend.value.copy(

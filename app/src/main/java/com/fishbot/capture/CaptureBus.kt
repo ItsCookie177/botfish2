@@ -20,6 +20,7 @@ data class PreviewData(
     val fps: Float,
     val timestampMs: Long,
     val castDebug: String? = null,
+    val bigBiteActive: Boolean = false,
     val bigBite: BigBiteCandidate? = null,
     val bigBiteExcluded: List<ExcludedBigBite> = emptyList(),
 )

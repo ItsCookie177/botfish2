@@ -62,6 +62,19 @@ class DetectorTest {
     }
 
     @Test
+    fun fullCreamSurfaceWithoutBorderIsNotResultPopup() {
+        // Dulu 13 titik krem saja sudah cukup -> layar/peta/banner krem bisa
+        // dianggap RESULT. Sekarang wajib ada badan padat + kontras tepi.
+        val w = 400
+        val h = 180
+        val cream = (0xFF shl 24) or (254 shl 16) or (247 shl 8) or 229
+        val frame = Frame(w, h, IntArray(w * h) { cream })
+        assertEquals(PanelKind.NONE, detector.detectPanel(frame))
+        assertNull(detector.detectState(frame))
+        assertFalse(detector.isResultPopup(frame))
+    }
+
+    @Test
     fun profilePanelIsNotResultOrIdle() {
         val frame = frame("PROFILE")
         assertEquals(PanelKind.PROFILE, detector.detectPanel(frame))

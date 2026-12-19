@@ -46,9 +46,10 @@ import com.fishbot.control.CastSink
 import com.fishbot.control.CastSinkFactory
 import com.fishbot.control.CastTuning
 import com.fishbot.control.Controller
+import com.fishbot.control.FrameEvidence
+import com.fishbot.control.FishingStateMachine
 import com.fishbot.control.ProfileAction
 import com.fishbot.control.ProfileRecovery
-import com.fishbot.control.ResultPopupTracker
 import com.fishbot.control.SessionClock
 import com.fishbot.control.Session
 import com.fishbot.input.BackendManager
@@ -67,7 +68,6 @@ import com.fishbot.vision.GameState
 import com.fishbot.vision.NormPoint
 import com.fishbot.vision.NormRect
 import com.fishbot.vision.PanelKind
-import com.fishbot.vision.StateStabilizer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -90,11 +90,10 @@ class CaptureService : Service(), CaptureEngine.Listener {
 
     /** Kalibrasi untuk jalur JNI; nilainya tetap sama dengan `Detector()`. */
     private val nativeCal = FrameVisionPure.calOf(Calibration.Default)
-    private val stabilizer = StateStabilizer(framesRequired = 3)
+    private val fsm = FishingStateMachine()
     private val controller = Controller()
     private val autoFisher = AutoFisher()
     private val profileRecovery = ProfileRecovery()
-    private val resultPopupTracker = ResultPopupTracker()
     private val bagChecks = BagCheckScheduler()
     private val bigBiteScheduler = BigBiteScheduler()
     private val bigBiteStopGate = BigBiteStopGate()
@@ -132,6 +131,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
     private var lastAutoState: GameState? = null
     private var lastNonOrange: GameState? = null
     private var lastConfirmedState: GameState? = null
+    private var captureSessionStarted = false
     private var castActive = false
     private var castHoldDown = false
     private var castStartedAt = 0L
@@ -246,7 +246,13 @@ class CaptureService : Service(), CaptureEngine.Listener {
         CaptureBus.message.value = "capture berhenti"
         clearTapTracking()
         profileRecovery.reset()
+        Log.i(
+            TAG,
+            "session STOP elapsedMs=${SessionClock.elapsedMs()} fish=${Session.fish} " +
+                "reason=capture_stop",
+        )
         Session.captureStopped()
+        captureSessionStarted = false
         castScope.cancel()
         super.onDestroy()
     }
@@ -259,17 +265,19 @@ class CaptureService : Service(), CaptureEngine.Listener {
         bigBite: BigBiteCandidate?,
         bigBiteExcluded: List<com.fishbot.vision.ExcludedBigBite>,
     ) {
+        val now = SystemClock.uptimeMillis()
+        val nowRealtime = SystemClock.elapsedRealtime()
         val tsMs = timestampNanos / 1_000_000L
         if (lastFrameTsMs > 0L && tsMs > lastFrameTsMs) {
             castFrameGaps.addLast(tsMs - lastFrameTsMs)
             if (castFrameGaps.size > 120) castFrameGaps.removeFirst()
         }
         lastFrameTsMs = tsMs
-        // Satu panggilan JNI menjalankan detectState + isBite + readBar sekaligus.
+        // Rangkaian state kini dipegang FishingStateMachine.
         // Kalau `.so` tidak tersedia (ABI lain), jalur Kotlin di bawah dipakai
         // apa adanya. `previousState` = state terkonfirmasi frame sebelumnya,
         // sama seperti `readBar` yang tetap jalan saat state masih MINIGAME.
-        val previousState = lastConfirmedState
+        val previousState = fsm.state
         val nativeResult = if (FrameVisionNative.loaded && !nativeFailed) {
             runCatching {
                 FrameVisionNative.analyze(
@@ -289,13 +297,25 @@ class CaptureService : Service(), CaptureEngine.Listener {
             null
         }
         val orange: Boolean
-        val raw: GameState?
-        val panel: PanelKind
+        var raw: GameState?
+        var panel: PanelKind
         if (nativeResult != null) {
             raw = GameState.entries.getOrNull(nativeResult[0].toInt())
             orange = nativeResult[1] != 0.0
             val panelCode = nativeResult.getOrNull(7)?.toInt() ?: -1
             panel = PanelKind.entries.getOrNull(panelCode) ?: PanelKind.NONE
+            // Jalur native belum punya validasi popup ketat; cek ulang dengan
+            // Detector Kotlin supaya pasir/banner krem tidak dianggap RESULT.
+            if (panel == PanelKind.RESULT) {
+                val strict = detector.detectPanel(frame)
+                if (strict != PanelKind.RESULT) {
+                    panel = strict
+                    raw = when (strict) {
+                        PanelKind.PROFILE -> null
+                        else -> detector.classifyButton(frame, calibratedButtonRoi)
+                    }
+                }
+            }
         } else {
             panel = detector.detectPanel(frame)
             val base = detector.detectState(frame, calibratedButtonRoi, panel)
@@ -311,11 +331,9 @@ class CaptureService : Service(), CaptureEngine.Listener {
             }
         }
         if (!orange && panel != PanelKind.PROFILE) lastNonOrange = raw
-        val state = stabilizer.update(raw)
         val profileVisible = panel == PanelKind.PROFILE
-        lastConfirmedState = state
         val bar = when {
-            raw != GameState.MINIGAME && state != GameState.MINIGAME -> null
+            raw != GameState.MINIGAME && previousState != GameState.MINIGAME -> null
             nativeResult != null && nativeResult[2] >= 0.0 -> BarReading(
                 boxTop = nativeResult[2].toInt(),
                 boxBottom = nativeResult[3].toInt(),
@@ -326,14 +344,33 @@ class CaptureService : Service(), CaptureEngine.Listener {
             nativeResult != null -> null
             else -> detector.readBar(frame)
         }
+        val buttonEvidence = when {
+            panel != PanelKind.NONE || orange -> null
+            raw == GameState.IDLE || raw == GameState.WAITING || raw == GameState.MINIGAME -> raw
+            else -> null
+        }
+        val barValid = bar != null && bar.boxBottom > bar.boxTop && bar.boxConfidence > 0f
+        val evidence = FrameEvidence(
+            panel = panel,
+            button = buttonEvidence,
+            orange = orange,
+            castBarVisible = castRatio != null,
+            castRatio = castRatio,
+            minigameBarValid = barValid,
+            barConfidence = bar?.boxConfidence ?: 0f,
+            fishConfidence = bar?.fishConfidence ?: 0f,
+        )
+        val update = fsm.update(evidence, now)
+        for (event in update.events) Log.i(TAG, event.toLogLine())
+        val snapshot = update.snapshot
+        val state = snapshot.state
+        lastConfirmedState = state
         val castFill = if (castActive || castPlanner.startMs >= 0L || state == GameState.CASTING) {
             castRatio
         } else {
             null
         }
 
-        val now = SystemClock.uptimeMillis()
-        val nowRealtime = SystemClock.elapsedRealtime()
         val features = FeatureSettings.snapshot()
         var running = BotSettings.running
         val justStarted = running && !botWasRunning
@@ -350,7 +387,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
             releaseHold()
             releaseCast(BackendManager.current(), now)
         } else if (running && !botWasRunning) {
-            SessionClock.startIfIdle(nowRealtime)
+            SessionClock.resume(nowRealtime)
             Session.onBotStarted()
             autoFisher.reset()
             profileRecovery.reset()
@@ -365,9 +402,13 @@ class CaptureService : Service(), CaptureEngine.Listener {
         }
         botWasRunning = running
         if (running) pollTapCompletions(now)
-        if (resultPopupTracker.onFrame(panel, state) && running) {
+        if (snapshot.fishCaught && running) {
             Session.caughtFish()
-            Log.i(TAG, "ikan tercatat #${Session.fish} popup RESULT terkonfirmasi")
+            Log.i(
+                TAG,
+                "fish COUNT #${Session.fish} old=MINIGAME new=RESULT " +
+                    "popup=${panel.name} barConf=${"%.2f".format(evidence.barConfidence)}",
+            )
         }
 
         // Saat bot OFF karena tas penuh, cek ulang tiap 3 detik; kalau tas sudah
@@ -553,12 +594,14 @@ class CaptureService : Service(), CaptureEngine.Listener {
         )
         engine?.setBigBiteDebug(BuildConfig.DEBUG && features.debug)
 
-        val bite = orange && lastNonOrange == GameState.WAITING
+        val bite = orange && state == GameState.WAITING && panel == PanelKind.NONE
         val bigBiteBusy = bigBiteStopped || bigBiteScheduler.active
         val autoBite = bite && !bigBiteScheduler.active
+        // IDLE fallback tanpa bukti tombol segar tidak boleh memicu lempar buta.
+        val actionState = if (state == GameState.IDLE && !snapshot.hasProof) null else state
         val autoTapped = running && !bagStopped && !bigBiteBusy && !bagChecks.pending &&
             !profileVisible && !profileStopped &&
-            driveAuto(state, panel, autoBite, now, tsMs, features)
+            driveAuto(actionState, panel, autoBite, now, tsMs, features)
         if (!(autoTapped && state == GameState.MINIGAME)) {
             if (running && !bagStopped && !bigBiteBusy && !profileVisible && !profileStopped &&
                 features.minigame && features.mode.minigame
@@ -602,19 +645,15 @@ class CaptureService : Service(), CaptureEngine.Listener {
                 frame = frame.copy(),
                 rawState = raw,
                 panel = panel,
-                state = if (bigBiteStopped ||
-                    (bigBiteScheduler.active && state == GameState.WAITING)
-                ) {
-                    GameState.BIG_BITE
-                } else {
-                    state
-                },
+                state = state,
                 bar = bar,
                 castFill = castFill,
                 castDebug = castDebugText(),
                 bite = bite,
                 fps = fps,
                 timestampMs = now,
+                bigBiteActive = bigBiteStopped ||
+                    (bigBiteScheduler.active && state == GameState.WAITING),
                 bigBite = if (bigBiteStopped || bigBiteScheduler.active) {
                     bigBiteScheduler.tapCandidate ?: bigBite
                 } else {
@@ -627,13 +666,30 @@ class CaptureService : Service(), CaptureEngine.Listener {
     }
 
     override fun onCaptureStarted(width: Int, height: Int) {
+        val firstStart = !captureSessionStarted
+        captureSessionStarted = true
+        fsm.reset()
+        controller.reset()
+        lastConfirmedState = null
+        lastNonOrange = null
+        if (firstStart) {
+            Session.captureStarted()
+            SessionClock.reset()
+            if (BotSettings.running) {
+                SessionClock.resume(SystemClock.elapsedRealtime())
+            }
+            Log.i(TAG, "session START elapsedMs=0 fish=0 reason=capture_start")
+        } else {
+            Log.i(
+                TAG,
+                "session KEEP elapsedMs=${SessionClock.elapsedMs()} fish=${Session.fish} " +
+                    "reason=display_reconfigure size=${width}x$height",
+            )
+        }
         mainHandler.post {
-            CaptureBus.message.value = "capture ${width}x${height}"
-            lastConfirmedState = null
-            resultPopupTracker.reset()
+            CaptureBus.message.value = "capture ${width}x$height"
             clearTapTracking()
             profileRecovery.reset()
-            Session.captureStarted()
         }
     }
 
