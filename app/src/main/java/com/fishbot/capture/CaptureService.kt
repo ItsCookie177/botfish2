@@ -68,6 +68,7 @@ import com.fishbot.vision.GameState
 import com.fishbot.vision.NormPoint
 import com.fishbot.vision.NormRect
 import com.fishbot.vision.PanelKind
+import com.fishbot.vision.ProfileHit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -299,14 +300,28 @@ class CaptureService : Service(), CaptureEngine.Listener {
         val orange: Boolean
         var raw: GameState?
         var panel: PanelKind
+        var profileHit: ProfileHit? = null
         if (nativeResult != null) {
             raw = GameState.entries.getOrNull(nativeResult[0].toInt())
             orange = nativeResult[1] != 0.0
             val panelCode = nativeResult.getOrNull(7)?.toInt() ?: -1
             panel = PanelKind.entries.getOrNull(panelCode) ?: PanelKind.NONE
-            // Jalur native belum punya validasi popup ketat; cek ulang dengan
-            // Detector Kotlin supaya pasir/banner krem tidak dianggap RESULT.
-            if (panel == PanelKind.RESULT) {
+            // Validasi ulang panel dari native dengan Detector Kotlin; sekaligus
+            // ambil geometri jangkar untuk titik tutup popup yang dinamis.
+            if (panel == PanelKind.PROFILE) {
+                val hit = detector.detectProfile(frame)
+                if (hit != null) {
+                    profileHit = hit
+                } else {
+                    val strict = detector.detectPanel(frame)
+                    panel = strict
+                    raw = when (strict) {
+                        PanelKind.PROFILE -> null
+                        PanelKind.RESULT -> GameState.RESULT
+                        PanelKind.NONE -> detector.classifyButton(frame, calibratedButtonRoi)
+                    }
+                }
+            } else if (panel == PanelKind.RESULT) {
                 val strict = detector.detectPanel(frame)
                 if (strict != PanelKind.RESULT) {
                     panel = strict
@@ -318,6 +333,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
             }
         } else {
             panel = detector.detectPanel(frame)
+            if (panel == PanelKind.PROFILE) profileHit = detector.detectProfile(frame)
             val base = detector.detectState(frame, calibratedButtonRoi, panel)
             orange = detector.isBite(frame, calibratedButtonRoi)
             // Orange on the action button is a bite only while WAITING; elsewhere
@@ -471,14 +487,22 @@ class CaptureService : Service(), CaptureEngine.Listener {
         if (profileVisible && running && !bagStopped) {
             val decision = profileRecovery.update(panel, now)
             when (decision.action) {
-                ProfileAction.TAP_SCRIM -> {
+                ProfileAction.TAP_SCRIM, ProfileAction.TAP_CLOSE -> {
+                    val isClose = decision.action == ProfileAction.TAP_CLOSE
+                    val label = if (isClose) "close X" else "scrim"
+                    val target = if (isClose) {
+                        detector.profileCloseButtonPoint(frame)
+                    } else {
+                        profileHit?.let { detector.profileClosePoint(frame, it) }
+                    }
                     val backend = BackendManager.current()
-                    val point = screenPoint(Calibration.Default.profileScrimPoint)
+                    val point = target?.let { screenPoint(it) }
                     if (backend == null || point == null) {
                         profileRecovery.onTapFailed(now)
                         Log.w(
                             TAG,
-                            "profile recovery gagal tap: backend=${backend != null} point=${point != null}",
+                            "profile recovery gagal tap $label: backend=${backend != null} " +
+                                "target=${target != null} point=${point != null}",
                         )
                     } else if (profileTapToken > 0L) {
                         // Tap sebelumnya masih in-flight; jangan tumpuk tap.
@@ -495,7 +519,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
                             }
                             Log.w(
                                 TAG,
-                                "profile recovery tap scrim @ ${point.first},${point.second} token=$token",
+                                "profile recovery tap $label @ ${point.first},${point.second} token=$token",
                             )
                         } catch (t: Throwable) {
                             profileRecovery.onTapFailed(now)

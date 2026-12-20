@@ -11,13 +11,18 @@ public final class Bench {
 
     private static final int MINIGAME = 4;
 
-    /** Layout sama dengan FrameVisionPure.analyze (Calibration.Default). */
+    /** Layout sama dengan FrameVisionPure.analyze (Calibration.Default, 59 nilai). */
     private static double[] defaultCal() {
         return new double[] {
             18, 115, 215, 137, 150, 159, 49, 123, 58, 240, 145, 112,
             60, 90,
             0.28625, 0.15972, 0.71375, 0.75694, 10, 254, 247, 229, 30,
             0.6, 0.31667, 0.6331, 0.81805, 0.25, 2, 15, 8, 10, 0.06, 0.4,
+            0.315, 0.085, 0.425, 0.145, 0.575, 0.085, 0.685, 0.145,
+            11, 108, 208, 45, 5,
+            10, 102, 201, 82,
+            220, 195, 141, 55,
+            85, 43, 52, 35,
         };
     }
 

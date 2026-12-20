@@ -64,11 +64,54 @@ struct Cal {
     fish_green_margin: f32,
     min_box_span_ratio: f32,
     min_box_confidence: f32,
-    profile_header_left: [f32; 4],
-    profile_header_right: [f32; 4],
-    profile_header: (i32, i32, i32),
-    profile_header_tolerance: f32,
-    profile_header_min_hits: i32,
+    legacy_profile_header_left: [f32; 4],
+    legacy_profile_header_right: [f32; 4],
+    legacy_profile_header: (i32, i32, i32),
+    legacy_profile_header_tolerance: f32,
+    legacy_profile_header_min_hits: i32,
+    profile_blue: (i32, i32, i32),
+    profile_blue_tolerance: f32,
+    profile_tan: (i32, i32, i32),
+    profile_tan_tolerance: f32,
+}
+
+// Cascade panel profil baru; nilai sama dengan `Detector.kt`.
+const PROFILE_DOWNSCALE: i32 = 4;
+const MIN_BLUE_DOWN_PIXELS: i32 = 15;
+const MIN_BLUE_REFINE_PIXELS: i32 = 5;
+const PROFILE_MIN_BLUE_WIDTH: f32 = 0.30;
+const PROFILE_MAX_BLUE_WIDTH: f32 = 0.75;
+const PROFILE_MIN_BLUE_HEIGHT: f32 = 0.06;
+const PROFILE_MAX_BLUE_HEIGHT: f32 = 0.14;
+const PROFILE_MIN_BLUE_ASPECT: f32 = 6.0;
+const PROFILE_MIN_BLUE_CENTER_Y: f32 = 0.50;
+const PROFILE_MAX_BLUE_CENTER_Y: f32 = 0.99;
+const PROFILE_MIN_BLUE_DOWN_FILL: f32 = 0.55;
+const PROFILE_MIN_BLUE_FILL: f32 = 0.60;
+const MIN_TAN_PIXELS: i32 = 15;
+const MIN_UPPER_TAN_PIXELS: i32 = 40;
+
+#[derive(Clone, Copy)]
+struct Component {
+    pixels: i32,
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+}
+
+impl Component {
+    fn width(self) -> i32 {
+        self.right.wrapping_sub(self.left).wrapping_add(1)
+    }
+
+    fn height(self) -> i32 {
+        self.bottom.wrapping_sub(self.top).wrapping_add(1)
+    }
+
+    fn fill(self) -> f32 {
+        self.pixels as f32 / (self.width().wrapping_mul(self.height())) as f32
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -262,35 +305,356 @@ fn color_grid_hits(
     Ok(hits)
 }
 
-fn is_profile_panel(frame: &Frame<'_>, cal: &Cal) -> Result<bool, String> {
+fn is_legacy_profile_panel(frame: &Frame<'_>, cal: &Cal) -> Result<bool, String> {
     let left = color_grid_hits(
         frame,
-        cal.profile_header_left,
-        cal.profile_header,
-        cal.profile_header_tolerance,
+        cal.legacy_profile_header_left,
+        cal.legacy_profile_header,
+        cal.legacy_profile_header_tolerance,
     )?;
-    if left < cal.profile_header_min_hits {
+    if left < cal.legacy_profile_header_min_hits {
         return Ok(false);
     }
     let right = color_grid_hits(
         frame,
-        cal.profile_header_right,
-        cal.profile_header,
-        cal.profile_header_tolerance,
+        cal.legacy_profile_header_right,
+        cal.legacy_profile_header,
+        cal.legacy_profile_header_tolerance,
     )?;
-    Ok(right >= cal.profile_header_min_hits)
+    Ok(right >= cal.legacy_profile_header_min_hits)
 }
 
-/// `detectPanel`: krem dulu, lalu header biru lebar membedakan profil.
+fn components(mask: &[bool], width: i32, height: i32, min_pixels: i32) -> Vec<Component> {
+    let width_usize = width as usize;
+    let height_usize = height as usize;
+    let mut seen = vec![false; mask.len()];
+    let mut stack: Vec<i32> = Vec::new();
+    let mut result: Vec<Component> = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            let start = y * width + x;
+            if !mask[start as usize] || seen[start as usize] {
+                continue;
+            }
+            stack.clear();
+            stack.push(start);
+            seen[start as usize] = true;
+            let mut count = 0i32;
+            let mut min_x = x;
+            let mut max_x = x;
+            let mut min_y = y;
+            let mut max_y = y;
+            while let Some(index) = stack.pop() {
+                count += 1;
+                let cy = index / width;
+                let cx = index - cy * width;
+                if cx < min_x {
+                    min_x = cx;
+                }
+                if cx > max_x {
+                    max_x = cx;
+                }
+                if cy < min_y {
+                    min_y = cy;
+                }
+                if cy > max_y {
+                    max_y = cy;
+                }
+                if cx > 0 {
+                    let next = index - 1;
+                    if mask[next as usize] && !seen[next as usize] {
+                        seen[next as usize] = true;
+                        stack.push(next);
+                    }
+                }
+                if cx + 1 < width {
+                    let next = index + 1;
+                    if mask[next as usize] && !seen[next as usize] {
+                        seen[next as usize] = true;
+                        stack.push(next);
+                    }
+                }
+                if cy > 0 {
+                    let next = index - width;
+                    if mask[next as usize] && !seen[next as usize] {
+                        seen[next as usize] = true;
+                        stack.push(next);
+                    }
+                }
+                if cy + 1 < height {
+                    let next = index + width;
+                    if mask[next as usize] && !seen[next as usize] {
+                        seen[next as usize] = true;
+                        stack.push(next);
+                    }
+                }
+            }
+            if count >= min_pixels {
+                result.push(Component {
+                    pixels: count,
+                    left: min_x,
+                    top: min_y,
+                    right: max_x,
+                    bottom: max_y,
+                });
+            }
+        }
+    }
+    let _ = (width_usize, height_usize);
+    result.sort_by(|a, b| b.pixels.cmp(&a.pixels));
+    result
+}
+
+fn color_components(
+    frame: &Frame<'_>,
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+    reference: (i32, i32, i32),
+    limit: f32,
+    min_pixels: i32,
+) -> Result<Vec<Component>, String> {
+    let x0 = left.clamp(0, frame.width - 1);
+    let y0 = top.clamp(0, frame.height - 1);
+    let x1 = right.clamp(0, frame.width - 1);
+    let y1 = bottom.clamp(0, frame.height - 1);
+    if x0 > x1 || y0 > y1 {
+        return Ok(Vec::new());
+    }
+    let rw = x1 - x0 + 1;
+    let rh = y1 - y0 + 1;
+    let mut mask = vec![false; (rw * rh) as usize];
+    for yy in 0..rh {
+        let row = ((y0 + yy) * frame.width + x0) as usize;
+        for xx in 0..rw {
+            let argb = frame.argb[row + xx as usize];
+            if distance_sq(argb, reference) <= limit {
+                mask[(yy * rw + xx) as usize] = true;
+            }
+        }
+    }
+    Ok(components(&mask, rw, rh, min_pixels)
+        .into_iter()
+        .map(|c| Component {
+            pixels: c.pixels,
+            left: x0 + c.left,
+            top: y0 + c.top,
+            right: x0 + c.right,
+            bottom: y0 + c.bottom,
+        })
+        .collect())
+}
+
+fn find_profile_lainnya(
+    frame: &Frame<'_>,
+    blue: &Component,
+    cal: &Cal,
+) -> Result<Option<Component>, String> {
+    let height = blue.height() as f32;
+    let limit = cal.profile_tan_tolerance * cal.profile_tan_tolerance;
+    let components = color_components(
+        frame,
+        blue.right.wrapping_add((0.02f32 * height) as i32),
+        blue.top.wrapping_sub((0.35f32 * height) as i32),
+        blue.right.wrapping_add((3.4f32 * height) as i32),
+        blue.bottom.wrapping_add((0.35f32 * height) as i32),
+        cal.profile_tan,
+        limit,
+        MIN_TAN_PIXELS,
+    )?;
+    let blue_center_y = (blue.top + blue.bottom) as f32 * 0.5f32;
+    for component in components {
+        if (component.width() as f32) < 2.0f32 * height
+            || (component.width() as f32) > 3.1f32 * height
+        {
+            continue;
+        }
+        if (component.height() as f32) < 0.85f32 * height
+            || (component.height() as f32) > 1.25f32 * height
+        {
+            continue;
+        }
+        let gap = component.left.wrapping_sub(blue.right) as f32;
+        if gap < 0.05f32 * height || gap > 0.45f32 * height {
+            continue;
+        }
+        let center_y = (component.top + component.bottom) as f32 * 0.5f32;
+        if (center_y - blue_center_y).abs() > 0.18f32 * height {
+            continue;
+        }
+        return Ok(Some(component));
+    }
+    Ok(None)
+}
+
+fn find_profile_upper_pair(
+    frame: &Frame<'_>,
+    blue: &Component,
+    lainnya: &Component,
+    cal: &Cal,
+) -> Result<Option<(Component, Component)>, String> {
+    let height = blue.height() as f32;
+    let content_width = lainnya.right.wrapping_sub(blue.left).wrapping_add(1) as f32;
+    let limit = cal.profile_tan_tolerance * cal.profile_tan_tolerance;
+    let components = color_components(
+        frame,
+        blue.left.wrapping_sub((0.15f32 * height) as i32),
+        blue.top.wrapping_sub((2.2f32 * height) as i32),
+        lainnya.right.wrapping_add((0.15f32 * height) as i32),
+        blue.top.wrapping_sub((0.02f32 * height) as i32),
+        cal.profile_tan,
+        limit,
+        MIN_UPPER_TAN_PIXELS,
+    )?;
+    let left_min = blue.left as f32 - 0.15f32 * height;
+    let right_max = lainnya.right as f32 + 0.15f32 * height;
+    let mut candidates: Vec<Component> = Vec::new();
+    for component in components {
+        let vertical_gap = blue.top.wrapping_sub(component.bottom) as f32;
+        let w = component.width() as f32;
+        let h = component.height() as f32;
+        if w < 0.32f32 * content_width
+            || w > 0.53f32 * content_width
+            || h < 0.80f32 * height
+            || h > 1.30f32 * height
+            || component.bottom >= blue.top
+            || (component.left as f32) < left_min
+            || (component.left as f32) > right_max
+            || (component.right as f32) < left_min
+            || (component.right as f32) > right_max
+            || vertical_gap < 0.04f32 * height
+            || vertical_gap > 2.1f32 * height
+        {
+            continue;
+        }
+        candidates.push(component);
+    }
+    for left_button in &candidates {
+        for right_button in &candidates {
+            if std::ptr::eq(left_button, right_button) || left_button.left >= right_button.left {
+                continue;
+            }
+            let gap = right_button
+                .left
+                .wrapping_sub(left_button.right)
+                .wrapping_sub(1) as f32;
+            if gap < 0.05f32 * height || gap > 0.45f32 * height {
+                continue;
+            }
+            if (left_button.top - right_button.top).abs() as f32 > 0.12f32 * height
+                || (left_button.bottom - right_button.bottom).abs() as f32 > 0.12f32 * height
+                || (left_button.left as f32 - blue.left as f32).abs() > 0.12f32 * height
+                || (right_button.right as f32 - lainnya.right as f32).abs() > 0.12f32 * height
+            {
+                continue;
+            }
+            return Ok(Some((*left_button, *right_button)));
+        }
+    }
+    Ok(None)
+}
+
+fn detect_profile(frame: &Frame<'_>, cal: &Cal) -> Result<bool, String> {
+    let w = frame.width;
+    let h = frame.height;
+    let stride = PROFILE_DOWNSCALE;
+    let dw = w / stride;
+    let dh = h / stride;
+    if dw <= 0 || dh <= 0 {
+        return Ok(false);
+    }
+    let blue_limit = cal.profile_blue_tolerance * cal.profile_blue_tolerance;
+    let mut down_mask = vec![false; (dw * dh) as usize];
+    for yy in 0..dh {
+        let sy = yy * stride;
+        for xx in 0..dw {
+            let sx = xx * stride;
+            if distance_sq(frame.pixel(sx, sy)?, cal.profile_blue) <= blue_limit {
+                down_mask[(yy * dw + xx) as usize] = true;
+            }
+        }
+    }
+    for comp in components(&down_mask, dw, dh, MIN_BLUE_DOWN_PIXELS) {
+        let mapped_left = comp.left * stride;
+        let mapped_top = comp.top * stride;
+        let mapped_right = comp.right * stride + stride - 1;
+        let mapped_bottom = comp.bottom * stride + stride - 1;
+        let mapped_width = mapped_right - mapped_left + 1;
+        let mapped_height = mapped_bottom - mapped_top + 1;
+        let aspect = mapped_width as f32 / mapped_height as f32;
+        if (mapped_width as f32) < PROFILE_MIN_BLUE_WIDTH * w as f32
+            || (mapped_width as f32) > PROFILE_MAX_BLUE_WIDTH * w as f32
+            || (mapped_height as f32) < PROFILE_MIN_BLUE_HEIGHT * h as f32
+            || (mapped_height as f32) > PROFILE_MAX_BLUE_HEIGHT * h as f32
+            || aspect < PROFILE_MIN_BLUE_ASPECT
+        {
+            continue;
+        }
+        let mapped_center_y = (mapped_top + mapped_bottom) as f32 / 2f32;
+        if mapped_center_y < PROFILE_MIN_BLUE_CENTER_Y * h as f32
+            || mapped_center_y > PROFILE_MAX_BLUE_CENTER_Y * h as f32
+        {
+            continue;
+        }
+        if comp.fill() < PROFILE_MIN_BLUE_DOWN_FILL {
+            continue;
+        }
+        let refine_left = 0.max(mapped_left - stride);
+        let refine_top = 0.max(mapped_top - stride);
+        let refine_right = (w - 1).min(mapped_right + stride);
+        let refine_bottom = (h - 1).min(mapped_bottom + stride);
+        let refined = color_components(
+            frame,
+            refine_left,
+            refine_top,
+            refine_right,
+            refine_bottom,
+            cal.profile_blue,
+            blue_limit,
+            MIN_BLUE_REFINE_PIXELS,
+        )?;
+        for blue in refined {
+            let blue_aspect = blue.width() as f32 / blue.height() as f32;
+            if (blue.width() as f32) < PROFILE_MIN_BLUE_WIDTH * w as f32
+                || (blue.width() as f32) > PROFILE_MAX_BLUE_WIDTH * w as f32
+                || (blue.height() as f32) < PROFILE_MIN_BLUE_HEIGHT * h as f32
+                || (blue.height() as f32) > PROFILE_MAX_BLUE_HEIGHT * h as f32
+                || blue_aspect < PROFILE_MIN_BLUE_ASPECT
+                || blue.fill() < PROFILE_MIN_BLUE_FILL
+            {
+                continue;
+            }
+            let anchor_center_y = (blue.top + blue.bottom) as f32 / 2f32;
+            if anchor_center_y < PROFILE_MIN_BLUE_CENTER_Y * h as f32
+                || anchor_center_y > PROFILE_MAX_BLUE_CENTER_Y * h as f32
+            {
+                continue;
+            }
+            let Some(lainnya) = find_profile_lainnya(frame, &blue, cal)? else {
+                continue;
+            };
+            if find_profile_upper_pair(frame, &blue, &lainnya, cal)?.is_none() {
+                continue;
+            }
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// `detectPanel`: cascade profil, guard layout lama, lalu popup hasil krem.
 fn detect_panel(frame: &Frame<'_>, cal: &Cal) -> Result<i32, String> {
+    if detect_profile(frame, cal)? {
+        return Ok(PANEL_PROFILE);
+    }
+    if is_legacy_profile_panel(frame, cal)? {
+        return Ok(PANEL_NONE);
+    }
     if !has_cream_popup_body(frame, cal)? {
         return Ok(PANEL_NONE);
     }
-    if is_profile_panel(frame, cal)? {
-        Ok(PANEL_PROFILE)
-    } else {
-        Ok(PANEL_RESULT)
-    }
+    Ok(PANEL_RESULT)
 }
 
 /// `isBite`: kilau oranye di tombol aksi.
@@ -535,11 +899,15 @@ fn build_cal(cal: &[f64]) -> Cal {
         fish_green_margin: c(31),
         min_box_span_ratio: c(32),
         min_box_confidence: c(33),
-        profile_header_left: [c(34), c(35), c(36), c(37)],
-        profile_header_right: [c(38), c(39), c(40), c(41)],
-        profile_header: color(42),
-        profile_header_tolerance: c(45),
-        profile_header_min_hits: cal[46] as i32,
+        legacy_profile_header_left: [c(34), c(35), c(36), c(37)],
+        legacy_profile_header_right: [c(38), c(39), c(40), c(41)],
+        legacy_profile_header: color(42),
+        legacy_profile_header_tolerance: c(45),
+        legacy_profile_header_min_hits: cal[46] as i32,
+        profile_blue: color(47),
+        profile_blue_tolerance: c(50),
+        profile_tan: color(51),
+        profile_tan_tolerance: c(54),
     }
 }
 
@@ -584,8 +952,8 @@ pub mod core_api {
         previous_state: i32,
         cal: &[f64],
     ) -> Result<Vec<f64>, String> {
-        if cal.len() != 47 {
-            return Err("IllegalArgumentException: cal harus 47 nilai".to_string());
+        if cal.len() != 59 {
+            return Err("IllegalArgumentException: cal harus 59 nilai".to_string());
         }
         if !button_roi.is_empty() && button_roi.len() != 4 {
             return Err("IllegalArgumentException: buttonRoi harus 0 atau 4 nilai".to_string());
@@ -672,13 +1040,14 @@ pub mod core_api {
 mod tests {
     use super::*;
 
-    /// `Calibration.Default` di layout `cal`.
+    /// `Calibration.Default` di layout `cal` (59 nilai).
     fn default_cal() -> Vec<f64> {
         vec![
             18.0, 115.0, 215.0, 137.0, 150.0, 159.0, 49.0, 123.0, 58.0, 240.0, 145.0, 112.0, 60.0,
             90.0, 0.28625, 0.15972, 0.71375, 0.75694, 10.0, 254.0, 247.0, 229.0, 30.0, 0.6,
             0.31667, 0.6331, 0.81805, 0.25, 2.0, 15.0, 8.0, 10.0, 0.06, 0.4, 0.315, 0.085, 0.425,
-            0.145, 0.575, 0.085, 0.685, 0.145, 11.0, 108.0, 208.0, 45.0, 5.0,
+            0.145, 0.575, 0.085, 0.685, 0.145, 11.0, 108.0, 208.0, 45.0, 5.0, 10.0, 102.0, 201.0,
+            82.0, 220.0, 195.0, 141.0, 55.0, 85.0, 43.0, 52.0, 35.0,
         ]
     }
 
@@ -742,7 +1111,7 @@ mod tests {
     }
 
     #[test]
-    fn profile_panel_needs_both_blue_headers() {
+    fn legacy_profile_layout_is_rejected() {
         let (w, h) = (400usize, 180usize);
         let cal = build_cal(&default_cal());
         let mut px = vec![argb((254, 247, 229)); w * h];
@@ -757,15 +1126,44 @@ mod tests {
                 }
             }
         };
-        // Satu sisi biru belum cukup: harus dua-duanya.
-        paint(&mut px, cal.profile_header_left);
-        let one = analyze_frame(px.clone(), w as i64, h as i64).unwrap();
-        assert_eq!(one[7], PANEL_RESULT as f64);
+        paint(&mut px, cal.legacy_profile_header_left);
+        paint(&mut px, cal.legacy_profile_header_right);
+        let legacy = analyze_frame(px, w as i64, h as i64).unwrap();
+        assert_ne!(legacy[7], PANEL_PROFILE as f64);
+        assert_eq!(legacy[7], PANEL_NONE as f64);
+    }
 
-        paint(&mut px, cal.profile_header_right);
-        let profile = analyze_frame(px, w as i64, h as i64).unwrap();
-        assert_eq!(profile[0], -1.0);
-        assert_eq!(profile[7], PANEL_PROFILE as f64);
+    #[test]
+    fn profile_cascade_detected_from_button_anchors() {
+        let (w, h) = (800usize, 360usize);
+        let mut px = vec![argb((30, 25, 40)); w * h];
+        let fill_rect =
+            |px: &mut Vec<i64>, l: usize, t: usize, r: usize, b: usize, c: (i32, i32, i32)| {
+                for y in t..=b {
+                    for x in l..=r {
+                        px[y * w + x] = argb(c);
+                    }
+                }
+            };
+        let border_rect = |px: &mut Vec<i64>, l: usize, t: usize, r: usize, b: usize| {
+            for y in t..=b {
+                for x in l..=r {
+                    if y < t + 2 || y + 2 > b || x < l + 2 || x + 2 > r {
+                        px[y * w + x] = argb((220, 195, 141));
+                    } else {
+                        px[y * w + x] = argb((250, 239, 217));
+                    }
+                }
+            }
+        };
+        // Biru "Lihat profil" + tiga tombol ber-border tan.
+        fill_rect(&mut px, 106, 298, 591, 334, (10, 102, 201));
+        border_rect(&mut px, 600, 296, 692, 334);
+        border_rect(&mut px, 106, 217, 395, 250);
+        border_rect(&mut px, 403, 217, 692, 249);
+        let got = analyze_frame(px, w as i64, h as i64).unwrap();
+        assert_eq!(got[0], -1.0);
+        assert_eq!(got[7], PANEL_PROFILE as f64);
     }
 
     #[test]

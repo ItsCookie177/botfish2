@@ -1,7 +1,16 @@
 package com.fishbot.vision
 
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+/** Bounding box tombol-tombol jangkar panel profil yang terdeteksi. */
+data class ProfileHit(
+    val blue: PixelRect,
+    val lainnya: PixelRect,
+    val tambah: PixelRect,
+    val ajak: PixelRect,
+)
 
 /**
  * Pure-Kotlin detector over [Frame]. No Android classes so it can be unit
@@ -39,15 +48,379 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
     }
 
     /**
-     * Panel krem di tengah layar. Popup hasil dan panel profil sama-sama krem,
-     * jadi header biru lebar milik panel profil dicek lebih dulu.
+     * Panel modal di tengah layar. Profil dicek lebih dulu lewat cascade
+     * tombol (tanpa bergantung header/statistik/kartu), lalu layout profil
+     * lama ditolak, sisanya baru popup hasil berbasis badan krem.
      */
     fun detectPanel(frame: Frame): PanelKind {
+        if (detectProfile(frame) != null) return PanelKind.PROFILE
+        if (isLegacyProfilePanel(frame)) return PanelKind.NONE
         if (!hasCreamPopupBody(frame)) return PanelKind.NONE
-        return if (isProfilePanel(frame)) PanelKind.PROFILE else PanelKind.RESULT
+        return PanelKind.RESULT
     }
 
     fun isResultPopup(frame: Frame): Boolean = detectPanel(frame) == PanelKind.RESULT
+
+    /**
+     * Cascade ringan panel profil baru: jangkar biru "Lihat profil", lalu
+     * tombol krem "Lainnya" di kanannya (diverifikasi lewat border tan karena
+     * fill krem tombol nyaris sama dengan badan panel), lalu pasangan krem
+     * "Tambah teman | Ajak Duel" di atas baris bawah. Semua jarak/ukuran
+     * dihitung relatif terhadap tinggi jangkar biru dan lebar konten.
+     */
+    fun detectProfile(frame: Frame): ProfileHit? {
+        val w = frame.width
+        val h = frame.height
+        val stride = PROFILE_DOWNSCALE
+        val dw = w / stride
+        val dh = h / stride
+        if (dw <= 0 || dh <= 0) return null
+
+        val blueLimit = calibration.profileBlueTolerance * calibration.profileBlueTolerance
+        val downMask = BooleanArray(dw * dh)
+        for (yy in 0 until dh) {
+            val sy = yy * stride
+            for (xx in 0 until dw) {
+                val sx = xx * stride
+                if (distanceSq(frame.pixel(sx, sy), calibration.profileBlueColor) <= blueLimit) {
+                    downMask[yy * dw + xx] = true
+                }
+            }
+        }
+        val downComponents = components(downMask, dw, dh, MIN_BLUE_DOWN_PIXELS)
+        for (comp in downComponents) {
+            val mappedLeft = comp.left * stride
+            val mappedTop = comp.top * stride
+            val mappedRight = comp.right * stride + stride - 1
+            val mappedBottom = comp.bottom * stride + stride - 1
+            val mappedWidth = mappedRight - mappedLeft + 1
+            val mappedHeight = mappedBottom - mappedTop + 1
+            if (mappedWidth < PROFILE_MIN_BLUE_WIDTH * w ||
+                mappedWidth > PROFILE_MAX_BLUE_WIDTH * w ||
+                mappedHeight < PROFILE_MIN_BLUE_HEIGHT * h ||
+                mappedHeight > PROFILE_MAX_BLUE_HEIGHT * h ||
+                mappedWidth.toFloat() / mappedHeight < PROFILE_MIN_BLUE_ASPECT
+            ) {
+                continue
+            }
+            val mappedCenterY = (mappedTop + mappedBottom) / 2f
+            if (mappedCenterY < PROFILE_MIN_BLUE_CENTER_Y * h ||
+                mappedCenterY > PROFILE_MAX_BLUE_CENTER_Y * h
+            ) {
+                continue
+            }
+            if (comp.fill < PROFILE_MIN_BLUE_DOWN_FILL) continue
+
+            val refineLeft = max(0, mappedLeft - stride)
+            val refineTop = max(0, mappedTop - stride)
+            val refineRight = minOf(w - 1, mappedRight + stride)
+            val refineBottom = minOf(h - 1, mappedBottom + stride)
+            val refined = colorComponents(
+                frame = frame,
+                left = refineLeft,
+                top = refineTop,
+                right = refineRight,
+                bottom = refineBottom,
+                reference = calibration.profileBlueColor,
+                limit = blueLimit,
+                minPixels = MIN_BLUE_REFINE_PIXELS,
+            )
+            for (blue in refined) {
+                if (blue.width < PROFILE_MIN_BLUE_WIDTH * w ||
+                    blue.width > PROFILE_MAX_BLUE_WIDTH * w ||
+                    blue.height < PROFILE_MIN_BLUE_HEIGHT * h ||
+                    blue.height > PROFILE_MAX_BLUE_HEIGHT * h ||
+                    blue.width.toFloat() / blue.height < PROFILE_MIN_BLUE_ASPECT ||
+                    blue.fill < PROFILE_MIN_BLUE_FILL
+                ) {
+                    continue
+                }
+                val anchorCenterY = (blue.top + blue.bottom) / 2f
+                if (anchorCenterY < PROFILE_MIN_BLUE_CENTER_Y * h ||
+                    anchorCenterY > PROFILE_MAX_BLUE_CENTER_Y * h
+                ) {
+                    continue
+                }
+                val lainnya = findProfileLainnya(frame, blue) ?: continue
+                val pair = findProfileUpperPair(frame, blue, lainnya) ?: continue
+                return ProfileHit(
+                    blue = blue,
+                    lainnya = lainnya,
+                    tambah = pair.first,
+                    ajak = pair.second,
+                )
+            }
+        }
+        return null
+    }
+
+    /** Titik scrim aman di atas tengah popup, relatif terhadap bbox popup. */
+    fun profileClosePoint(frame: Frame, hit: ProfileHit): NormPoint {
+        val contentCenterX = (hit.blue.left + hit.lainnya.right) * 0.5f
+        val popupTop = findProfilePopupTop(frame, hit)
+        val yPx = if (popupTop != null) {
+            max(1f, popupTop * 0.5f)
+        } else {
+            val popupHeight = hit.blue.height.toFloat()
+            val bottomEstimate = hit.blue.bottom + 0.27f * popupHeight
+            val topEstimate = (frame.height - 1) - bottomEstimate
+            max(1f, topEstimate * 0.5f)
+        }
+        val nx = (contentCenterX / (frame.width - 1)).coerceIn(0f, 1f)
+        val ny = (yPx / (frame.height - 1)).coerceIn(0f, 1f)
+        return NormPoint(nx, ny)
+    }
+
+    /** Fallback kedua: pusat tombol X dialog utama di kanan atas, dideteksi dari warna maroon gelapnya. */
+    fun profileCloseButtonPoint(frame: Frame): NormPoint? {
+        val w = frame.width
+        val h = frame.height
+        val limit = calibration.profileCloseTolerance * calibration.profileCloseTolerance
+        val left = (0.85f * w).toInt()
+        val right = w - 1
+        val top = (0.01f * h).toInt()
+        val bottom = (0.18f * h).toInt()
+        val components = colorComponents(
+            frame = frame,
+            left = left,
+            top = top,
+            right = right,
+            bottom = bottom,
+            reference = calibration.profileCloseColor,
+            limit = limit,
+            minPixels = MIN_CLOSE_PIXELS,
+        )
+        for (component in components) {
+            if (component.width < 0.025f * w || component.width > 0.08f * w) continue
+            if (component.height < 0.06f * h || component.height > 0.14f * h) continue
+            val aspect = component.width.toFloat() / component.height
+            if (aspect < 0.65f || aspect > 1.5f) continue
+            if (component.fill < MIN_CLOSE_FILL) continue
+            val cx = (component.left + component.right) * 0.5f
+            val cy = (component.top + component.bottom) * 0.5f
+            return NormPoint(
+                x = (cx / (w - 1)).coerceIn(0f, 1f),
+                y = (cy / (h - 1)).coerceIn(0f, 1f),
+            )
+        }
+        return null
+    }
+
+    private fun findProfileLainnya(frame: Frame, blue: PixelRect): PixelRect? {
+        val height = blue.height.toFloat()
+        val limit = calibration.profileTanTolerance * calibration.profileTanTolerance
+        val components = colorComponents(
+            frame = frame,
+            left = blue.right + (0.02f * height).toInt(),
+            top = blue.top - (0.35f * height).toInt(),
+            right = blue.right + (3.4f * height).toInt(),
+            bottom = blue.bottom + (0.35f * height).toInt(),
+            reference = calibration.profileTanColor,
+            limit = limit,
+            minPixels = MIN_TAN_PIXELS,
+        )
+        val blueCenterY = (blue.top + blue.bottom) * 0.5f
+        for (component in components) {
+            if (component.width < 2.0f * height || component.width > 3.1f * height) continue
+            if (component.height < 0.85f * height || component.height > 1.25f * height) continue
+            val gap = component.left - blue.right
+            if (gap < 0.05f * height || gap > 0.45f * height) continue
+            val centerY = (component.top + component.bottom) * 0.5f
+            if (abs(centerY - blueCenterY) > 0.18f * height) continue
+            return component
+        }
+        return null
+    }
+
+    private fun findProfileUpperPair(
+        frame: Frame,
+        blue: PixelRect,
+        lainnya: PixelRect,
+    ): Pair<PixelRect, PixelRect>? {
+        val height = blue.height.toFloat()
+        val contentWidth = lainnya.right - blue.left + 1
+        val limit = calibration.profileTanTolerance * calibration.profileTanTolerance
+        val candidates = colorComponents(
+            frame = frame,
+            left = blue.left - (0.15f * height).toInt(),
+            top = blue.top - (2.2f * height).toInt(),
+            right = lainnya.right + (0.15f * height).toInt(),
+            bottom = blue.top - (0.02f * height).toInt(),
+            reference = calibration.profileTanColor,
+            limit = limit,
+            minPixels = MIN_UPPER_TAN_PIXELS,
+        ).filter { component ->
+            val leftMin = blue.left - 0.15f * height
+            val rightMax = lainnya.right + 0.15f * height
+            val verticalGap = blue.top - component.bottom
+            component.width >= 0.32f * contentWidth &&
+                component.width <= 0.53f * contentWidth &&
+                component.height >= 0.80f * height &&
+                component.height <= 1.30f * height &&
+                component.bottom < blue.top &&
+                component.left >= leftMin &&
+                component.left <= rightMax &&
+                component.right >= leftMin &&
+                component.right <= rightMax &&
+                verticalGap >= 0.04f * height &&
+                verticalGap <= 2.1f * height
+        }
+        for (leftButton in candidates) {
+            for (rightButton in candidates) {
+                if (leftButton === rightButton || leftButton.left >= rightButton.left) continue
+                val gap = rightButton.left - leftButton.right - 1
+                if (gap < 0.05f * height || gap > 0.45f * height) continue
+                if (abs(leftButton.top - rightButton.top) > 0.12f * height ||
+                    abs(leftButton.bottom - rightButton.bottom) > 0.12f * height ||
+                    abs(leftButton.left - blue.left) > 0.12f * height ||
+                    abs(rightButton.right - lainnya.right) > 0.12f * height
+                ) {
+                    continue
+                }
+                return leftButton to rightButton
+            }
+        }
+        return null
+    }
+
+    private fun findProfilePopupTop(frame: Frame, hit: ProfileHit): Int? {
+        val contentLeft = hit.blue.left
+        val contentRight = hit.lainnya.right
+        if (contentRight <= contentLeft) return null
+        val inset = (contentRight - contentLeft) * 0.05f
+        val xStart = contentLeft + inset
+        val xEnd = contentRight - inset
+        val limit = calibration.profileTanTolerance * calibration.profileTanTolerance
+        for (y in 0 until hit.blue.top) {
+            var hits = 0
+            for (i in 0..8) {
+                val x = (xStart + (xEnd - xStart) * i / 8f)
+                    .toInt()
+                    .coerceIn(0, frame.width - 1)
+                if (distanceSq(frame.pixel(x, y), calibration.profileTanColor) <= limit) {
+                    hits++
+                }
+            }
+            if (hits >= PROFILE_TOP_MIN_HITS) return y
+        }
+        return null
+    }
+
+    /** Connected components on a mask with 4-neighbour flood fill. */
+    private fun components(
+        mask: BooleanArray,
+        width: Int,
+        height: Int,
+        minPixels: Int,
+    ): List<Component> {
+        val seen = BooleanArray(mask.size)
+        val stack = IntArray(mask.size)
+        val result = ArrayList<Component>()
+        for (y in 0 until height) {
+            for (x in 0 until width) {
+                val start = y * width + x
+                if (!mask[start] || seen[start]) continue
+                var top = 0
+                stack[top++] = start
+                seen[start] = true
+                var count = 0
+                var minX = x
+                var maxX = x
+                var minY = y
+                var maxY = y
+                while (top > 0) {
+                    val index = stack[--top]
+                    count++
+                    val cy = index / width
+                    val cx = index - cy * width
+                    if (cx < minX) minX = cx
+                    if (cx > maxX) maxX = cx
+                    if (cy < minY) minY = cy
+                    if (cy > maxY) maxY = cy
+                    if (cx > 0) {
+                        val next = index - 1
+                        if (mask[next] && !seen[next]) {
+                            seen[next] = true
+                            stack[top++] = next
+                        }
+                    }
+                    if (cx + 1 < width) {
+                        val next = index + 1
+                        if (mask[next] && !seen[next]) {
+                            seen[next] = true
+                            stack[top++] = next
+                        }
+                    }
+                    if (cy > 0) {
+                        val next = index - width
+                        if (mask[next] && !seen[next]) {
+                            seen[next] = true
+                            stack[top++] = next
+                        }
+                    }
+                    if (cy + 1 < height) {
+                        val next = index + width
+                        if (mask[next] && !seen[next]) {
+                            seen[next] = true
+                            stack[top++] = next
+                        }
+                    }
+                }
+                if (count >= minPixels) {
+                    result.add(Component(count, minX, minY, maxX, maxY))
+                }
+            }
+        }
+        return result.sortedWith(compareByDescending { it.pixels })
+    }
+
+    private fun colorComponents(
+        frame: Frame,
+        left: Int,
+        top: Int,
+        right: Int,
+        bottom: Int,
+        reference: Rgb,
+        limit: Float,
+        minPixels: Int,
+    ): List<PixelRect> {
+        val x0 = left.coerceIn(0, frame.width - 1)
+        val y0 = top.coerceIn(0, frame.height - 1)
+        val x1 = right.coerceIn(0, frame.width - 1)
+        val y1 = bottom.coerceIn(0, frame.height - 1)
+        if (x0 > x1 || y0 > y1) return emptyList()
+        val rw = x1 - x0 + 1
+        val rh = y1 - y0 + 1
+        val mask = BooleanArray(rw * rh)
+        for (yy in 0 until rh) {
+            val row = (y0 + yy) * frame.width + x0
+            for (xx in 0 until rw) {
+                if (distanceSq(frame.argb[row + xx], reference) <= limit) {
+                    mask[yy * rw + xx] = true
+                }
+            }
+        }
+        return components(mask, rw, rh, minPixels).map { component ->
+            PixelRect(
+                left = x0 + component.left,
+                top = y0 + component.top,
+                right = x0 + component.right,
+                bottom = y0 + component.bottom,
+            )
+        }
+    }
+
+    private data class Component(
+        val pixels: Int,
+        val left: Int,
+        val top: Int,
+        val right: Int,
+        val bottom: Int,
+    ) {
+        val width: Int get() = right - left + 1
+        val height: Int get() = bottom - top + 1
+        val fill: Float get() = pixels.toFloat() / (width * height)
+    }
 
     /**
      * Popup hasil adalah panel krem padat di ROI tengah dengan tepi/border
@@ -109,21 +482,21 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
         return edgeSamples > 0 && edgeContrast >= (edgeSamples * POPUP_MIN_EDGE_CONTRAST).roundToInt()
     }
 
-    private fun isProfilePanel(frame: Frame): Boolean {
+    private fun isLegacyProfilePanel(frame: Frame): Boolean {
         val left = colorGridHits(
             frame,
-            calibration.profileHeaderLeft,
-            calibration.profileHeaderColor,
-            calibration.profileHeaderTolerance,
+            calibration.legacyProfileHeaderLeft,
+            calibration.legacyProfileHeaderColor,
+            calibration.legacyProfileHeaderTolerance,
         )
-        if (left < calibration.profileHeaderMinHits) return false
+        if (left < calibration.legacyProfileHeaderMinHits) return false
         val right = colorGridHits(
             frame,
-            calibration.profileHeaderRight,
-            calibration.profileHeaderColor,
-            calibration.profileHeaderTolerance,
+            calibration.legacyProfileHeaderRight,
+            calibration.legacyProfileHeaderColor,
+            calibration.legacyProfileHeaderTolerance,
         )
-        return right >= calibration.profileHeaderMinHits
+        return right >= calibration.legacyProfileHeaderMinHits
     }
 
     /** 3x3 color hits inside [roi], same sampling in the Rust port. */
@@ -411,6 +784,25 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
         /** Minimal 20% sampel tepi ROI harus berbeda dari krem (border). */
         const val POPUP_MIN_EDGE_CONTRAST = 0.20f
         const val POPUP_EDGE_SAMPLES = 20
+
+        // Cascade panel profil; semua rasio relatif terhadap frame/jangkar.
+        const val PROFILE_DOWNSCALE = 4
+        const val MIN_BLUE_DOWN_PIXELS = 15
+        const val MIN_BLUE_REFINE_PIXELS = 5
+        const val PROFILE_MIN_BLUE_WIDTH = 0.30f
+        const val PROFILE_MAX_BLUE_WIDTH = 0.75f
+        const val PROFILE_MIN_BLUE_HEIGHT = 0.06f
+        const val PROFILE_MAX_BLUE_HEIGHT = 0.14f
+        const val PROFILE_MIN_BLUE_ASPECT = 6f
+        const val PROFILE_MIN_BLUE_CENTER_Y = 0.50f
+        const val PROFILE_MAX_BLUE_CENTER_Y = 0.99f
+        const val PROFILE_MIN_BLUE_DOWN_FILL = 0.55f
+        const val PROFILE_MIN_BLUE_FILL = 0.60f
+        const val MIN_TAN_PIXELS = 15
+        const val MIN_UPPER_TAN_PIXELS = 40
+        const val MIN_CLOSE_PIXELS = 20
+        const val MIN_CLOSE_FILL = 0.5f
+        const val PROFILE_TOP_MIN_HITS = 5
     }
 }
 

@@ -10,7 +10,7 @@ package com.fishbot.vision
 object FrameVisionPure {
 
     /**
-     * Kalibrasi [calibration] sebagai array 47 nilai untuk [analyze].
+     * Kalibrasi [calibration] sebagai array 59 nilai untuk [analyze].
      *
      * Layout (urutan tetap):
      * `0..2` idleColor, `3..5` waitingColor, `6..8` minigameColor,
@@ -20,9 +20,12 @@ object FrameVisionPure {
      * `23..26` barTrack (l,t,r,b), `27` barColumnInset,
      * `28` boxLumaMargin, `29` boxGreenMargin, `30` fishLumaMargin,
      * `31` fishGreenMargin, `32` minBoxSpanRatio, `33` minBoxConfidence,
-     * `34..37` profileHeaderLeft (l,t,r,b), `38..41` profileHeaderRight,
-     * `42..44` profileHeaderColor, `45` profileHeaderTolerance,
-     * `46` profileHeaderMinHits.
+     * `34..37` legacyProfileHeaderLeft (l,t,r,b),
+     * `38..41` legacyProfileHeaderRight, `42..44` legacyProfileHeaderColor,
+     * `45` legacyProfileHeaderTolerance, `46` legacyProfileHeaderMinHits,
+     * `47..49` profileBlueColor, `50` profileBlueTolerance,
+     * `51..53` profileTanColor, `54` profileTanTolerance,
+     * `55..57` profileCloseColor, `58` profileCloseTolerance.
      */
     @JvmStatic
     fun calOf(calibration: Calibration): DoubleArray = doubleArrayOf(
@@ -60,19 +63,31 @@ object FrameVisionPure {
         calibration.fishGreenMargin.toDouble(),
         calibration.minBoxSpanRatio.toDouble(),
         calibration.minBoxConfidence.toDouble(),
-        calibration.profileHeaderLeft.left.toDouble(),
-        calibration.profileHeaderLeft.top.toDouble(),
-        calibration.profileHeaderLeft.right.toDouble(),
-        calibration.profileHeaderLeft.bottom.toDouble(),
-        calibration.profileHeaderRight.left.toDouble(),
-        calibration.profileHeaderRight.top.toDouble(),
-        calibration.profileHeaderRight.right.toDouble(),
-        calibration.profileHeaderRight.bottom.toDouble(),
-        calibration.profileHeaderColor.r.toDouble(),
-        calibration.profileHeaderColor.g.toDouble(),
-        calibration.profileHeaderColor.b.toDouble(),
-        calibration.profileHeaderTolerance.toDouble(),
-        calibration.profileHeaderMinHits.toDouble(),
+        calibration.legacyProfileHeaderLeft.left.toDouble(),
+        calibration.legacyProfileHeaderLeft.top.toDouble(),
+        calibration.legacyProfileHeaderLeft.right.toDouble(),
+        calibration.legacyProfileHeaderLeft.bottom.toDouble(),
+        calibration.legacyProfileHeaderRight.left.toDouble(),
+        calibration.legacyProfileHeaderRight.top.toDouble(),
+        calibration.legacyProfileHeaderRight.right.toDouble(),
+        calibration.legacyProfileHeaderRight.bottom.toDouble(),
+        calibration.legacyProfileHeaderColor.r.toDouble(),
+        calibration.legacyProfileHeaderColor.g.toDouble(),
+        calibration.legacyProfileHeaderColor.b.toDouble(),
+        calibration.legacyProfileHeaderTolerance.toDouble(),
+        calibration.legacyProfileHeaderMinHits.toDouble(),
+        calibration.profileBlueColor.r.toDouble(),
+        calibration.profileBlueColor.g.toDouble(),
+        calibration.profileBlueColor.b.toDouble(),
+        calibration.profileBlueTolerance.toDouble(),
+        calibration.profileTanColor.r.toDouble(),
+        calibration.profileTanColor.g.toDouble(),
+        calibration.profileTanColor.b.toDouble(),
+        calibration.profileTanTolerance.toDouble(),
+        calibration.profileCloseColor.r.toDouble(),
+        calibration.profileCloseColor.g.toDouble(),
+        calibration.profileCloseColor.b.toDouble(),
+        calibration.profileCloseTolerance.toDouble(),
     )
 
     /**
@@ -99,7 +114,7 @@ object FrameVisionPure {
         previousState: Int,
         cal: DoubleArray,
     ): DoubleArray {
-        require(cal.size == 47) { "cal harus 47 nilai" }
+        require(cal.size == 59) { "cal harus 59 nilai" }
         require(buttonRoi.isEmpty() || buttonRoi.size == 4) { "buttonRoi harus 0 atau 4 nilai" }
         val frame = Frame(width, height, argb)
         val calibration = Calibration.Default.copy(
@@ -131,21 +146,27 @@ object FrameVisionPure {
             fishGreenMargin = cal[31].toFloat(),
             minBoxSpanRatio = cal[32].toFloat(),
             minBoxConfidence = cal[33].toFloat(),
-            profileHeaderLeft = NormRect(
+            legacyProfileHeaderLeft = NormRect(
                 cal[34].toFloat(),
                 cal[35].toFloat(),
                 cal[36].toFloat(),
                 cal[37].toFloat(),
             ),
-            profileHeaderRight = NormRect(
+            legacyProfileHeaderRight = NormRect(
                 cal[38].toFloat(),
                 cal[39].toFloat(),
                 cal[40].toFloat(),
                 cal[41].toFloat(),
             ),
-            profileHeaderColor = Rgb(cal[42].toInt(), cal[43].toInt(), cal[44].toInt()),
-            profileHeaderTolerance = cal[45].toFloat(),
-            profileHeaderMinHits = cal[46].toInt(),
+            legacyProfileHeaderColor = Rgb(cal[42].toInt(), cal[43].toInt(), cal[44].toInt()),
+            legacyProfileHeaderTolerance = cal[45].toFloat(),
+            legacyProfileHeaderMinHits = cal[46].toInt(),
+            profileBlueColor = Rgb(cal[47].toInt(), cal[48].toInt(), cal[49].toInt()),
+            profileBlueTolerance = cal[50].toFloat(),
+            profileTanColor = Rgb(cal[51].toInt(), cal[52].toInt(), cal[53].toInt()),
+            profileTanTolerance = cal[54].toFloat(),
+            profileCloseColor = Rgb(cal[55].toInt(), cal[56].toInt(), cal[57].toInt()),
+            profileCloseTolerance = cal[58].toFloat(),
         )
         val roi = if (buttonRoi.isEmpty()) {
             null

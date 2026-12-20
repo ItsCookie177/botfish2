@@ -2,12 +2,13 @@ package com.fishbot.control
 
 import com.fishbot.vision.PanelKind
 
-enum class ProfileAction { TAP_SCRIM, STOP }
+enum class ProfileAction { TAP_SCRIM, TAP_CLOSE, STOP }
 
 /**
- * Recovery panel profil pemain lain: tap scrim di luar panel hanya selama
- * panel masih terlihat di frame terbaru, tunggu ACK lalu tunggu panel hilang.
- * Back tidak dipakai. Setelah [maxAttempts] gagal, bot dihentikan.
+ * Recovery panel profil pemain lain: tap scrim di luar panel lalu fallback
+ * tombol X dialog, hanya selama panel masih terlihat di frame terbaru. Tunggu
+ * ACK lalu tunggu panel hilang. Back tidak dipakai. Setelah [maxAttempts]
+ * gagal, bot dihentikan.
  */
 class ProfileRecovery(
     private val retryMs: Long = 900L,
@@ -71,6 +72,11 @@ class ProfileRecovery(
         pending = true
         ackedAt = -1L
         attempts++
-        return Decision(ProfileAction.TAP_SCRIM)
+        val action = when (attempts) {
+            1 -> ProfileAction.TAP_SCRIM
+            2 -> ProfileAction.TAP_CLOSE
+            else -> ProfileAction.TAP_SCRIM
+        }
+        return Decision(action)
     }
 }

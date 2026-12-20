@@ -19,7 +19,7 @@ class ProfileRecoveryTest {
         assertNull(recovery.update(PanelKind.PROFILE, 1_000).action)
         recovery.onTapAcked(100)
         assertNull(recovery.update(PanelKind.PROFILE, 500).action)
-        assertEquals(ProfileAction.TAP_SCRIM, recovery.update(PanelKind.PROFILE, 1_100).action)
+        assertEquals(ProfileAction.TAP_CLOSE, recovery.update(PanelKind.PROFILE, 1_100).action)
         recovery.onTapAcked(1_200)
         assertNull(recovery.update(PanelKind.PROFILE, 2_000).action)
         val stop = recovery.update(PanelKind.PROFILE, 2_200)

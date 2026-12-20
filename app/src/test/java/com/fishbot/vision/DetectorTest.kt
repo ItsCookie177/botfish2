@@ -75,11 +75,44 @@ class DetectorTest {
     }
 
     @Test
-    fun profilePanelIsNotResultOrIdle() {
+    fun newProfilePanelsAreNotResultOrIdle() {
+        for (name in listOf("PROFILE_NEW1", "PROFILE_NEW2", "PROFILE_NEW3")) {
+            val frame = frame(name)
+            assertEquals(name, PanelKind.PROFILE, detector.detectPanel(frame))
+            assertNotNull(name, detector.detectProfile(frame))
+            assertFalse(name, detector.isResultPopup(frame))
+            assertNull(name, detector.detectState(frame))
+        }
+    }
+
+    @Test
+    fun profileCloseTargetsAreDerivedFromFrame() {
+        val frame = frame("PROFILE_NEW1")
+        val hit = detector.detectProfile(frame)
+        assertNotNull(hit)
+        val close = detector.profileClosePoint(frame, hit!!)
+        // Scrim di atas tengah popup, bukan titik tetap kiri tengah.
+        assertTrue("close.x=${close.x}", close.x in 0.45f..0.55f)
+        assertTrue("close.y=${close.y}", close.y in 0.001f..0.05f)
+        val closeButton = detector.profileCloseButtonPoint(frame)
+        assertNotNull(closeButton)
+        assertEquals(0.952f, closeButton!!.x, 0.02f)
+        assertEquals(0.086f, closeButton.y, 0.02f)
+    }
+
+    @Test
+    fun legacyProfileLayoutIsRejectedAsNone() {
         val frame = frame("PROFILE")
-        assertEquals(PanelKind.PROFILE, detector.detectPanel(frame))
+        assertEquals(PanelKind.NONE, detector.detectPanel(frame))
+        assertNull(detector.detectProfile(frame))
         assertFalse(detector.isResultPopup(frame))
-        assertNull(detector.detectState(frame))
+    }
+
+    @Test
+    fun profileCascadeRejectsNonProfileReferences() {
+        for (name in listOf("IDLE", "WAITING", "MINIGAME", "RESULT", "RESULT_RARE")) {
+            assertNull(name, detector.detectProfile(frame(name)))
+        }
     }
 
     @Test
@@ -173,7 +206,8 @@ class DetectorTest {
     }
 
     private fun frame(name: String): Frame {
-        // ARGB fixtures generated from docs/ref/*.jpg, scaled to 400x180 (nearest neighbor).
+        // ARGB fixtures generated from docs/ref/*.jpg: fixture lama 400x180
+        // (nearest neighbor), panel profil baru 800x360 (LANCZOS, ukuran capture).
         val resource = "/ref/$name.argb.gz"
         val stream = javaClass.getResourceAsStream(resource)
         assertNotNull("fixture tidak ada: $resource", stream)
