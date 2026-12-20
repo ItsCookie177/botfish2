@@ -144,10 +144,10 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
                 val lainnya = findProfileLainnya(frame, blue) ?: continue
                 val pair = findProfileUpperPair(frame, blue, lainnya) ?: continue
                 return ProfileHit(
-                    blue = blue,
-                    lainnya = lainnya,
-                    tambah = pair.first,
-                    ajak = pair.second,
+                    blue = blue.toPixelRect(),
+                    lainnya = lainnya.toPixelRect(),
+                    tambah = pair.first.toPixelRect(),
+                    ajak = pair.second.toPixelRect(),
                 )
             }
         }
@@ -206,7 +206,7 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
         return null
     }
 
-    private fun findProfileLainnya(frame: Frame, blue: PixelRect): PixelRect? {
+    private fun findProfileLainnya(frame: Frame, blue: Component): Component? {
         val height = blue.height.toFloat()
         val limit = calibration.profileTanTolerance * calibration.profileTanTolerance
         val components = colorComponents(
@@ -234,9 +234,9 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
 
     private fun findProfileUpperPair(
         frame: Frame,
-        blue: PixelRect,
-        lainnya: PixelRect,
-    ): Pair<PixelRect, PixelRect>? {
+        blue: Component,
+        lainnya: Component,
+    ): Pair<Component, Component>? {
         val height = blue.height.toFloat()
         val contentWidth = lainnya.right - blue.left + 1
         val limit = calibration.profileTanTolerance * calibration.profileTanTolerance
@@ -383,7 +383,7 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
         reference: Rgb,
         limit: Float,
         minPixels: Int,
-    ): List<PixelRect> {
+    ): List<Component> {
         val x0 = left.coerceIn(0, frame.width - 1)
         val y0 = top.coerceIn(0, frame.height - 1)
         val x1 = right.coerceIn(0, frame.width - 1)
@@ -401,7 +401,8 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
             }
         }
         return components(mask, rw, rh, minPixels).map { component ->
-            PixelRect(
+            Component(
+                pixels = component.pixels,
                 left = x0 + component.left,
                 top = y0 + component.top,
                 right = x0 + component.right,
@@ -420,6 +421,7 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
         val width: Int get() = right - left + 1
         val height: Int get() = bottom - top + 1
         val fill: Float get() = pixels.toFloat() / (width * height)
+        fun toPixelRect(): PixelRect = PixelRect(left, top, right, bottom)
     }
 
     /**
