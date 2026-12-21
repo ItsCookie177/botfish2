@@ -39,6 +39,9 @@ object FishColors {
     val DangerDeep = FishTokens.DangerDeep
     val DangerText = FishTokens.DangerText
     val DangerBg = FishTokens.DangerBg
+    val Warn = FishTokens.Warn
+    val WarnBorder = FishTokens.WarnBorder
+    val WarnBg = FishTokens.WarnBg
     val ChipBg = FishTokens.ChipBg
     val ToastBorder = FishTokens.ToastBorder
     val Scrim = FishTokens.Scrim
@@ -52,11 +55,12 @@ object FishColors {
 }
 
 object FishShapes {
-    val Card = RoundedCornerShape(FishTokens.RADIUS_CARD.dp)
-    val Button = RoundedCornerShape(FishTokens.RADIUS_CONTROL.dp)
-    val BigButton = RoundedCornerShape(FishTokens.RADIUS_CARD.dp)
-    val Tile = RoundedCornerShape(FishTokens.RADIUS_CONTROL.dp)
-    val Inner = RoundedCornerShape(FishTokens.RADIUS_CONTROL.dp)
+    val Card = RoundedCornerShape(FishTokens.APP_RADIUS_CARD.dp)
+    val Dialog = RoundedCornerShape(FishTokens.APP_RADIUS_DIALOG.dp)
+    val Button = RoundedCornerShape(FishTokens.APP_RADIUS_CARD.dp)
+    val BigButton = RoundedCornerShape(FishTokens.APP_RADIUS_CARD.dp)
+    val Tile = RoundedCornerShape(FishTokens.APP_RADIUS_CARD.dp)
+    val Inner = RoundedCornerShape(FishTokens.APP_RADIUS_CARD.dp)
     val Pill = RoundedCornerShape(percent = 50)
 }
 
@@ -66,7 +70,7 @@ object FishDims {
     val TouchTarget = FishTokens.TOUCH_DP.dp
 }
 
-private val Nunito = FontFamily(
+val Nunito = FontFamily(
     Font(R.font.nunito_bold, FontWeight.Bold),
     Font(R.font.nunito_extrabold, FontWeight.ExtraBold),
 )

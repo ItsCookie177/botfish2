@@ -1,7 +1,10 @@
 package com.fishbot.ui
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
@@ -13,23 +16,20 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavDestination.Companion.hierarchy
@@ -38,10 +38,9 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.fishbot.capture.CaptureService
-import com.fishbot.overlay.OverlayTokens
+import com.fishbot.input.BackendPreference
 import com.fishbot.ui.release.AboutScreen
 import com.fishbot.ui.release.BottomNav
-import com.fishbot.ui.release.FeaturesScreen
 import com.fishbot.ui.release.FishColors
 import com.fishbot.ui.release.FishTab
 import com.fishbot.ui.release.FishTheme
@@ -49,6 +48,7 @@ import com.fishbot.ui.release.HistoryScreen
 import com.fishbot.ui.release.HomeScreen
 import com.fishbot.ui.release.OnboardingScreen
 import com.fishbot.ui.release.ReleaseViewModel
+import com.fishbot.ui.release.StatsScreen
 import com.fishbot.ui.release.ToastHost
 import rikka.shizuku.Shizuku
 
@@ -58,11 +58,19 @@ class MainActivity : ComponentActivity() {
     private var pendingCaptureAction: (() -> Unit)? = null
     private var pendingCaptureStart = false
     private var captureToken: Pair<Int, Intent>? = null
+    private var askedNotification = false
     private lateinit var vm: ReleaseViewModel
+    private val notificationLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
     private val shizukuBinderReceived = Shizuku.OnBinderReceivedListener { vm.refreshBackend() }
     private val shizukuBinderDead = Shizuku.OnBinderDeadListener { vm.refreshBackend() }
-    private val shizukuPermission = Shizuku.OnRequestPermissionResultListener { _, _ ->
-        vm.refreshBackend()
+    private val shizukuPermission = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
+        if (grantResult == PackageManager.PERMISSION_GRANTED) {
+            vm.connectBackend(BackendPreference.SHIZUKU)
+        } else {
+            vm.refreshBackend()
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -137,6 +145,16 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         vm.refreshPermissions()
         vm.refreshBackend()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !askedNotification) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                askedNotification = true
+                runCatching { notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -158,27 +176,14 @@ private fun ReleaseApp(
     val onboarded by vm.onboarded.collectAsState()
     val toast by vm.toast.collectAsState()
     val captureRunning by vm.captureRunning.collectAsState()
-    val context = LocalContext.current
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
-    androidx.compose.runtime.LaunchedEffect(route) {
-        if (route == "kalibrasi") {
-            nav.navigate(FishTab.Home.route) {
-                popUpTo(0)
-                launchSingleTop = true
-            }
-        }
-    }
     val selectedRoute = backStack?.destination?.hierarchy
         ?.firstOrNull { dest -> FishTab.entries.any { it.route == dest.route } }
         ?.route
     val showNav = route != null && route != "onboarding"
-    val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val navSpace = OverlayTokens.NAV_HEIGHT_DP.dp +
-        OverlayTokens.NAV_BOTTOM_MARGIN_DP.dp +
-        navInset +
-        OverlayTokens.NAV_CONTENT_EXTRA_DP.dp
+
     val navigateTab: (FishTab) -> Unit = { tab ->
         if (selectedRoute != tab.route) {
             nav.navigate(tab.route) {
@@ -205,81 +210,75 @@ private fun ReleaseApp(
                 false -> "onboarding"
             }
             if (start == null) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("FishBot", color = Color.White, fontSize = 22.sp)
-                }
+                Box(Modifier.fillMaxSize())
             } else {
                 androidx.compose.runtime.key(start) {
-                NavHost(
-                    navController = nav,
-                    startDestination = start,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(bottom = if (showNav) navSpace else 24.dp),
-                ) {
-                    composable("onboarding") {
-                        OnboardingScreen(
-                            vm = vm,
-                            onRequestOverlay = requestOverlay,
-                            onRequestCapture = { requestCapture(null, false) },
-                            onFinished = {
-                                vm.completeOnboarding()
-                                nav.navigate("home") { launchSingleTop = true }
-                            },
-                        )
+                    NavHost(
+                        navController = nav,
+                        startDestination = start,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        composable("onboarding") {
+                            OnboardingScreen(
+                                vm = vm,
+                                onRequestOverlay = requestOverlay,
+                                onRequestCapture = { requestCapture(null, false) },
+                                onFinished = {
+                                    vm.completeOnboarding()
+                                    nav.navigate("home") {
+                                        popUpTo("onboarding") { inclusive = true }
+                                        launchSingleTop = true
+                                    }
+                                },
+                            )
+                        }
+                        composable(FishTab.Home.route) {
+                            HomeScreen(
+                                vm = vm,
+                                onRequestStart = {
+                                    if (captureRunning) {
+                                        vm.startOverlayAndGame()
+                                    } else {
+                                        requestCapture({ vm.startOverlayAndGame() }, true)
+                                    }
+                                },
+                            )
+                        }
+                        composable(FishTab.Statistik.route) {
+                            StatsScreen(vm)
+                        }
+                        composable(FishTab.Riwayat.route) {
+                            LaunchedEffect(Unit) { vm.refreshSessions() }
+                            HistoryScreen(vm)
+                        }
+                        composable(FishTab.Tentang.route) {
+                            AboutScreen(vm)
+                        }
                     }
-                    composable(FishTab.Home.route) {
-                        HomeScreen(
-                            vm = vm,
-                            onStartSession = {
-                                if (captureRunning) {
-                                    vm.startBot()
-                                } else {
-                                    requestCapture({ vm.startBot() }, true)
-                                }
-                            },
-                            onOpenPermissions = requestOverlay,
-                            onOpenFeatures = { navigateTab(FishTab.Fitur) },
-                        )
-                    }
-                    composable(FishTab.Fitur.route) {
-                        FeaturesScreen(
-                            vm = vm,
-                            onToggleCapture = {
-                                if (captureRunning) {
-                                    CaptureService.stop(context)
-                                } else {
-                                    requestCapture(null, true)
-                                }
-                            },
-                        )
-                    }
-                    composable(FishTab.Riwayat.route) {
-                        HistoryScreen(vm)
-                    }
-                    composable(FishTab.Tentang.route) {
-                        AboutScreen(vm)
-                    }
-                }
                 }
             }
-        }
-        if (showNav) {
-            BottomNav(
-                currentRoute = selectedRoute.orEmpty(),
-                onSelect = navigateTab,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = OverlayTokens.NAV_BOTTOM_MARGIN_DP.dp),
-            )
+            if (showNav) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF121214)),
+                ) {
+                    BottomNav(
+                        currentRoute = selectedRoute.orEmpty(),
+                        onSelect = navigateTab,
+                        modifier = Modifier
+                            .navigationBarsPadding()
+                            .padding(top = 0.dp),
+                    )
+                }
+            }
         }
         ToastHost(
             message = toast,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .navigationBarsPadding()
-                .padding(bottom = if (showNav) navSpace else 24.dp),
+                .padding(bottom = if (showNav) 84.dp else 24.dp),
         )
     }
 }

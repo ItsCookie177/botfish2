@@ -28,6 +28,11 @@ object FishTokens {
     val DangerText = Color(0xFFFF9C8E)
     val DangerBg = Color(0x29EE6A55)
 
+    // Peringatan (metode tap mati, penyebab error).
+    val Warn = Color(0xFFF5A623)
+    val WarnBorder = Color(0x73F5A623)
+    val WarnBg = Color(0x1FF5A623)
+
     // Permukaan lain.
     val ChipBg = Color(0x14FFFFFF)
     val ToastBorder = Color(0xFF3B3B44)
@@ -43,6 +48,10 @@ object FishTokens {
     const val RADIUS_PANEL_MIN = 8
     const val RADIUS_PANEL_MAX = 28
     const val RADIUS_NAV = 22
+    // Radius khusus aplikasi (launcher). Overlay punya token sendiri.
+    const val APP_RADIUS_CARD = 12
+    const val APP_RADIUS_DIALOG = 18
+    const val APP_RADIUS_PILL = 99
     const val ICON_CIRCLE_DP = 44
     const val TOUCH_DP = 44
     const val BORDER_DP = 1

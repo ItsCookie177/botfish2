@@ -5,7 +5,6 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.fishbot.vision.NormRect
 import kotlinx.coroutines.flow.Flow
@@ -36,15 +35,7 @@ data class CalibrationRoi(
     val bag: Roi = Roi.Bag,
 )
 
-data class SessionEntry(
-    val epochMillis: Long,
-    val durationSec: Long,
-    val status: String,
-    val kind: String,
-)
-
 private val Context.releaseStore by preferencesDataStore(name = "release_ui")
-private val Context.sessionStore by preferencesDataStore(name = "session_history")
 
 class ReleasePrefs(private val context: Context) {
 
@@ -121,53 +112,5 @@ class ReleasePrefs(private val context: Context) {
         val BAG_Y = intPreferencesKey("bag_y")
         val BAG_W = intPreferencesKey("bag_w")
         val BAG_H = intPreferencesKey("bag_h")
-    }
-}
-
-class SessionHistoryStore(private val context: Context) {
-
-    suspend fun load(): List<SessionEntry> {
-        val raw = context.sessionStore.data.first()[ENTRIES] ?: return emptyList()
-        return raw.split("\n").mapNotNull { line ->
-            val parts = line.split("|")
-            if (parts.size != 5) return@mapNotNull null
-            SessionEntry(
-                epochMillis = parts[0].toLongOrNull() ?: return@mapNotNull null,
-                durationSec = parts[1].toLongOrNull() ?: return@mapNotNull null,
-                // parts[2] was the strike count; kept as a placeholder so old
-                // history lines still load.
-                status = parts[3],
-                kind = parts[4],
-            )
-        }
-    }
-
-    suspend fun add(entry: SessionEntry) {
-        val current = load().take(49)
-        val line = listOf(
-            entry.epochMillis.toString(),
-            entry.durationSec.toString(),
-            "0",
-            entry.status.replace("|", "/"),
-            entry.kind,
-        ).joinToString("|")
-        val next = (listOf(line) + current.map { it.encode() }).joinToString("\n")
-        context.sessionStore.edit { it[ENTRIES] = next }
-    }
-
-    suspend fun clear() {
-        context.sessionStore.edit { it[ENTRIES] = "" }
-    }
-
-    private fun SessionEntry.encode(): String = listOf(
-        epochMillis.toString(),
-        durationSec.toString(),
-        "0",
-        status.replace("|", "/"),
-        kind,
-    ).joinToString("|")
-
-    private companion object {
-        val ENTRIES = stringPreferencesKey("entries")
     }
 }

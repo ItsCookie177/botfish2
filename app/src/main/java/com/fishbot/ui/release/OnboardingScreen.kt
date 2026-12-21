@@ -4,6 +4,7 @@ import android.content.pm.PackageManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -29,8 +32,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fishbot.R
@@ -53,7 +62,8 @@ fun OnboardingScreen(
     val captureGranted by vm.captureGranted.collectAsState()
     val captureRunning by vm.captureRunning.collectAsState()
     val backend by vm.backend.collectAsState()
-    val loaded by vm.loaded.collectAsState()
+
+    val captureReady = captureGranted || captureRunning
     val askShizuku = {
         if (runCatching { Shizuku.pingBinder() }.getOrDefault(false) &&
             runCatching { Shizuku.checkSelfPermission() }.getOrDefault(-1) !=
@@ -63,231 +73,187 @@ fun OnboardingScreen(
         }
         vm.refreshBackend()
     }
-    val loadError by vm.loadError.collectAsState()
 
     LaunchedEffect(step) {
         if (step == 1) vm.refreshBackend()
     }
 
-    val captureReady = captureGranted || captureRunning
-    val canContinue = when (step) {
-        0 -> overlay && captureReady
-        1 -> backend.activeName != null
-        else -> true
-    }
-
     Column(
         modifier = modifier
             .fillMaxSize()
-            .padding(top = 10.dp),
+            .navigationBarsPadding()
+            .padding(top = 14.dp, start = 16.dp, end = 16.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = FishDims.Edge),
-        ) {
-            Text(
-                text = "Langkah ${step + 1} dari 3",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = FishColors.Text,
-            )
-            Spacer(Modifier.height(8.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(6.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(FishColors.Secondary),
-            ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            repeat(3) { index ->
                 Box(
-                    modifier = Modifier
-                        .fillMaxWidth((step + 1) / 3f)
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(FishColors.AccentBrush),
+                    Modifier
+                        .weight(1f)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(
+                            if (index <= step) FishColors.Accent else FishColors.Line,
+                        ),
                 )
             }
-            Spacer(Modifier.height(12.dp))
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 18.dp),
+        ) {
             Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(FishDims.Border)
-                    .background(FishColors.Line),
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0x14FFFFFF))
+                    .border(FishDims.Border, FishColors.Line, RoundedCornerShape(18.dp)),
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_fish),
+                    contentDescription = null,
+                    tint = FishColors.Text,
+                    modifier = Modifier.size(32.dp),
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = when (step) {
+                    0 -> "Izin yang dibutuhkan"
+                    1 -> "Metode tap"
+                    else -> "Siap memancing"
+                },
+                color = FishColors.Text,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center,
+            )
+            Text(
+                text = when (step) {
+                    0 -> "FishBot perlu dua izin agar bisa bekerja di atas game."
+                    1 -> "Pilih cara bot mengetuk layar game."
+                    else -> "Semua sudah beres. Pengaturan bisa diubah kapan saja di overlay."
+                },
+                color = FishColors.TextDim,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                lineHeight = 17.sp,
+                modifier = Modifier.padding(top = 4.dp),
             )
         }
-        Spacer(Modifier.height(12.dp))
 
         Column(
             modifier = Modifier
                 .weight(1f)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = FishDims.Edge)
-                .padding(bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(top = 14.dp, bottom = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            ScreenGate(
-                loaded = loaded,
-                error = loadError,
-                onRetry = { vm.refreshBackend() },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                when (step) {
-                    0 -> FishCard {
-                        Text(
-                            text = "Izinkan akses",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = FishColors.Text,
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Dua izin ini dibutuhkan agar FishBot bisa tampil dan " +
-                                "melihat layar game.",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = FishColors.TextDim,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        PermissionRow(
-                            icon = R.drawable.ic_layers,
-                            title = "Tampil di atas aplikasi lain",
-                            message = "Untuk tombol kontrol overlay",
-                            granted = overlay,
-                            onRequest = onRequestOverlay,
-                        )
-                        PermissionRow(
-                            icon = R.drawable.ic_capture,
-                            title = "Rekam layar",
-                            message = "Untuk membaca keadaan game",
-                            granted = captureReady,
-                            onRequest = onRequestCapture,
-                        )
-                    }
+            when (step) {
+                0 -> {
+                    PermissionAppRow(
+                        icon = R.drawable.ic_layers,
+                        title = "Tampil di atas aplikasi lain",
+                        detail = "Untuk pil dan panel overlay",
+                        granted = overlay,
+                        onRequest = onRequestOverlay,
+                    )
+                    PermissionAppRow(
+                        icon = R.drawable.ic_capture,
+                        title = "Rekam layar",
+                        detail = "Membaca layar game via MediaProjection",
+                        granted = captureReady,
+                        onRequest = onRequestCapture,
+                    )
+                }
 
-                    1 -> FishCard {
-                        Text(
-                            text = "Pilih backend",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = FishColors.Text,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Cara FishBot mengirim tap ke game.",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = FishColors.TextDim,
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        BackendOption(
-                            name = "Shizuku",
-                            detail = "Terdeteksi \u00B7 berjalan",
-                            available = backend.shizukuAvailable,
-                            selected = backend.activeName?.equals("Shizuku", ignoreCase = true) == true,
-                            onClick = { vm.connectBackend(BackendPreference.SHIZUKU) },
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        BackendOption(
-                            name = "Root",
-                            detail = if (backend.rootAvailable) {
-                                "Akses root diberikan"
+                1 -> {
+                    val shizukuConnected = backend.activeName
+                        ?.startsWith("Shizuku", ignoreCase = true) == true &&
+                        backend.shizukuAvailable
+                    BackendAppRow(
+                        name = "Shizuku",
+                        detail = "Disarankan \u00B7 tanpa root",
+                        interactive = backend.shizukuAlive || backend.shizukuAvailable,
+                        selected = shizukuConnected,
+                        statusText = when {
+                            shizukuConnected -> "Terhubung"
+                            backend.shizukuAvailable -> "Tersedia"
+                            backend.shizukuAlive -> "Izin belum ada"
+                            else -> "Tidak terdeteksi"
+                        },
+                        onClick = {
+                            if (backend.shizukuAvailable) {
+                                vm.connectBackend(BackendPreference.SHIZUKU)
                             } else {
-                                "Belum diizinkan"
-                            },
-                            available = backend.rootAvailable,
-                            selected = backend.activeName?.equals("Root", ignoreCase = true) == true,
-                            onClick = { vm.connectBackend(BackendPreference.ROOT) },
-                        )
-                        if (!backend.anyAvailable) {
-                            Spacer(Modifier.height(10.dp))
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(com.fishbot.design.FishTokens.RADIUS_CONTROL.dp))
-                                    .background(FishColors.DangerBg)
-                                    .padding(10.dp),
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_warn),
-                                    contentDescription = null,
-                                    tint = FishColors.DangerText,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Text(
-                                    text = "Tidak ada backend tersedia. Pasang dan jalankan " +
-                                        "Shizuku, lalu cek ulang.",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = FishColors.DangerText,
-                                    modifier = Modifier.padding(start = 8.dp),
-                                )
+                                askShizuku()
                             }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        FishButton(
-                            text = "Cek ulang",
-                            onClick = askShizuku,
-                            variant = FishButtonVariant.Secondary,
-                        )
-                        if (backend.activeName != null) {
-                            Spacer(Modifier.height(8.dp))
-                            FishChip(
-                                text = "Tersambung: ${backend.activeName}",
-                                tone = FishChipTone.Positive,
-                                icon = R.drawable.ic_check,
-                            )
-                        }
-                    }
+                        },
+                    )
+                    val rootConnected = backend.activeName
+                        ?.startsWith("Root", ignoreCase = true) == true &&
+                        backend.rootAvailable
+                    BackendAppRow(
+                        name = "Root",
+                        detail = "Butuh perangkat ter-root",
+                        interactive = backend.rootAvailable,
+                        selected = rootConnected,
+                        statusText = when {
+                            rootConnected -> "Terhubung"
+                            backend.rootAvailable -> "Tersedia"
+                            else -> "Tidak terdeteksi"
+                        },
+                        onClick = { vm.connectBackend(BackendPreference.ROOT) },
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    FishButton(
+                        text = "Cek ulang",
+                        onClick = askShizuku,
+                        variant = FishButtonVariant.Secondary,
+                    )
+                }
 
-                    else -> FishCard {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_check),
-                                contentDescription = null,
-                                tint = FishColors.Text,
-                                modifier = Modifier.size(52.dp),
-                            )
-                            Text(
-                                text = "Semua siap!",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = FishColors.Text,
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "Izin aktif dan backend ${backend.activeName ?: "-"} " +
-                                    "terhubung. Kamu bisa mulai kapan saja.",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = FishColors.TextDim,
-                            )
-                        }
+                else -> {
+                    val rows = listOf(
+                        "Tampil di atas aplikasi lain" to overlay,
+                        "Rekam layar" to captureReady,
+                        "Metode tap: ${backend.tapLabel}" to backend.tapAlive,
+                    )
+                    rows.forEach { (label, ready) ->
+                        AppRow(
+                            title = label,
+                            trailing = {
+                                AppTag(
+                                    text = if (ready) "Siap" else "Belum",
+                                    warn = !ready,
+                                )
+                            },
+                        )
                     }
                 }
             }
         }
 
         Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = FishDims.Edge)
                 .padding(bottom = 14.dp),
         ) {
+            if (step < 2) {
+                FishButton(
+                    text = "Lewati",
+                    onClick = onFinished,
+                    variant = FishButtonVariant.Secondary,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             FishButton(
-                text = "Kembali",
-                onClick = { if (step > 0) step-- },
-                variant = FishButtonVariant.Secondary,
-                enabled = step > 0,
-                modifier = Modifier.weight(1f),
-            )
-            FishButton(
-                text = if (step == 2) "Mulai" else "Lanjut",
+                text = if (step < 2) "Lanjut" else "Mulai",
                 onClick = {
                     if (step < 2) {
                         step++
@@ -295,7 +261,7 @@ fun OnboardingScreen(
                         onFinished()
                     }
                 },
-                enabled = canContinue,
+                variant = FishButtonVariant.Primary,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -303,86 +269,91 @@ fun OnboardingScreen(
 }
 
 @Composable
-private fun PermissionRow(
+private fun PermissionAppRow(
     icon: Int,
     title: String,
-    message: String,
+    detail: String,
     granted: Boolean,
     onRequest: () -> Unit,
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-    ) {
-        Icon(
-            painter = painterResource(icon),
-            contentDescription = null,
-            tint = FishColors.TextDim,
-            modifier = Modifier.size(22.dp),
-        )
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .padding(horizontal = 10.dp),
-        ) {
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = FishColors.Text)
-            Text(
-                message,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                color = FishColors.TextDim,
-            )
-        }
-        if (granted) {
-            FishChip("Diizinkan", FishChipTone.Positive, icon = R.drawable.ic_check)
-        } else {
-            FishButton(
-                text = "Izinkan",
-                onClick = onRequest,
-                fillWidth = false,
-                modifier = Modifier.height(FishDims.TouchTarget),
-            )
-        }
-    }
+    AppRow(
+        title = title,
+        subtitle = detail,
+        leadingIcon = icon,
+        trailing = {
+            if (granted) {
+                AppTag(text = "Diizinkan")
+            } else {
+                FishButton(
+                    text = "Izinkan",
+                    onClick = onRequest,
+                    variant = FishButtonVariant.Primary,
+                    fillWidth = false,
+                )
+            }
+        },
+    )
 }
 
 @Composable
-private fun BackendOption(
+private fun BackendAppRow(
     name: String,
     detail: String,
-    available: Boolean,
+    interactive: Boolean,
     selected: Boolean,
+    statusText: String,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(com.fishbot.design.FishTokens.RADIUS_CONTROL.dp)
+    val shape = FishShapes.Card
+    val interaction = remember { MutableInteractionSource() }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
+            .heightIn(min = 56.dp)
             .clip(shape)
-            .background(if (selected) FishColors.Accent.copy(alpha = 0.18f) else FishColors.Secondary)
+            .background(FishColors.Surface)
             .border(
                 width = FishDims.Border,
                 color = if (selected) FishColors.Accent else FishColors.Line,
                 shape = shape,
             )
-            .clickable(role = androidx.compose.ui.semantics.Role.RadioButton, onClick = onClick)
-            .padding(12.dp),
+            .semantics {
+                role = Role.RadioButton
+                this.selected = selected
+            }
+            .then(
+                if (interactive) {
+                    Modifier.clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.RadioButton,
+                        onClick = onClick,
+                    )
+                } else {
+                    Modifier
+                },
+            )
+            .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
     ) {
         Column(Modifier.weight(1f)) {
-            Text(name, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, color = FishColors.Text)
+            Text(
+                text = name,
+                color = if (interactive) FishColors.Text else FishColors.TextDim,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+            )
             Text(
                 text = detail,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
                 color = FishColors.TextDim,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Bold,
             )
         }
-        FishChip(
-            text = if (available) "Tersedia" else "Tidak ada",
-            tone = if (available) FishChipTone.Positive else FishChipTone.Negative,
+        AppTag(
+            text = statusText,
+            warn = !selected && !interactive,
+            dim = selected || (interactive && !selected),
         )
     }
 }
