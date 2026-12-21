@@ -306,7 +306,7 @@ fun AppSegmented(
                         onClick = { onSelect(index) },
                     )
                     .semantics {
-                        selected = on
+                        this.selected = on
                         contentDescription = label
                     },
             ) {
