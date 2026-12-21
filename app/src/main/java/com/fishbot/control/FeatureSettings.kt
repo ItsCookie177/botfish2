@@ -126,6 +126,10 @@ class FeaturePrefs(private val context: Context) {
         }
     }
 
+    suspend fun reset() {
+        context.featureStore.edit { it.clear() }
+    }
+
     private companion object {
         val LEMPAR = booleanPreferencesKey("lempar")
         val MINIGAME = booleanPreferencesKey("minigame")

@@ -119,6 +119,11 @@ class OverlayPrefs(private val context: Context) {
         }
     }
 
+    /** Kembalikan semua preferensi overlay (lengkap) ke default. */
+    suspend fun reset() {
+        context.overlayStore.edit { it.clear() }
+    }
+
     private companion object {
         val THEME = stringPreferencesKey("theme")
         val ANIMATIONS = booleanPreferencesKey("animations")

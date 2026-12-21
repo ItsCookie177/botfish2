@@ -16,21 +16,51 @@ class SessionState {
     var bagFull: Boolean = false
         private set
 
+    /** Telemetri sesi: percobaan minigame, sukses, big bite tertangkap. */
+    @Volatile
+    var minigameAttempts: Int = 0
+        private set
+
+    @Volatile
+    var minigameWins: Int = 0
+        private set
+
+    @Volatile
+    var bigBiteCaught: Int = 0
+        private set
+
     @Synchronized
     fun captureStarted() {
         fish = 0
         bagFull = false
+        minigameAttempts = 0
+        minigameWins = 0
+        bigBiteCaught = 0
     }
 
     @Synchronized
     fun captureStopped() {
         fish = 0
         bagFull = false
+        minigameAttempts = 0
+        minigameWins = 0
+        bigBiteCaught = 0
     }
 
     @Synchronized
     fun caughtFish() {
         fish++
+        minigameWins++
+    }
+
+    @Synchronized
+    fun minigameStarted() {
+        minigameAttempts++
+    }
+
+    @Synchronized
+    fun bigBiteCaught() {
+        bigBiteCaught++
     }
 
     @Synchronized

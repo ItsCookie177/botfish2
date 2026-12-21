@@ -132,6 +132,8 @@ class CaptureService : Service(), CaptureEngine.Listener {
     private var lastAutoState: GameState? = null
     private var lastNonOrange: GameState? = null
     private var lastConfirmedState: GameState? = null
+    /** Stage sebelumnya untuk menghitung percobaan minigame (telemetri sesi). */
+    private var countedSessionStage: GameState? = null
     private var captureSessionStarted = false
     private var castActive = false
     private var castHoldDown = false
@@ -381,6 +383,10 @@ class CaptureService : Service(), CaptureEngine.Listener {
         val snapshot = update.snapshot
         val state = snapshot.state
         lastConfirmedState = state
+        if (state == GameState.MINIGAME && countedSessionStage != GameState.MINIGAME) {
+            Session.minigameStarted()
+        }
+        countedSessionStage = state
         val castFill = if (castActive || castPlanner.startMs >= 0L || state == GameState.CASTING) {
             castRatio
         } else {
@@ -589,6 +595,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
                 }
                 BigBiteAction.SUCCESS -> {
                     logBigBiteResult("success", now)
+                    Session.bigBiteCaught()
                     stopForBigBite(now, nowRealtime)
                     bigBiteStopped = true
                 }
@@ -695,6 +702,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
         fsm.reset()
         controller.reset()
         lastConfirmedState = null
+        countedSessionStage = null
         lastNonOrange = null
         if (firstStart) {
             Session.captureStarted()

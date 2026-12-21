@@ -70,6 +70,10 @@ class PanelPrefs(private val context: Context) {
         }
     }
 
+    suspend fun reset() {
+        context.panelStore.edit { it.clear() }
+    }
+
     private companion object {
         val CARD_X = intPreferencesKey("card_x")
         val CARD_Y = intPreferencesKey("card_y")

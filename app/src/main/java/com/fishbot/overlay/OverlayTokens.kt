@@ -142,7 +142,7 @@ object OverlayTokens {
     const val PILL_PULSE_RING_ALPHA = 0.35f
     const val PILL_TEXT_BLUR_DP = 4
     const val PILL_TEXT_RISE_DP = 6
-    const val PILL_SHORT_ERROR_MAX = 18
+    const val PILL_SHORT_ERROR_MAX = 21
     const val PILL_DRAG_SLOP_DP = 6
     const val PILL_SNAP_ZONE_DP = 48
     const val PILL_EDGE_MARGIN_DP = 6

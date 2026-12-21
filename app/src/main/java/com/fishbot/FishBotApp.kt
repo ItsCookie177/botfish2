@@ -2,6 +2,7 @@ package com.fishbot
 
 import android.app.Application
 import android.util.Log
+import com.fishbot.data.SessionRecorder
 import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.io.File
 
@@ -20,6 +21,7 @@ class FishBotApp : Application() {
         }
         runCatching { HiddenApiBypass.addHiddenApiExemptions("") }
             .onFailure { Log.w("FishBot", "HiddenApiBypass gagal: ${it.message}") }
+        SessionRecorder.start(this)
         if (!BuildConfig.DEBUG) {
             runCatching { File(getExternalFilesDir(null), "logs").deleteRecursively() }
         }

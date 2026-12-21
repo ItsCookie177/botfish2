@@ -56,6 +56,37 @@ class SessionStateTest {
     }
 
     @Test
+    fun telemetryCountersAccumulateAndResetWithCapture() {
+        val s = SessionState()
+        s.captureStarted()
+        s.minigameStarted()
+        s.minigameStarted()
+        s.caughtFish()
+        s.bigBiteCaught()
+        assertEquals(1, s.fish)
+        assertEquals(2, s.minigameAttempts)
+        assertEquals(1, s.minigameWins)
+        assertEquals(1, s.bigBiteCaught)
+
+        // Bot stop/start tidak mereset telemetri; capture berhenti yang reset.
+        s.onBotStarted()
+        assertEquals(2, s.minigameAttempts)
+        assertEquals(1, s.minigameWins)
+        assertEquals(1, s.bigBiteCaught)
+
+        s.captureStopped()
+        assertEquals(0, s.minigameAttempts)
+        assertEquals(0, s.minigameWins)
+        assertEquals(0, s.bigBiteCaught)
+
+        s.captureStarted()
+        assertEquals(0, s.fish)
+        assertEquals(0, s.minigameAttempts)
+        assertEquals(0, s.minigameWins)
+        assertEquals(0, s.bigBiteCaught)
+    }
+
+    @Test
     fun bagFullLatchesUntilBotStartsOrCaptureStops() {
         val s = SessionState()
         s.captureStarted()

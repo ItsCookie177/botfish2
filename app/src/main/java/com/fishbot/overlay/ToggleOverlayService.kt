@@ -134,6 +134,7 @@ class ToggleOverlayService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        CaptureBus.overlayRunning.value = true
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         owner.start()
         createChannel()
@@ -245,6 +246,7 @@ class ToggleOverlayService : Service() {
         removePill()
         CaptureBus.analysisPaused.value = false
         CaptureBus.analysisLowPriority.value = false
+        CaptureBus.overlayRunning.value = false
         owner.destroy()
         super.onDestroy()
     }
@@ -762,6 +764,9 @@ class ToggleOverlayService : Service() {
             BotSettings.running = false
             BotSettings.error = null
             SessionClock.stop()
+        } else if (com.fishbot.data.SessionRecorder.paused.value) {
+            // Metode tap putus: tetap dijeda, lanjut otomatis saat tersambung.
+            showMessage("Metode tap terputus")
         } else if (BackendManager.current() == null) {
             BotSettings.error = "backend input belum aktif"
             showMessage("Backend input belum aktif")
@@ -1114,6 +1119,7 @@ class ToggleOverlayService : Service() {
         BotSettings.running = false
         BotSettings.error = null
         SessionClock.stop()
+        com.fishbot.data.SessionRecorder.finishActive()
         runCatching { stopService(Intent(this, CaptureService::class.java)) }
         removeRing()
         removeMessage()
