@@ -49,7 +49,7 @@ fun HomeScreen(
 ) {
     val state by vm.homeState.collectAsState()
     val backend by vm.backend.collectAsState()
-    val tapDialog by remember { mutableStateOf(false) }
+    var tapDialog by remember { mutableStateOf(false) }
     val backendName = backend.tapLabel
     val disconnectDialogMessage =
         "Nyalakan Shizuku, atau beri akses root kalau perangkat sudah di-root"
