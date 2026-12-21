@@ -59,6 +59,9 @@ data class Calibration(
     // (Lainnya/Tambah/Ajak), dan tombol X tutup dialog di kanan atas.
     val profileBlueColor: Rgb,
     val profileBlueTolerance: Float,
+    // Varian tombol aksi biru muda (mis. "Profil privat").
+    val profileBlueAltColor: Rgb,
+    val profileBlueAltTolerance: Float,
     val profileTanColor: Rgb,
     val profileTanTolerance: Float,
     val profileCloseColor: Rgb,
@@ -135,6 +138,8 @@ data class Calibration(
             // turunan dihitung relatif terhadap bbox biru, bukan posisi tetap.
             profileBlueColor = Rgb(10, 102, 201),
             profileBlueTolerance = 82f,
+            profileBlueAltColor = Rgb(107, 160, 210),
+            profileBlueAltTolerance = 75f,
             profileTanColor = Rgb(220, 195, 141),
             profileTanTolerance = 55f,
             profileCloseColor = Rgb(85, 43, 52),

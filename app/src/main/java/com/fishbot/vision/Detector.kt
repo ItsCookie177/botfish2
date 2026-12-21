@@ -77,12 +77,16 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
         if (dw <= 0 || dh <= 0) return null
 
         val blueLimit = calibration.profileBlueTolerance * calibration.profileBlueTolerance
+        val altLimit = calibration.profileBlueAltTolerance * calibration.profileBlueAltTolerance
         val downMask = BooleanArray(dw * dh)
         for (yy in 0 until dh) {
             val sy = yy * stride
             for (xx in 0 until dw) {
                 val sx = xx * stride
-                if (distanceSq(frame.pixel(sx, sy), calibration.profileBlueColor) <= blueLimit) {
+                val px = frame.pixel(sx, sy)
+                if (distanceSq(px, calibration.profileBlueColor) <= blueLimit ||
+                    distanceSq(px, calibration.profileBlueAltColor) <= altLimit
+                ) {
                     downMask[yy * dw + xx] = true
                 }
             }
@@ -124,6 +128,8 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
                 reference = calibration.profileBlueColor,
                 limit = blueLimit,
                 minPixels = MIN_BLUE_REFINE_PIXELS,
+                altReference = calibration.profileBlueAltColor,
+                altLimit = altLimit,
             )
             for (blue in refined) {
                 if (blue.width < PROFILE_MIN_BLUE_WIDTH * w ||
@@ -222,7 +228,7 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
         val blueCenterY = (blue.top + blue.bottom) * 0.5f
         for (component in components) {
             if (component.width < 2.0f * height || component.width > 3.1f * height) continue
-            if (component.height < 0.85f * height || component.height > 1.25f * height) continue
+            if (component.height < 0.78f * height || component.height > 1.30f * height) continue
             val gap = component.left - blue.right
             if (gap < 0.05f * height || gap > 0.45f * height) continue
             val centerY = (component.top + component.bottom) * 0.5f
@@ -255,7 +261,7 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
             val verticalGap = blue.top - component.bottom
             component.width >= 0.32f * contentWidth &&
                 component.width <= 0.53f * contentWidth &&
-                component.height >= 0.80f * height &&
+                component.height >= 0.65f * height &&
                 component.height <= 1.30f * height &&
                 component.bottom < blue.top &&
                 component.left >= leftMin &&
@@ -270,8 +276,8 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
                 if (leftButton === rightButton || leftButton.left >= rightButton.left) continue
                 val gap = rightButton.left - leftButton.right - 1
                 if (gap < 0.05f * height || gap > 0.45f * height) continue
-                if (abs(leftButton.top - rightButton.top) > 0.12f * height ||
-                    abs(leftButton.bottom - rightButton.bottom) > 0.12f * height ||
+                if (abs(leftButton.top - rightButton.top) > 0.20f * height ||
+                    abs(leftButton.bottom - rightButton.bottom) > 0.20f * height ||
                     abs(leftButton.left - blue.left) > 0.12f * height ||
                     abs(rightButton.right - lainnya.right) > 0.12f * height
                 ) {
@@ -383,6 +389,8 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
         reference: Rgb,
         limit: Float,
         minPixels: Int,
+        altReference: Rgb? = null,
+        altLimit: Float = 0f,
     ): List<Component> {
         val x0 = left.coerceIn(0, frame.width - 1)
         val y0 = top.coerceIn(0, frame.height - 1)
@@ -395,7 +403,10 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
         for (yy in 0 until rh) {
             val row = (y0 + yy) * frame.width + x0
             for (xx in 0 until rw) {
-                if (distanceSq(frame.argb[row + xx], reference) <= limit) {
+                val px = frame.argb[row + xx]
+                if (distanceSq(px, reference) <= limit ||
+                    (altReference != null && distanceSq(px, altReference) <= altLimit)
+                ) {
                     mask[yy * rw + xx] = true
                 }
             }

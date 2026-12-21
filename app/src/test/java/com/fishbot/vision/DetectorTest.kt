@@ -76,7 +76,7 @@ class DetectorTest {
 
     @Test
     fun newProfilePanelsAreNotResultOrIdle() {
-        for (name in listOf("PROFILE_NEW1", "PROFILE_NEW2", "PROFILE_NEW3")) {
+        for (name in listOf("PROFILE_NEW1", "PROFILE_NEW2", "PROFILE_NEW3", "PROFILE_NEW4")) {
             val frame = frame(name)
             assertEquals(name, PanelKind.PROFILE, detector.detectPanel(frame))
             assertNotNull(name, detector.detectProfile(frame))
@@ -98,6 +98,15 @@ class DetectorTest {
         assertNotNull(closeButton)
         assertEquals(0.952f, closeButton!!.x, 0.02f)
         assertEquals(0.086f, closeButton.y, 0.02f)
+
+        // Profil privat: aksi biru muda, tanpa tombol X di kanan atas.
+        val privateFrame = frame("PROFILE_NEW4")
+        val privateHit = detector.detectProfile(privateFrame)
+        assertNotNull(privateHit)
+        val privateClose = detector.profileClosePoint(privateFrame, privateHit!!)
+        assertTrue("close.x=${privateClose.x}", privateClose.x in 0.45f..0.55f)
+        assertTrue("close.y=${privateClose.y}", privateClose.y in 0.05f..0.15f)
+        assertNull(detector.profileCloseButtonPoint(privateFrame))
     }
 
     @Test
@@ -110,7 +119,7 @@ class DetectorTest {
 
     @Test
     fun profileCascadeRejectsNonProfileReferences() {
-        for (name in listOf("IDLE", "WAITING", "MINIGAME", "RESULT", "RESULT_RARE")) {
+        for (name in listOf("IDLE", "WAITING", "MINIGAME", "RESULT", "RESULT_RARE", "BIGBITE_NORMAL", "bag-normal", "bag-full")) {
             assertNull(name, detector.detectProfile(frame(name)))
         }
     }

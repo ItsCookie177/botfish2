@@ -12,8 +12,8 @@ class FrameVisionPureTest {
     private val cal = FrameVisionPure.calOf(Calibration.Default)
 
     @Test
-    fun calibrationLayoutHas59Values() {
-        assertEquals(59, cal.size)
+    fun calibrationLayoutHas63Values() {
+        assertEquals(63, cal.size)
     }
 
     @Test
@@ -35,7 +35,7 @@ class FrameVisionPureTest {
 
     @Test
     fun analyzeReturnsProfilePanelWithoutResultState() {
-        for (name in listOf("PROFILE_NEW1", "PROFILE_NEW2", "PROFILE_NEW3")) {
+        for (name in listOf("PROFILE_NEW1", "PROFILE_NEW2", "PROFILE_NEW3", "PROFILE_NEW4")) {
             val frame = frame(name)
             val out = FrameVisionPure.analyze(
                 frame.argb,

@@ -10,7 +10,7 @@ package com.fishbot.vision
 object FrameVisionPure {
 
     /**
-     * Kalibrasi [calibration] sebagai array 59 nilai untuk [analyze].
+     * Kalibrasi [calibration] sebagai array 63 nilai untuk [analyze].
      *
      * Layout (urutan tetap):
      * `0..2` idleColor, `3..5` waitingColor, `6..8` minigameColor,
@@ -24,8 +24,9 @@ object FrameVisionPure {
      * `38..41` legacyProfileHeaderRight, `42..44` legacyProfileHeaderColor,
      * `45` legacyProfileHeaderTolerance, `46` legacyProfileHeaderMinHits,
      * `47..49` profileBlueColor, `50` profileBlueTolerance,
-     * `51..53` profileTanColor, `54` profileTanTolerance,
-     * `55..57` profileCloseColor, `58` profileCloseTolerance.
+     * `51..53` profileBlueAltColor, `54` profileBlueAltTolerance,
+     * `55..57` profileTanColor, `58` profileTanTolerance,
+     * `59..61` profileCloseColor, `62` profileCloseTolerance.
      */
     @JvmStatic
     fun calOf(calibration: Calibration): DoubleArray = doubleArrayOf(
@@ -80,6 +81,10 @@ object FrameVisionPure {
         calibration.profileBlueColor.g.toDouble(),
         calibration.profileBlueColor.b.toDouble(),
         calibration.profileBlueTolerance.toDouble(),
+        calibration.profileBlueAltColor.r.toDouble(),
+        calibration.profileBlueAltColor.g.toDouble(),
+        calibration.profileBlueAltColor.b.toDouble(),
+        calibration.profileBlueAltTolerance.toDouble(),
         calibration.profileTanColor.r.toDouble(),
         calibration.profileTanColor.g.toDouble(),
         calibration.profileTanColor.b.toDouble(),
@@ -114,7 +119,7 @@ object FrameVisionPure {
         previousState: Int,
         cal: DoubleArray,
     ): DoubleArray {
-        require(cal.size == 59) { "cal harus 59 nilai" }
+        require(cal.size == 63) { "cal harus 63 nilai" }
         require(buttonRoi.isEmpty() || buttonRoi.size == 4) { "buttonRoi harus 0 atau 4 nilai" }
         val frame = Frame(width, height, argb)
         val calibration = Calibration.Default.copy(
@@ -163,10 +168,12 @@ object FrameVisionPure {
             legacyProfileHeaderMinHits = cal[46].toInt(),
             profileBlueColor = Rgb(cal[47].toInt(), cal[48].toInt(), cal[49].toInt()),
             profileBlueTolerance = cal[50].toFloat(),
-            profileTanColor = Rgb(cal[51].toInt(), cal[52].toInt(), cal[53].toInt()),
-            profileTanTolerance = cal[54].toFloat(),
-            profileCloseColor = Rgb(cal[55].toInt(), cal[56].toInt(), cal[57].toInt()),
-            profileCloseTolerance = cal[58].toFloat(),
+            profileBlueAltColor = Rgb(cal[51].toInt(), cal[52].toInt(), cal[53].toInt()),
+            profileBlueAltTolerance = cal[54].toFloat(),
+            profileTanColor = Rgb(cal[55].toInt(), cal[56].toInt(), cal[57].toInt()),
+            profileTanTolerance = cal[58].toFloat(),
+            profileCloseColor = Rgb(cal[59].toInt(), cal[60].toInt(), cal[61].toInt()),
+            profileCloseTolerance = cal[62].toFloat(),
         )
         val roi = if (buttonRoi.isEmpty()) {
             null
