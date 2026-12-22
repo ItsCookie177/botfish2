@@ -152,10 +152,12 @@ fun PillEditor(
         if (!portrait) {
             body(Modifier.fillMaxSize())
         } else {
+            val landscapeWidth = maxHeight
+            val landscapeHeight = maxWidth
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 body(
                     Modifier
-                        .requiredSize(maxHeight, maxWidth)
+                        .requiredSize(landscapeWidth, landscapeHeight)
                         .graphicsLayer { rotationZ = 90f },
                 )
             }
