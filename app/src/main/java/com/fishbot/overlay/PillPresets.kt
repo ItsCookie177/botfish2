@@ -34,7 +34,7 @@ object PillPresets {
         PillPreset("Lengkap", R.drawable.ic_grid4) { config ->
             config.allChips()
         },
-        PillPreset("Fokus timer", R.drawable.ic_hist) { config ->
+        PillPreset("Fokus timer", R.drawable.ic_timer) { config ->
             config.copy(
                 showBot = false,
                 showStats = false,
@@ -42,10 +42,10 @@ object PillPresets {
                 timerFormat = PillTimerFormat.MIN_SEC,
             )
         },
-        PillPreset("Vertikal", R.drawable.ic_dn) { config ->
+        PillPreset("Vertikal", R.drawable.ic_pill_vertical) { config ->
             config.copy(vertical = true)
         },
-        PillPreset("Vertikal mini", R.drawable.ic_dn) { config ->
+        PillPreset("Vertikal mini", R.drawable.ic_pill_vertical) { config ->
             config.copy(
                 vertical = true,
                 showStats = false,
@@ -94,16 +94,16 @@ object PillPresets {
                 statRate = false,
             )
         },
-        PillPreset("Kaca", R.drawable.ic_sun) { config ->
+        PillPreset("Kaca", R.drawable.ic_sparkle) { config ->
             config.copy(blurDp = 12, opacity = 85, borderDp = 1, shadow = 0)
         },
-        PillPreset("Samar", R.drawable.ic_help) { config ->
+        PillPreset("Samar", R.drawable.ic_drop) { config ->
             config.copy(opacity = 55, shadow = 0, borderDp = 0)
         },
-        PillPreset("Kotak", R.drawable.ic_minigame) { config ->
+        PillPreset("Kotak", R.drawable.ic_square) { config ->
             config.copy(pillRadius = 15, buttonRadius = 25)
         },
-        PillPreset("Font besar", R.drawable.ic_up) { config ->
+        PillPreset("Font besar", R.drawable.ic_font_a) { config ->
             config.copy(fontScale = 130, showStats = false)
         },
     )

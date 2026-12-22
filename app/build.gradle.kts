@@ -12,8 +12,8 @@ android {
         applicationId = "com.fishbot"
         minSdk = 29
         targetSdk = 34
-        versionCode = 33
-        versionName = "1.18.0"
+        versionCode = 34
+        versionName = "1.18.1"
     }
 
     signingConfigs {

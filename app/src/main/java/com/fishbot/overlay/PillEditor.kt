@@ -1,11 +1,16 @@
 package com.fishbot.overlay
 
 import android.os.SystemClock
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.gestures.snapping.SnapPosition
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -21,6 +26,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +36,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,16 +54,22 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fishbot.R
-import com.fishbot.design.FishTokens
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+private val EditorEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
+private const val EDITOR_DISABLED_ALPHA = 0.35f
+private val EditorCardShape = RoundedCornerShape(14.dp)
+private val EditorButtonShape = RoundedCornerShape(18.dp)
 
 private enum class EditorTab(val label: String, val icon: Int) {
     ISI("Isi", R.drawable.ic_grid4),
@@ -199,8 +214,8 @@ private fun EditorContent(
                 onClick = {},
             ),
     ) {
-        val leftWidth = (maxWidth * 0.23f).coerceIn(158.dp, 216.dp)
-        val rightWidth = (maxWidth * 0.32f).coerceIn(190.dp, 340.dp)
+        val leftWidth = (maxWidth * 0.23f).coerceIn(160.dp, 216.dp)
+        val rightWidth = (maxWidth * 0.32f).coerceIn(192.dp, 340.dp)
         Column(
             Modifier
                 .fillMaxSize()
@@ -264,7 +279,7 @@ private fun EditorHeader(
     onReset: () -> Unit,
 ) {
     val palette = LocalOverlayPalette.current
-    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    val shape = EditorCardShape
     Row(
         Modifier
             .fillMaxWidth()
@@ -310,18 +325,42 @@ private fun EditorHeader(
 }
 
 @Composable
+private fun rememberPressScale(
+    interaction: MutableInteractionSource,
+    pressedScale: Float,
+): Float {
+    val motion = LocalOverlayMotion.current
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) pressedScale else 1f,
+        animationSpec = tween(
+            durationMillis = if (motion) OverlayTokens.DURATION_FAST_MS else 0,
+            easing = EditorEase,
+        ),
+        label = "editor-press-scale",
+    )
+    return scale
+}
+
+@Composable
 private fun EditorIconButton(
     icon: Int,
     description: String,
     enabled: Boolean,
     onClick: () -> Unit,
+    visualSize: Dp = 32.dp,
 ) {
     val palette = LocalOverlayPalette.current
     val interaction = remember { MutableInteractionSource() }
+    val scale = rememberPressScale(interaction, OverlayTokens.PRESS_SCALE)
     Box(
         Modifier
             .size(OverlayTokens.TOUCH_TARGET_DP.dp)
-            .graphicsLayer { alpha = if (enabled) 1f else OverlayTokens.DISABLED_ALPHA }
+            .graphicsLayer {
+                alpha = if (enabled) 1f else EDITOR_DISABLED_ALPHA
+                scaleX = scale
+                scaleY = scale
+            }
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -334,9 +373,9 @@ private fun EditorIconButton(
     ) {
         Box(
             Modifier
-                .size(36.dp)
+                .size(visualSize)
                 .clip(CircleShape)
-                .background(palette.outline, CircleShape),
+                .background(palette.surface, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -356,53 +395,86 @@ private fun EditorTabList(
     modifier: Modifier,
 ) {
     val palette = LocalOverlayPalette.current
-    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
-    Column(
+    val motion = LocalOverlayMotion.current
+    val shape = EditorCardShape
+    val scroll = rememberScrollState()
+    val canScrollMore by remember { derivedStateOf { scroll.canScrollForward } }
+    val fadeAlpha by animateFloatAsState(
+        targetValue = if (canScrollMore) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = if (motion) OverlayTokens.DURATION_BASE_MS else 0,
+            easing = EditorEase,
+        ),
+        label = "tab-list-fade",
+    )
+    Box(
         modifier
             .clip(shape)
             .background(palette.surface2, shape)
-            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
-            .verticalScroll(rememberScrollState())
-            .padding(4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape),
     ) {
-        EditorTab.entries.forEach { entry ->
-            val active = entry == selected
-            val interaction = remember(entry) { MutableInteractionSource() }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = OverlayTokens.TOUCH_TARGET_DP.dp)
-                    .clip(RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp))
-                    .background(
-                        if (active) palette.outline else Color.Transparent,
-                        RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp),
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(scroll)
+                .padding(OverlayTokens.SPACE_1_DP.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            EditorTab.entries.forEach { entry ->
+                val active = entry == selected
+                val interaction = remember(entry) { MutableInteractionSource() }
+                val scale = rememberPressScale(interaction, 0.97f)
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(OverlayTokens.TOUCH_TARGET_DP.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .clip(EditorButtonShape)
+                        .background(
+                            if (active) palette.accent else Color.Transparent,
+                            EditorButtonShape,
+                        )
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = { onSelect(entry) },
+                        )
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        painter = painterResource(entry.icon),
+                        contentDescription = null,
+                        tint = if (active) palette.onAccent else palette.onSurface2,
+                        modifier = Modifier.size(18.dp),
                     )
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        role = Role.Tab,
-                        onClick = { onSelect(entry) },
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        entry.label,
+                        color = if (active) palette.onAccent else palette.onSurface2,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
                     )
-                    .padding(horizontal = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    painter = painterResource(entry.icon),
-                    contentDescription = null,
-                    tint = if (active) palette.onSurface else palette.onSurface2,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    entry.label,
-                    color = if (active) palette.onSurface else palette.onSurface2,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                )
+                }
             }
         }
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(16.dp)
+                .graphicsLayer { alpha = fadeAlpha }
+                .background(
+                    Brush.verticalGradient(
+                        listOf(palette.surface2.copy(alpha = 0f), palette.surface2),
+                    ),
+                ),
+        )
     }
 }
 
@@ -414,8 +486,6 @@ private fun EditorPreview(
     onMode: (PreviewMode) -> Unit,
     modifier: Modifier,
 ) {
-    val palette = LocalOverlayPalette.current
-    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
     val live = mode != PreviewMode.OFF
     val previewState = PillRenderState(
         running = mode == PreviewMode.RUN,
@@ -430,33 +500,20 @@ private fun EditorPreview(
         config = config,
         size = pillSize,
     )
-    Column(
-        modifier
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(FishTokens.PreviewTop, FishTokens.PreviewBottom),
-                ),
-                shape,
-            )
-            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape),
-    ) {
-        Box(
-            Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(start = 8.dp, end = 8.dp, top = 8.dp),
-        ) {
-            AutoScaledPill(previewState = previewState)
-        }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            PreviewModeBar(mode = mode, onMode = onMode)
-        }
+    Box(modifier) {
+        AutoScaledPill(
+            previewState = previewState,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 64.dp),
+        )
+        PreviewModeBar(
+            mode = mode,
+            onMode = onMode,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+        )
     }
 }
 
@@ -494,11 +551,12 @@ private fun AutoScaledPill(
 private fun PreviewModeBar(
     mode: PreviewMode,
     onMode: (PreviewMode) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val palette = LocalOverlayPalette.current
-    val container = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    val container = EditorCardShape
     Row(
-        Modifier
+        modifier
             .clip(container)
             .background(palette.surface, container)
             .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, container)
@@ -507,16 +565,21 @@ private fun PreviewModeBar(
     ) {
         PreviewMode.entries.forEach { item ->
             val active = item == mode
-            val shape = RoundedCornerShape(OverlayTokens.SEG_ITEM_RADIUS_DP.dp)
+            val shape = EditorButtonShape
             val interaction = remember(item) { MutableInteractionSource() }
+            val scale = rememberPressScale(interaction, OverlayTokens.PRESS_SCALE)
             Box(
                 Modifier
                     .heightIn(min = OverlayTokens.TOUCH_TARGET_DP.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
                     .clip(shape)
                     .background(
                         if (active) {
                             Brush.verticalGradient(
-                                listOf(FishTokens.Accent, FishTokens.AccentDeep),
+                                listOf(palette.accent, palette.accentDeep),
                             )
                         } else {
                             SolidColor(Color.Transparent)
@@ -534,7 +597,7 @@ private fun PreviewModeBar(
             ) {
                 Text(
                     item.label,
-                    color = if (active) FishTokens.OnAccent else palette.onSurface,
+                    color = if (active) palette.onAccent else palette.onSurface,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,
@@ -552,7 +615,7 @@ private fun EditorSettings(
     modifier: Modifier,
 ) {
     val palette = LocalOverlayPalette.current
-    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    val shape = EditorCardShape
     Column(
         modifier
             .clip(shape)
@@ -577,7 +640,7 @@ private fun ContentSection(
     config: PillConfig,
     onChange: (PillConfig, Boolean) -> Unit,
 ) {
-    EditorCaption("URUTAN DAN ISI")
+    EditorCaption("Urutan dan isi")
     config.order.forEachIndexed { index, slot ->
         val title = when (slot) {
             PillSlot.BOT -> "Tombol bot"
@@ -629,45 +692,50 @@ private fun OrderRow(
     onSwitch: (Boolean) -> Unit,
 ) {
     val palette = LocalOverlayPalette.current
-    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    val shape = EditorCardShape
     Column(
         Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(palette.surface2, shape)
             .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
-            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 4.dp),
+            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(
-            title,
-            color = palette.onSurface,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.ExtraBold,
-        )
-        Text(
-            detail,
-            color = palette.onSurface2,
-            fontSize = 11.sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Column {
+            Text(
+                title,
+                color = palette.onSurface,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+                detail,
+                color = palette.onSurface2,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             EditorIconButton(
                 icon = R.drawable.ic_up,
                 description = "Naikkan $title",
                 enabled = canMoveUp,
                 onClick = onMoveUp,
+                visualSize = OverlayTokens.TOUCH_TARGET_DP.dp,
             )
             EditorIconButton(
                 icon = R.drawable.ic_dn,
                 description = "Turunkan $title",
                 enabled = canMoveDown,
                 onClick = onMoveDown,
+                visualSize = OverlayTokens.TOUCH_TARGET_DP.dp,
             )
             Spacer(Modifier.weight(1f))
             if (showSwitch) {
@@ -688,8 +756,8 @@ private fun TimerSection(
     config: PillConfig,
     onChange: (PillConfig, Boolean) -> Unit,
 ) {
-    EditorCaption("TIMER")
-    SettingRow(
+    EditorCaption("Timer")
+    EditorSwitchRow(
         label = "Tampilkan timer",
         detail = null,
     ) {
@@ -699,7 +767,7 @@ private fun TimerSection(
             description = "Tampilkan timer",
         )
     }
-    SettingRow(
+    EditorSwitchRow(
         label = "Tampilkan tahap bot",
         detail = "Teks tahap di bawah timer",
     ) {
@@ -709,7 +777,7 @@ private fun TimerSection(
             description = "Tampilkan tahap bot",
         )
     }
-    EditorCaption("HITUNG TIMER")
+    EditorCaption("Hitung timer")
     EditorSegmented(
         options = listOf("Per on/off", "Per sesi"),
         selectedIndex = config.timerMode.ordinal,
@@ -722,7 +790,7 @@ private fun TimerSection(
             "Timer mulai dari 0 setiap bot dinyalakan."
         },
     )
-    EditorCaption("FORMAT TIMER")
+    EditorCaption("Format timer")
     EditorSegmented(
         options = listOf("0:00:00", "00:00", "1j 05m 09d"),
         selectedIndex = config.timerFormat.ordinal,
@@ -735,7 +803,7 @@ private fun StatSection(
     config: PillConfig,
     onChange: (PillConfig, Boolean) -> Unit,
 ) {
-    EditorCaption("CHIP STATISTIK")
+    EditorCaption("Chip statistik")
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -780,11 +848,110 @@ private fun StatToggle(
     onChange: (Boolean) -> Unit,
     modifier: Modifier,
 ) {
-    ToggleChip(
-        label = label,
-        checked = checked,
-        onCheckedChange = onChange,
-        modifier = modifier,
+    val palette = LocalOverlayPalette.current
+    val shape = EditorButtonShape
+    val interaction = remember(label) { MutableInteractionSource() }
+    val scale = rememberPressScale(interaction, OverlayTokens.PRESS_SCALE)
+    Row(
+        modifier = modifier
+            .heightIn(min = OverlayTokens.TOUCH_TARGET_DP.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(shape)
+            .background(
+                if (checked) {
+                    Brush.verticalGradient(listOf(palette.accent, palette.accentDeep))
+                } else {
+                    SolidColor(palette.surface2)
+                },
+                shape,
+            )
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Checkbox,
+                onClick = { onChange(!checked) },
+            )
+            .semantics {
+                contentDescription = label
+                stateDescription = if (checked) "Aktif" else "Mati"
+            }
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (checked) {
+            Icon(
+                painter = painterResource(R.drawable.ic_check),
+                contentDescription = null,
+                tint = palette.onAccent,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(
+            label,
+            color = if (checked) palette.onAccent else palette.onSurface,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun EditorSwitchRow(
+    label: String,
+    detail: String?,
+    control: @Composable () -> Unit,
+) {
+    val palette = LocalOverlayPalette.current
+    val shape = EditorCardShape
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(shape)
+            .background(palette.surface2, shape)
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = label,
+                color = palette.onSurface,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            if (detail != null) {
+                Text(
+                    text = detail,
+                    color = palette.onSurface2,
+                    fontSize = 11.sp,
+                    maxLines = 2,
+                )
+            }
+        }
+        control()
+    }
+}
+
+@Composable
+private fun EditorValueChip(text: String, modifier: Modifier = Modifier) {
+    val palette = LocalOverlayPalette.current
+    Text(
+        text = text,
+        color = palette.onSurface,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.ExtraBold,
+        modifier = modifier
+            .background(palette.surface, EditorCardShape)
+            .border(OverlayTokens.PANEL_BORDER_DP.dp, palette.outline, EditorCardShape)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
     )
 }
 
@@ -793,7 +960,7 @@ private fun ShapeSection(
     config: PillConfig,
     onChange: (PillConfig, Boolean) -> Unit,
 ) {
-    EditorCaption("BENTUK PIL")
+    EditorCaption("Bentuk pil")
     EditorSliderRow(
         label = "Lengkung pil",
         value = config.pillRadius,
@@ -820,7 +987,7 @@ private fun AppearanceSection(
     config: PillConfig,
     onChange: (PillConfig, Boolean) -> Unit,
 ) {
-    EditorCaption("TAMPILAN")
+    EditorCaption("Tampilan")
     EditorSliderRow(
         label = "Opacity pil",
         value = config.opacity,
@@ -868,7 +1035,7 @@ private fun AppearanceSection(
         display = "${config.blurDp} dp",
         onChange = { onChange(config.copy(blurDp = it), true) },
     )
-    SettingRow(
+    EditorSwitchRow(
         label = "Pil vertikal",
         detail = "Isi tersusun ke bawah",
     ) {
@@ -887,10 +1054,9 @@ private fun EditorCaption(text: String) {
     Text(
         text,
         color = palette.onSurface2,
-        fontSize = OverlayTokens.SECTION_CAPTION_SP.sp,
+        fontSize = 14.sp,
         fontWeight = FontWeight.ExtraBold,
-        letterSpacing = 0.8.sp,
-        modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
     )
 }
 
@@ -914,7 +1080,7 @@ private fun EditorSegmented(
     modifier: Modifier = Modifier,
 ) {
     val palette = LocalOverlayPalette.current
-    val container = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    val container = EditorCardShape
     val longLabels = options.any { it.length > 6 }
     Row(
         modifier
@@ -927,17 +1093,22 @@ private fun EditorSegmented(
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
-            val shape = RoundedCornerShape(OverlayTokens.SEG_ITEM_RADIUS_DP.dp)
+            val shape = EditorButtonShape
             val interaction = remember(label) { MutableInteractionSource() }
+            val scale = rememberPressScale(interaction, OverlayTokens.PRESS_SCALE)
             Box(
                 Modifier
                     .weight(1f)
                     .heightIn(min = OverlayTokens.TOUCH_TARGET_DP.dp)
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                    }
                     .clip(shape)
                     .background(
                         if (selected) {
                             Brush.verticalGradient(
-                                listOf(FishTokens.Accent, FishTokens.AccentDeep),
+                                listOf(palette.accent, palette.accentDeep),
                             )
                         } else {
                             SolidColor(Color.Transparent)
@@ -950,12 +1121,12 @@ private fun EditorSegmented(
                         role = Role.Tab,
                         onClick = { onSelect(index) },
                     )
-                    .padding(horizontal = 2.dp),
+                    .padding(horizontal = 4.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     label,
-                    color = if (selected) FishTokens.OnAccent else palette.onSurface,
+                    color = if (selected) palette.onAccent else palette.onSurface,
                     fontSize = if (longLabels) 10.5.sp else 12.sp,
                     fontWeight = FontWeight.ExtraBold,
                     textAlign = TextAlign.Center,
@@ -978,14 +1149,14 @@ private fun EditorSliderRow(
     onChange: (Int) -> Unit,
 ) {
     val palette = LocalOverlayPalette.current
-    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    val shape = EditorCardShape
     Column(
         Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(palette.surface2, shape)
             .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Row(
             Modifier.fillMaxWidth(),
@@ -999,7 +1170,7 @@ private fun EditorSliderRow(
                 fontWeight = FontWeight.ExtraBold,
                 modifier = Modifier.weight(1f),
             )
-            ValueChip(
+            EditorValueChip(
                 text = display,
                 modifier = Modifier.graphicsLayer {
                     alpha = if (enabled) 1f else OverlayTokens.DISABLED_ALPHA
@@ -1032,7 +1203,7 @@ private fun EditorNullableSliderRow(
     onChange: (Int?) -> Unit,
 ) {
     val palette = LocalOverlayPalette.current
-    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    val shape = EditorCardShape
     val shown = value ?: defaultValue
     Column(
         Modifier
@@ -1040,7 +1211,7 @@ private fun EditorNullableSliderRow(
             .clip(shape)
             .background(palette.surface2, shape)
             .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Row(
             Modifier.fillMaxWidth(),
@@ -1057,7 +1228,7 @@ private fun EditorNullableSliderRow(
             if (value != null) {
                 ThemeDefaultButton(onClick = { onChange(null) })
             }
-            ValueChip(if (value == null) "Tema" else "$value$unit")
+            EditorValueChip(if (value == null) "Tema" else "$value$unit")
         }
         Spacer(Modifier.height(OverlayTokens.SLIDER_LABEL_GAP_DP.dp))
         FishSlider(
@@ -1081,9 +1252,14 @@ private fun EditorNullableSliderRow(
 private fun ThemeDefaultButton(onClick: () -> Unit) {
     val palette = LocalOverlayPalette.current
     val interaction = remember { MutableInteractionSource() }
+    val scale = rememberPressScale(interaction, OverlayTokens.PRESS_SCALE)
     Box(
         Modifier
             .size(OverlayTokens.TOUCH_TARGET_DP.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -1099,10 +1275,10 @@ private fun ThemeDefaultButton(onClick: () -> Unit) {
             fontSize = 11.sp,
             fontWeight = FontWeight.ExtraBold,
             modifier = Modifier
-                .clip(RoundedCornerShape(99.dp))
-                .background(palette.surface, RoundedCornerShape(99.dp))
-                .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, RoundedCornerShape(99.dp))
-                .padding(horizontal = 8.dp, vertical = 2.dp),
+                .clip(EditorButtonShape)
+                .background(palette.surface, EditorButtonShape)
+                .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, EditorButtonShape)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
         )
     }
 }
@@ -1113,14 +1289,15 @@ private fun EditorPresetStrip(
     onPreset: (PillPreset) -> Unit,
 ) {
     val palette = LocalOverlayPalette.current
-    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    val motion = LocalOverlayMotion.current
+    val shape = EditorCardShape
     Row(
         Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(palette.surface2, shape)
             .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -1130,55 +1307,127 @@ private fun EditorPresetStrip(
             fontWeight = FontWeight.ExtraBold,
         )
         Spacer(Modifier.width(8.dp))
-        Row(
-            Modifier
-                .weight(1f)
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (presets.isEmpty()) {
-                Text(
-                    "Preset belum tersedia",
-                    color = palette.onSurface2,
-                    fontSize = 12.sp,
-                )
-            } else {
-                presets.forEach { preset ->
-                    val itemShape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
-                    val interaction = remember(preset.name) { MutableInteractionSource() }
-                    Row(
-                        Modifier
-                            .heightIn(min = OverlayTokens.TOUCH_TARGET_DP.dp)
-                            .clip(itemShape)
-                            .background(palette.surface, itemShape)
-                            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, itemShape)
-                            .clickable(
-                                interactionSource = interaction,
-                                indication = null,
-                                role = Role.Button,
-                                onClick = { onPreset(preset) },
-                            )
-                            .padding(horizontal = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            painter = painterResource(preset.icon),
-                            contentDescription = null,
-                            tint = palette.onSurface,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            preset.name,
-                            color = palette.onSurface,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                        )
+        if (presets.isEmpty()) {
+            Text(
+                "Preset belum tersedia",
+                color = palette.onSurface2,
+                fontSize = 12.sp,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            val listState = rememberLazyListState()
+            val snapBehavior = rememberSnapFlingBehavior(
+                lazyListState = listState,
+                snapPosition = SnapPosition.Start,
+            )
+            val canScrollBack by remember {
+                derivedStateOf { listState.canScrollBackward }
+            }
+            val canScrollForward by remember {
+                derivedStateOf { listState.canScrollForward }
+            }
+            val leftFade by animateFloatAsState(
+                targetValue = if (canScrollBack) 1f else 0f,
+                animationSpec = tween(
+                    durationMillis = if (motion) OverlayTokens.DURATION_BASE_MS else 0,
+                    easing = EditorEase,
+                ),
+                label = "preset-fade-left",
+            )
+            val rightFade by animateFloatAsState(
+                targetValue = if (canScrollForward) 1f else 0f,
+                animationSpec = tween(
+                    durationMillis = if (motion) OverlayTokens.DURATION_BASE_MS else 0,
+                    easing = EditorEase,
+                ),
+                label = "preset-fade-right",
+            )
+            Box(Modifier.weight(1f)) {
+                LazyRow(
+                    state = listState,
+                    flingBehavior = snapBehavior,
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    items(presets, key = { it.name }) { preset ->
+                        PresetTile(preset = preset, onPreset = onPreset)
                     }
                 }
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .fillMaxHeight()
+                        .width(24.dp)
+                        .graphicsLayer { alpha = leftFade }
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(palette.surface2, palette.surface2.copy(alpha = 0f)),
+                            ),
+                        ),
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .width(24.dp)
+                        .graphicsLayer { alpha = rightFade }
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    palette.surface2.copy(alpha = 0f),
+                                    palette.surface2,
+                                ),
+                            ),
+                        ),
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun PresetTile(
+    preset: PillPreset,
+    onPreset: (PillPreset) -> Unit,
+) {
+    val palette = LocalOverlayPalette.current
+    val itemShape = EditorButtonShape
+    val interaction = remember(preset.name) { MutableInteractionSource() }
+    val scale = rememberPressScale(interaction, 0.97f)
+    Row(
+        Modifier
+            .heightIn(min = OverlayTokens.TOUCH_TARGET_DP.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(itemShape)
+            .background(palette.surface, itemShape)
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, itemShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = { onPreset(preset) },
+            )
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(preset.icon),
+            contentDescription = null,
+            tint = palette.onSurface,
+            modifier = Modifier.size(20.dp),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            preset.name,
+            color = palette.onSurface,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+        )
     }
 }
