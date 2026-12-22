@@ -384,6 +384,7 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
         GameState.IDLE -> "Siaga"
         GameState.CASTING -> "Lempar"
         GameState.WAITING -> "Menunggu"
+        GameState.STRIKE -> "Strike"
         GameState.MINIGAME -> "Minigame"
         GameState.RESULT -> "Hasil"
         GameState.BIG_BITE -> "Ikan besar"

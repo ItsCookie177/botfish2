@@ -1,6 +1,7 @@
 package com.fishbot.control
 
 import com.fishbot.vision.GameState
+import com.fishbot.vision.HudButton
 import com.fishbot.vision.PanelKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,13 +11,10 @@ import org.junit.Test
 
 class FishingStateMachineTest {
 
-    private fun idle(button: GameState = GameState.IDLE) = FrameEvidence(button = button)
-
-    private fun minigame(withBar: Boolean = true) = FrameEvidence(
-        button = GameState.MINIGAME,
-        minigameBarValid = withBar,
-        barConfidence = if (withBar) 0.8f else 0f,
-        fishConfidence = if (withBar) 0.5f else 0f,
+    private fun hud(button: HudButton, castBar: Boolean = false) = FrameEvidence(
+        hud = button,
+        castBarVisible = castBar,
+        castRatio = if (castBar) 0.5f else null,
     )
 
     private fun result() = FrameEvidence(panel = PanelKind.RESULT, fishConfidence = 0.9f)
@@ -37,24 +35,250 @@ class FishingStateMachineTest {
         return last!! to now
     }
 
-    @Test
-    fun needsThreeConsecutiveFramesBeforeChangingState() {
-        val fsm = FishingStateMachine()
-        assertNull(fsm.update(idle(), 1_000).snapshot.state)
-        assertNull(fsm.update(idle(), 1_016).snapshot.state)
-        val third = fsm.update(idle(), 1_032)
-        assertEquals(GameState.IDLE, third.snapshot.state)
-        assertTrue(third.snapshot.hasProof)
+    /** Masuk WAITING lewat jalur sah: IDLE -> CASTING -> WAITING -> STRIKE. */
+    private fun enterStrike(fsm: FishingStateMachine, startNow: Long = 1_000L): Long {
+        var now = startNow
+        val (_, n1) = run(fsm, hud(HudButton.SIAP), 2, now)
+        now = n1
+        val (_, n2) = run(fsm, hud(HudButton.LEMPAR, castBar = true), 2, now)
+        now = n2
+        val (_, n3) = run(fsm, hud(HudButton.KAIL), 2, now)
+        now = n3
+        val (strike, n4) = run(fsm, hud(HudButton.ANGKAT), 2, now)
+        assertEquals(GameState.STRIKE, strike.snapshot.state)
+        assertEquals(GameState.STRIKE, fsm.state)
+        return n4
     }
 
     @Test
-    fun nullFramesDoNotFreezeWaitingForever() {
-        val fsm = FishingStateMachine(confirmFrames = 2, waitingNoProofMs = 200)
+    fun needsTwoConsecutiveFramesBeforeChangingState() {
+        val fsm = FishingStateMachine()
+        assertNull(fsm.update(hud(HudButton.SIAP), 1_000).snapshot.state)
+        val second = fsm.update(hud(HudButton.SIAP), 1_016)
+        assertEquals(GameState.IDLE, second.snapshot.state)
+        assertTrue(second.snapshot.hasProof)
+    }
+
+    @Test
+    fun leparNeedsCastBarAndFollowsCanonicalOrder() {
+        val fsm = FishingStateMachine()
+        // Oranye tanpa bar tenaga (mis. kilat gigitan) bukan LEMPAR.
+        val (noBar, next) = run(fsm, hud(HudButton.LEMPAR, castBar = false), 5, 1_000)
+        assertNull(noBar.snapshot.state)
+        val (withBar, _) = run(fsm, hud(HudButton.LEMPAR, castBar = true), 2, next)
+        assertEquals(GameState.CASTING, withBar.snapshot.state)
+    }
+
+    @Test
+    fun fullCycleLatchesMinigameAndCountsFishOnce() {
+        val fsm = FishingStateMachine()
+        var now = enterStrike(fsm)
+
+        val hook = fsm.onHookTap(now)
+        assertEquals(GameState.MINIGAME, hook?.to)
+        assertEquals(GameState.MINIGAME, fsm.state)
+        now += 16
+
+        // Bar hilang, HUD berubah apa pun (KAIL/MENUNGGU/null): tetap latched.
+        var fish = 0
+        val noise = listOf(
+            FrameEvidence(hud = HudButton.KAIL),
+            FrameEvidence(hud = HudButton.MENUNGGU),
+            FrameEvidence(),
+            FrameEvidence(hud = HudButton.ANGKAT),
+            FrameEvidence(hud = HudButton.LEMPAR),
+        )
+        repeat(200) { i ->
+            val update = fsm.update(noise[i % noise.size], now)
+            if (update.snapshot.fishCaught) fish++
+            assertEquals(GameState.MINIGAME, update.snapshot.state)
+            now += 16
+        }
+        assertEquals(0, fish)
+        assertEquals(GameState.MINIGAME, fsm.state)
+
+        // Bar valid sesekali menahan latch.
+        repeat(4) {
+            now += 5_000
+            val update = fsm.update(
+                FrameEvidence(minigameBarValid = true, barConfidence = 0.8f),
+                now,
+            )
+            assertEquals(GameState.MINIGAME, update.snapshot.state)
+            now += 16
+        }
+
+        // RESULT butuh 3 frame berturut-turut.
+        val (first, n1) = run(fsm, result(), 2, now)
+        assertEquals(GameState.MINIGAME, first.snapshot.state)
+        assertFalse(first.snapshot.fishCaught)
+        val third = fsm.update(result(), n1)
+        assertEquals(GameState.RESULT, third.snapshot.state)
+        assertTrue(third.snapshot.fishCaught)
+        fish++
+        now = n1 + 16
+        repeat(10) {
+            val update = fsm.update(result(), now)
+            if (update.snapshot.fishCaught) fish++
+            now += 16
+        }
+        assertEquals(1, fish)
+
+        // Tutup popup -> SIAP muncul -> IDLE.
+        val (idle, _) = run(fsm, hud(HudButton.SIAP), 2, now)
+        assertEquals(GameState.IDLE, idle.snapshot.state)
+    }
+
+    @Test
+    fun minigameExitCBySiapButtonNeedsTwoFrames() {
+        val fsm = FishingStateMachine()
+        var now = enterStrike(fsm)
+        fsm.onHookTap(now)
+        now += 16
+        val once = fsm.update(hud(HudButton.SIAP), now)
+        assertEquals(GameState.MINIGAME, once.snapshot.state)
+        assertFalse(once.snapshot.fishCaught)
+        val twice = fsm.update(hud(HudButton.SIAP), now + 16)
+        assertEquals(GameState.IDLE, twice.snapshot.state)
+    }
+
+    @Test
+    fun minigameTimeoutWithoutValidBarFallsBackToIdle() {
+        val fsm = FishingStateMachine()
+        var now = enterStrike(fsm)
+        fsm.onHookTap(now)
+        now += 16
+        // Bar valid sekali, lalu hilang total.
+        fsm.update(FrameEvidence(minigameBarValid = true, barConfidence = 0.8f), now)
+        val lastBarAt = now
+        now += 10_000
+        fsm.update(FrameEvidence(), now)
+        assertEquals(GameState.MINIGAME, fsm.state)
+        // 26,9 dtk sejak bar valid terakhir: masih aman.
+        now = lastBarAt + 26_900
+        fsm.update(FrameEvidence(), now)
+        assertEquals(GameState.MINIGAME, fsm.state)
+        // > 27 dtk tanpa bar valid: fallback SIAP + event FALLBACK.
+        val timeout = fsm.update(FrameEvidence(), lastBarAt + 27_100)
+        assertEquals(GameState.IDLE, timeout.snapshot.state)
+        val fallback = timeout.events.first { it.kind == "FALLBACK" }
+        assertEquals(GameState.MINIGAME, fallback.from)
+        assertEquals(GameState.IDLE, fallback.to)
+        assertEquals("minigame_no_bar_timeout", fallback.reason)
+    }
+
+    @Test
+    fun siapFromWaitingIgnoredThenTimeoutRecovery() {
+        val fsm = FishingStateMachine()
         var now = 1_000L
-        val (_, next) = run(fsm, idle(GameState.WAITING), 2, now)
-        now = next
+        val (_, n1) = run(fsm, hud(HudButton.SIAP), 2, now)
+        now = n1
+        val (_, n2) = run(fsm, hud(HudButton.LEMPAR, castBar = true), 2, now)
+        now = n2
+        val (waiting, n3) = run(fsm, hud(HudButton.KAIL), 2, now)
+        now = n3
+        assertEquals(GameState.WAITING, waiting.snapshot.state)
+        val waitingAt = now - 16
+
+        // Biru/KAIL yang salah baca sebagai SIAP tidak boleh memicu lempar ulang.
+        var rejects = 0
+        repeat(10) {
+            val update = fsm.update(hud(HudButton.SIAP), now)
+            rejects += update.events.count { it.kind == "REJECT" }
+            assertEquals(GameState.WAITING, update.snapshot.state)
+            now += 16
+        }
+        assertEquals(1, rejects)
+        // Setelah timeout (default 3 dtk) baru recovery ke IDLE.
+        val recovery = fsm.update(hud(HudButton.SIAP), waitingAt + 3_100)
+        assertEquals(GameState.IDLE, recovery.snapshot.state)
+        assertEquals("FALLBACK", recovery.events.first().kind)
+    }
+
+    @Test
+    fun siapFromCastingIgnoredThenTimeoutRecovery() {
+        val fsm = FishingStateMachine()
+        var now = 1_000L
+        val (_, n1) = run(fsm, hud(HudButton.SIAP), 2, now)
+        now = n1
+        val (casting, n2) = run(fsm, hud(HudButton.LEMPAR, castBar = true), 2, now)
+        now = n2
+        assertEquals(GameState.CASTING, casting.snapshot.state)
+        val castingAt = now - 16
+        // Biru sejenak setelah LEMPAR (SIAP) ditolak, bukan transisi ke IDLE.
+        val (stay, _) = run(fsm, hud(HudButton.SIAP), 5, now)
+        assertEquals(GameState.CASTING, stay.snapshot.state)
+        // KAIL (biru dengan "...") adalah fase menunggu yang sah.
+        val (next, _) = run(fsm, hud(HudButton.KAIL), 2, now + 100)
+        assertEquals(GameState.WAITING, next.snapshot.state)
+        // Kalau cast batal dan SIAP menetap > 2 dtk, recovery ke IDLE.
+        val fsm2 = FishingStateMachine()
+        var t = 1_000L
+        val (_, a) = run(fsm2, hud(HudButton.SIAP), 2, t)
+        t = a
+        val (_, b) = run(fsm2, hud(HudButton.LEMPAR, castBar = true), 2, t)
+        t = b
+        val castingAt2 = t - 16
+        val recovery = fsm2.update(hud(HudButton.SIAP), castingAt2 + 2_100)
+        assertTrue(castingAt >= 0)
+        assertEquals(GameState.IDLE, recovery.snapshot.state)
+    }
+
+    @Test
+    fun illegalTransitionsAreRejectedAndLogged() {
+        val fsm = FishingStateMachine()
+        var now = 1_000L
+        run(fsm, hud(HudButton.SIAP), 2, now)
+        now = 2_000
+        assertEquals(GameState.IDLE, fsm.state)
+        var rejects = 0
+        var fish = false
+        repeat(5) {
+            val update = fsm.update(result(), now)
+            now += 16
+            rejects += update.events.count { it.kind == "REJECT" }
+            fish = fish || update.snapshot.fishCaught
+        }
+        assertEquals(GameState.IDLE, fsm.state)
+        assertEquals(1, rejects)
+        assertFalse(fish)
+
+        // IDLE -> ANGKAT juga ilegal (harus lewat LEMPAR -> KAIL/MENUNGGU).
+        val strike = fsm.update(hud(HudButton.ANGKAT), now)
+        assertEquals(GameState.IDLE, strike.snapshot.state)
+    }
+
+    @Test
+    fun hookTapOnlyValidFromStrikeOrWaiting() {
+        val fsm = FishingStateMachine()
+        fsm.update(hud(HudButton.SIAP), 1_000)
+        fsm.update(hud(HudButton.SIAP), 1_016)
+        assertEquals(GameState.IDLE, fsm.state)
+        assertNull(fsm.onHookTap(1_032))
+        assertEquals(GameState.IDLE, fsm.state)
+    }
+
+    @Test
+    fun strikeTimeoutRecoveryToIdle() {
+        val fsm = FishingStateMachine()
+        val now = enterStrike(fsm)
+        val (stay, n) = run(fsm, FrameEvidence(), 5, now)
+        assertEquals(GameState.STRIKE, stay.snapshot.state)
+        val recovery = fsm.update(FrameEvidence(), n + 1_600)
+        assertEquals(GameState.IDLE, recovery.snapshot.state)
+    }
+
+    @Test
+    fun waitingWithoutHudFallsBackToIdleAfterTimeout() {
+        val fsm = FishingStateMachine(waitingNoProofMs = 200)
+        var now = 1_000L
+        val (_, n1) = run(fsm, hud(HudButton.SIAP), 2, now)
+        now = n1
+        val (_, n2) = run(fsm, hud(HudButton.LEMPAR, castBar = true), 2, now)
+        now = n2
+        val (_, n3) = run(fsm, hud(HudButton.MENUNGGU), 2, now)
+        now = n3
         assertEquals(GameState.WAITING, fsm.state)
-        // Tombol tidak terbaca sama sekali; harus fallback ke IDLE setelah timeout.
         repeat(2) {
             fsm.update(FrameEvidence(), now)
             now += 16
@@ -62,114 +286,6 @@ class FishingStateMachineTest {
         assertEquals(GameState.WAITING, fsm.state)
         fsm.update(FrameEvidence(), now + 300)
         assertEquals(GameState.IDLE, fsm.state)
-    }
-
-    @Test
-    fun minigameRequiresBarEvidence() {
-        val fsm = FishingStateMachine(confirmFrames = 2, waitingNoProofMs = 5_000)
-        var now = 1_000L
-        run(fsm, idle(GameState.WAITING), 2, now)
-        now = 2_000
-        assertEquals(GameState.WAITING, fsm.state)
-        // Tombol hijau tanpa bar tidak boleh jadi MINIGAME.
-        val (noBar, next) = run(fsm, minigame(withBar = false), 10, now)
-        assertEquals(GameState.WAITING, noBar.snapshot.state)
-        assertFalse(noBar.snapshot.fishCaught)
-        // Bar muncul -> legal WAITING -> MINIGAME.
-        val (withBar, _) = run(fsm, minigame(withBar = true), 2, next)
-        assertEquals(GameState.MINIGAME, withBar.snapshot.state)
-    }
-
-    @Test
-    fun minigameFallsBackToIdleWhenBarDisappears() {
-        val fsm = FishingStateMachine(confirmFrames = 1, minigameNoProofMs = 250)
-        fsm.update(idle(GameState.WAITING), 1_000)
-        fsm.update(minigame(true), 1_100)
-        assertEquals(GameState.MINIGAME, fsm.state)
-        fsm.update(FrameEvidence(button = GameState.MINIGAME, minigameBarValid = false), 1_200)
-        assertEquals(GameState.MINIGAME, fsm.state)
-        fsm.update(FrameEvidence(button = GameState.MINIGAME, minigameBarValid = false), 1_400)
-        assertEquals(GameState.IDLE, fsm.state)
-    }
-
-    @Test
-    fun castingRequiresCastBarAndOrange() {
-        val fsm = FishingStateMachine(confirmFrames = 2)
-        val flash = FrameEvidence(orange = true, castBarVisible = false)
-        val (noBar, next) = run(fsm, flash, 5, 1_000)
-        assertNull(noBar.snapshot.state)
-        val cast = FrameEvidence(orange = true, castBarVisible = true, castRatio = 0.5f)
-        val (withBar, _) = run(fsm, cast, 2, next)
-        assertEquals(GameState.CASTING, withBar.snapshot.state)
-    }
-
-    @Test
-    fun illegalIdleToResultIsRejectedAndLogged() {
-        val fsm = FishingStateMachine(confirmFrames = 2)
-        var now = 1_000L
-        val (_, next) = run(fsm, idle(), 2, now)
-        now = next
-        assertEquals(GameState.IDLE, fsm.state)
-        var rejectLogs = 0
-        var fish = false
-        repeat(5) {
-            val update = fsm.update(result(), now)
-            now += 16
-            rejectLogs += update.events.count { it.kind == "REJECT" }
-            fish = fish || update.snapshot.fishCaught
-        }
-        assertEquals(GameState.IDLE, fsm.state)
-        assertEquals(1, rejectLogs)
-        assertFalse(fish)
-        // Event ditolak juga dilepas setelah bukti hilang, supaya kasus
-        // berikutnya tercatat lagi.
-        fsm.update(FrameEvidence(), now)
-        now += 16
-        run(fsm, result(), 2, now)
-        assertEquals(GameState.IDLE, fsm.state)
-    }
-
-    @Test
-    fun countsFishOnceOnLegalMinigameToResult() {
-        val fsm = FishingStateMachine(confirmFrames = 2, fishRearmMs = 600)
-        var now = 1_000L
-        var caught = 0
-        fun step(evidence: FrameEvidence) {
-            val update = fsm.update(evidence, now)
-            if (update.snapshot.fishCaught) caught++
-            now += 16
-        }
-        step(idle(GameState.WAITING))
-        step(idle(GameState.WAITING))
-        step(minigame(true))
-        step(minigame(true))
-        assertEquals(GameState.MINIGAME, fsm.state)
-        step(result())
-        step(result())
-        assertEquals(GameState.RESULT, fsm.state)
-        assertEquals(1, caught)
-
-        // Popup muncul terus: tidak dihitung dua kali.
-        repeat(20) { step(result()) }
-        assertEquals(1, caught)
-
-        // Popup hilang dan state turun legal ke IDLE; latch belum dilepas
-        // sebelum popup absen >= fishRearmMs.
-        step(idle())
-        now += 700
-        step(idle())
-        assertEquals(GameState.IDLE, fsm.state)
-
-        // Siklus legal berikutnya dihitung sekali lagi.
-        step(idle(GameState.WAITING))
-        step(idle(GameState.WAITING))
-        step(minigame(true))
-        step(minigame(true))
-        assertEquals(GameState.MINIGAME, fsm.state)
-        step(result())
-        step(result())
-        assertEquals(GameState.RESULT, fsm.state)
-        assertEquals(2, caught)
     }
 
     @Test
@@ -184,12 +300,17 @@ class FishingStateMachineTest {
 
     @Test
     fun resetClearsStateAndFishLatch() {
-        val fsm = FishingStateMachine(confirmFrames = 1)
-        fsm.update(idle(GameState.WAITING), 1_000)
-        fsm.update(minigame(true), 1_100)
-        fsm.update(result(), 1_200)
+        val fsm = FishingStateMachine()
+        var now = enterStrike(fsm)
+        fsm.onHookTap(now)
+        now += 16
+        val (_, n) = run(fsm, result(), 3, now)
+        now = n
         assertEquals(GameState.RESULT, fsm.state)
         fsm.reset()
         assertNull(fsm.state)
+        // Setelah reset, siklus baru dari awal kembali sah.
+        val (idle, _) = run(fsm, hud(HudButton.SIAP), 2, now + 700)
+        assertEquals(GameState.IDLE, idle.snapshot.state)
     }
 }

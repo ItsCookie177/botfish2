@@ -21,6 +21,7 @@ class AutoFisher(
     private val waitingTimeoutMs: Long = 90_000,
     private val minigameTimeoutMs: Long = 90_000,
     private val maxRecoveries: Int = 5,
+    private val strikeRetryMs: Long = 600,
 ) {
     data class Decision(val action: AutoAction? = null, val reason: String? = null)
 
@@ -56,7 +57,7 @@ class AutoFisher(
             resultTapAckedAt = -1L
             resultVerifiedAfterAck = false
             if (detected == GameState.WAITING || detected == GameState.IDLE ||
-                detected == GameState.RESULT
+                detected == GameState.RESULT || detected == GameState.STRIKE
             ) {
                 biteTapped = false
             }
@@ -103,6 +104,18 @@ class AutoFisher(
             }
 
             GameState.BIG_BITE -> Unit
+
+            GameState.STRIKE -> {
+                // Tombol "Strike!" salmon: tap sekali, service langsung
+                // mengunci state MINIGAME. Retry kalau tap sebelumnya meleset.
+                if (!tapAngkatOnBite || !features.minigame || !features.mode.reel) {
+                    return Decision()
+                }
+                if (lastTapAt >= 0 && now - lastTapAt < strikeRetryMs) return Decision()
+                biteTapped = true
+                lastTapAt = now
+                return Decision(AutoAction.TAP_BUTTON)
+            }
 
             GameState.MINIGAME -> {
                 if (features.antiStuck && now - enteredAt > minigameTimeoutMs) {

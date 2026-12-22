@@ -128,6 +128,37 @@ class AutoFisherTest {
     }
 
     @Test
+    fun strikeTapsOnceThenRetriesIfStuck() {
+        val fisher = fisher(tapAngkatOnBite = true)
+        assertNull(fisher.update(GameState.WAITING, bite = false, now = 0).action)
+        assertEquals(
+            AutoAction.TAP_BUTTON,
+            fisher.update(GameState.STRIKE, bite = false, now = 500).action,
+        )
+        assertNull(fisher.update(GameState.STRIKE, bite = false, now = 700).action)
+        // Masih STRIKE setelah retry delay: tap lagi.
+        assertEquals(
+            AutoAction.TAP_BUTTON,
+            fisher.update(GameState.STRIKE, bite = false, now = 1_100).action,
+        )
+        // Service langsung mengunci MINIGAME; tidak ada tap ganda.
+        assertNull(fisher.update(GameState.MINIGAME, bite = false, now = 1_150).action)
+    }
+
+    @Test
+    fun strikeDoesNotTapWhenReelDisabled() {
+        val fisher = fisher(tapAngkatOnBite = true)
+        assertNull(
+            fisher.update(
+                GameState.STRIKE,
+                bite = false,
+                now = 500,
+                features = AutoFeatures(mode = FishingMode.CAST),
+            ).action,
+        )
+    }
+
+    @Test
     fun noBiteTapWhenDisabled() {
         val fisher = fisher(tapAngkatOnBite = false)
         assertNull(fisher.update(GameState.WAITING, bite = false, now = 0).action)

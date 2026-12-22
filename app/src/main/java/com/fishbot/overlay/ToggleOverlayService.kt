@@ -898,8 +898,9 @@ class ToggleOverlayService : Service() {
 
     private fun stageLabel(state: GameState?): String = when (state) {
         GameState.IDLE -> "Siap"
-        GameState.CASTING -> "Melempar"
+        GameState.CASTING -> "Lempar"
         GameState.WAITING -> "Menunggu"
+        GameState.STRIKE -> "Strike"
         GameState.BIG_BITE -> "Gigitan"
         GameState.MINIGAME -> "Minigame"
         GameState.RESULT -> "Hasil"

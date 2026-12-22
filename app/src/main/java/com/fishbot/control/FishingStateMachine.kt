@@ -1,17 +1,17 @@
 package com.fishbot.control
 
 import com.fishbot.vision.GameState
+import com.fishbot.vision.HudButton
 import com.fishbot.vision.PanelKind
 import java.util.Locale
 
 /**
  * Bukti layar per frame, bukan asumsi aksi yang dikirim bot.
- * `button` hanya berisi kelas tombol non-oranye (IDLE/WAITING/MINIGAME/null).
+ * `hud` = kelas tombol HUD (5 tampilan), `panel` = popup modal tengah.
  */
 data class FrameEvidence(
     val panel: PanelKind = PanelKind.NONE,
-    val button: GameState? = null,
-    val orange: Boolean = false,
+    val hud: HudButton? = null,
     val castBarVisible: Boolean = false,
     val castRatio: Float? = null,
     val minigameBarValid: Boolean = false,
@@ -20,8 +20,7 @@ data class FrameEvidence(
 ) {
     fun summary(): String = buildString {
         append("panel=${panel.name}")
-        append(" btn=${button?.name ?: "-"}")
-        append(" orange=$orange")
+        append(" hud=${hud?.name ?: "-"}")
         append(" castBar=${castRatio?.let { "%.2f".format(Locale.US, it) } ?: "-"}")
         append(" bar=${if (minigameBarValid) "ok" else "-"}")
         append(" barConf=${"%.2f".format(Locale.US, barConfidence)}")
@@ -59,19 +58,31 @@ data class FsmUpdate(
 )
 
 /**
- * State machine mancing dengan guard bukti per frame:
- * - satu sumber state untuk overlay, controller, dan hitungan ikan;
- * - debounce beberapa frame sebelum pindah;
- * - tiap state punya timeout tanpa bukti (turun ke Idle);
- * - transisi ilegal ditolak dan dicatat;
- * - ikan dihitung sekali saat transisi legal MINIGAME -> RESULT.
+ * State machine mancing dengan guard bukti per frame.
+ *
+ * Urutan fase sah:
+ * SIAP(IDLE) -> LEMPAR(CASTING) -> (biru sejenak) -> KAIL/MENUNGGU(WAITING)
+ *   -> ANGKAT(STRIKE) -> MINIGAME -> HASIL(RESULT) -> SIAP(IDLE).
+ *
+ * Aturan khusus:
+ * - MINIGAME di-latch: bar hilang/bergeser tidak mengeluarkan state. Keluar
+ *   hanya lewat kartu HASIL (debounce [resultConfirmFrames]), tombol SIAP
+ *   (exit c, debounce [confirmFrames]), atau timeout [minigameNoProofMs]
+ *   tanpa bar valid (fallback SIAP + event FALLBACK).
+ * - SIAP hanya sah dari RESULT, MINIGAME (exit c), atau state awal null.
+ *   Dari CASTING/WAITING/STRIKE tampilan SIAP ditolak (transisi ilegal) dan
+ *   baru jadi recovery setelah timeout state tersebut.
+ * - Tap ANGKAT memanggil [onHookTap] -> MINIGAME langsung tanpa fase tunggu.
+ * - Ikan dihitung sekali saat transisi legal MINIGAME -> RESULT.
  */
 class FishingStateMachine(
-    private val confirmFrames: Int = 3,
+    private val confirmFrames: Int = 2,
+    private val resultConfirmFrames: Int = 3,
     private val initNoProofMs: Long = 600L,
-    private val castingNoProofMs: Long = 300L,
-    private val waitingNoProofMs: Long = 600L,
-    private val minigameNoProofMs: Long = 250L,
+    private val castingNoProofMs: Long = 2_000L,
+    private val waitingNoProofMs: Long = 3_000L,
+    private val strikeNoProofMs: Long = 1_500L,
+    private val minigameNoProofMs: Long = 27_000L,
     private val resultNoProofMs: Long = 500L,
     private val fishRearmMs: Long = 600L,
 ) {
@@ -79,6 +90,7 @@ class FishingStateMachine(
     private var current: GameState? = null
     private var currentEnteredAt = 0L
     private var lastProofAt = 0L
+    private var lastBarProofAt = 0L
     private var initStartedAt = 0L
 
     private var candidate: GameState? = null
@@ -94,6 +106,7 @@ class FishingStateMachine(
         current = null
         currentEnteredAt = 0L
         lastProofAt = 0L
+        lastBarProofAt = 0L
         initStartedAt = 0L
         candidate = null
         candidateCount = 0
@@ -102,12 +115,42 @@ class FishingStateMachine(
         popupAbsentSince = 0L
     }
 
+    /**
+     * Dipanggil service tepat setelah tap tombol ANGKAT/Strike (atau kilat
+     * gigitan saat WAITING) ter-queue. State langsung MINIGAME latched tanpa
+     * menunggu bukti bar dan mulai loop bar di frame berikutnya.
+     */
+    fun onHookTap(now: Long, detail: String = "hook_tap"): FsmEvent? {
+        val from = current
+        if (from != GameState.STRIKE && from != GameState.WAITING) return null
+        current = GameState.MINIGAME
+        currentEnteredAt = now
+        lastProofAt = now
+        lastBarProofAt = now
+        candidate = null
+        candidateCount = 0
+        rejectedKey = null
+        return FsmEvent(
+            kind = "OK",
+            from = from,
+            to = GameState.MINIGAME,
+            reason = "hook_tap_latched",
+            evidence = "$detail ${from.name}->MINIGAME",
+            timestampMs = now,
+        )
+    }
+
     fun update(evidence: FrameEvidence, now: Long): FsmUpdate {
         if (initStartedAt == 0L) initStartedAt = now
         val events = ArrayList<FsmEvent>(2)
         var fishCaught = false
         val target = targetFor(evidence, current)
         val detail = evidence.summary()
+
+        // Bar valid menahan latch MINIGAME; hilangnya bar tidak mengubah state.
+        if (current == GameState.MINIGAME && evidence.minigameBarValid) {
+            lastBarProofAt = now
+        }
 
         // Popup RESULT harus hilang cukup lama sebelum latch ikan dilepas,
         // supaya popup yang berkedip tidak dihitung dua kali.
@@ -130,12 +173,14 @@ class FishingStateMachine(
                 candidate = target
                 candidateCount = 1
             }
-            if (candidateCount >= confirmFrames) {
+            val need = if (target == GameState.RESULT) resultConfirmFrames else confirmFrames
+            if (candidateCount >= need.coerceAtLeast(1)) {
                 val from = current
                 if (from == null || isLegal(from, target)) {
                     current = target
                     currentEnteredAt = now
                     lastProofAt = now
+                    if (target == GameState.MINIGAME) lastBarProofAt = now
                     candidate = null
                     candidateCount = 0
                     rejectedKey = null
@@ -204,6 +249,28 @@ class FishingStateMachine(
                     ),
                 )
             }
+        } else if (nowState == GameState.MINIGAME) {
+            // MINIGAME latched: hanya timeout aman tanpa bar valid yang
+            // memaksa turun ke SIAP (recovery).
+            if (now - lastBarProofAt > minigameNoProofMs) {
+                current = GameState.IDLE
+                currentEnteredAt = now
+                lastProofAt = now
+                lastBarProofAt = now
+                candidate = null
+                candidateCount = 0
+                rejectedKey = null
+                events.add(
+                    FsmEvent(
+                        kind = "FALLBACK",
+                        from = GameState.MINIGAME,
+                        to = GameState.IDLE,
+                        reason = "minigame_no_bar_timeout",
+                        evidence = detail,
+                        timestampMs = now,
+                    ),
+                )
+            }
         } else if (target != nowState) {
             val timeout = proofTimeoutMs(nowState)
             if (timeout > 0L && now - lastProofAt > timeout) {
@@ -217,6 +284,7 @@ class FishingStateMachine(
                     current = fallback
                     currentEnteredAt = now
                     lastProofAt = now
+                    if (fallback == GameState.MINIGAME) lastBarProofAt = now
                     candidate = null
                     candidateCount = 0
                     rejectedKey = null
@@ -254,44 +322,62 @@ class FishingStateMachine(
         if (evidence.panel == PanelKind.RESULT) return GameState.RESULT
         if (evidence.panel != PanelKind.NONE) return null
 
-        // CASTING: tombol oranye + bar tenaga benar-benar terlihat.
-        if (evidence.castBarVisible && (evidence.orange || current == GameState.CASTING)) {
+        val hud = evidence.hud
+
+        // MINIGAME latched: HUD hanya dibaca untuk exit c (tombol SIAP).
+        if (current == GameState.MINIGAME) {
+            return if (hud == HudButton.SIAP) GameState.IDLE else GameState.MINIGAME
+        }
+
+        // LEMPAR / hold cast (bar tenaga terlihat) -> CASTING.
+        if (hud == HudButton.LEMPAR) {
+            return when {
+                // Kilat oranye saat menunggu = gigitan, bukan lempar ulang.
+                current == GameState.WAITING || current == GameState.STRIKE -> GameState.WAITING
+                current == GameState.CASTING -> GameState.CASTING
+                evidence.castBarVisible -> GameState.CASTING
+                else -> null
+            }
+        }
+        // Bar tenaga masih terlihat walau HUD belum/kembali terbaca.
+        if (current == GameState.CASTING && evidence.castBarVisible && hud == null) {
             return GameState.CASTING
         }
-        if (evidence.orange) {
-            // Kilat oranye tanpa bar cast = gigitan saat WAITING, bukan state baru.
-            return if (current == GameState.WAITING) GameState.WAITING else null
-        }
-        // MINIGAME: bar valid wajib. Tombol hijau untuk masuk; setelah di
-        // dalam MINIGAME, bar valid tetap menahan state walau tombol sesaat
-        // tidak terbaca (animasi/efek).
-        if (evidence.minigameBarValid &&
-            (evidence.button == GameState.MINIGAME || current == GameState.MINIGAME)
-        ) {
-            return GameState.MINIGAME
-        }
-        return when (evidence.button) {
-            GameState.IDLE, GameState.WAITING -> evidence.button
-            else -> null
+
+        return when (hud) {
+            HudButton.SIAP -> GameState.IDLE
+            // KAIL (biru "..." setelah lepas) dan MENUNGGU (abu "Angkat")
+            // sama-sama fase menunggu gigitan.
+            HudButton.KAIL, HudButton.MENUNGGU -> GameState.WAITING
+            HudButton.ANGKAT -> GameState.STRIKE
+            HudButton.LEMPAR -> null
+            null -> null
         }
     }
 
+    /**
+     * Hanya transisi sesuai urutan fase game yang sah. SIAP dari
+     * CASTING/WAITING/STRIKE sengaja tidak sah (ditolak dan dicatat), supaya
+     * biru sejenak setelah LEMPAR tidak dianggap SIAP baru.
+     */
     private fun isLegal(from: GameState, to: GameState): Boolean {
         if (from == to) return true
-        if (to == GameState.IDLE) return true
         return when (from) {
-            GameState.IDLE -> to == GameState.CASTING || to == GameState.WAITING
+            GameState.IDLE -> to == GameState.CASTING
             GameState.CASTING -> to == GameState.WAITING
-            GameState.WAITING -> to == GameState.MINIGAME
-            GameState.MINIGAME -> to == GameState.RESULT
-            GameState.RESULT -> false
-            GameState.BIG_BITE -> false
+            GameState.WAITING -> to == GameState.STRIKE
+            GameState.STRIKE -> to == GameState.MINIGAME
+            // RESULT = kartu hasil (a), IDLE = exit c / timeout recovery.
+            GameState.MINIGAME -> to == GameState.RESULT || to == GameState.IDLE
+            GameState.RESULT -> to == GameState.IDLE
+            GameState.BIG_BITE -> to == GameState.WAITING || to == GameState.IDLE
         }
     }
 
     private fun proofTimeoutMs(state: GameState): Long = when (state) {
         GameState.CASTING -> castingNoProofMs
         GameState.WAITING -> waitingNoProofMs
+        GameState.STRIKE -> strikeNoProofMs
         GameState.MINIGAME -> minigameNoProofMs
         GameState.RESULT -> resultNoProofMs
         GameState.IDLE -> 0L
@@ -299,12 +385,16 @@ class FishingStateMachine(
     }
 
     private fun reasonFor(state: GameState, evidence: FrameEvidence): String = when (state) {
-        GameState.IDLE -> "button_idle"
-        GameState.CASTING -> "orange_cast_bar"
-        GameState.WAITING -> if (evidence.orange) "orange_bite_on_waiting" else "button_waiting"
-        GameState.MINIGAME -> "green_button_with_bar"
-        GameState.RESULT -> "strict_popup_result"
+        GameState.IDLE -> if (evidence.hud == HudButton.SIAP) "hud_siap" else "fallback_idle"
+        GameState.CASTING -> "hud_lepar_cast_bar"
+        GameState.WAITING -> if (evidence.hud == HudButton.LEMPAR) {
+            "orange_bite_on_waiting"
+        } else {
+            "hud_menunggu_kail"
+        }
+        GameState.STRIKE -> "hud_angkat_strike"
+        GameState.MINIGAME -> "minigame_latched"
+        GameState.RESULT -> "result_card_cream_text_pill"
         GameState.BIG_BITE -> "big_bite_annotation"
     }
-
 }

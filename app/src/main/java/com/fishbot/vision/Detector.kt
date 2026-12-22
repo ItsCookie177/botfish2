@@ -436,63 +436,219 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
     }
 
     /**
-     * Popup hasil adalah panel krem padat di ROI tengah dengan tepi/border
-     * yang kontras. Sampling 13 titik lama terlalu longgar: pasir, papan
-     * dunia, banner event, atau UI krem lain bisa ikut cocok (lihat kasus
-     * zoom-out peta / layar ramai). Jadi cek dua hal sekaligus:
-     * 1) grid 9x7 di dalam badan popup hampir seluruhnya krem, dan
-     * 2) cincin tepi ROI tidak seluruhnya krem (ada border/tepi panel).
+     * Kartu hasil = panel krem besar di tengah (warna outline bebas). Skor
+     * gabungan, bukan satu sinyal:
+     * 1) rasio krem di badan dalam (outline & pil diabaikan lewat inset),
+     * 2) teks "Tap untuk menutup" di pita bawah kartu (baris gelap di atas
+     *    latar krem),
+     * 3) pil rarity membulat berwarna di pita tepi atas kartu.
      */
     private fun hasCreamPopupBody(frame: Frame): Boolean {
         val roi = calibration.popup.toPixels(frame.width, frame.height)
-        if (roi.width < 4 || roi.height < 4) return false
+        if (roi.width < 8 || roi.height < 8) return false
+        val rw = (roi.right - roi.left).toFloat()
+        val rh = (roi.bottom - roi.top).toFloat()
+        val creamLimit = calibration.creamTolerance * calibration.creamTolerance
+        fun creamAt(x: Int, y: Int): Boolean =
+            distanceSq(frame.pixel(x, y), calibration.creamColor) <= creamLimit
+        fun sampleX(frac: Float): Int =
+            (roi.left + frac * rw).roundToInt().coerceIn(0, frame.width - 1)
+        fun sampleY(frac: Float): Int =
+            (roi.top + frac * rh).roundToInt().coerceIn(0, frame.height - 1)
 
-        var interiorHits = 0
-        var interiorTotal = 0
-        for (iy in 0 until POPUP_GRID_ROWS) {
-            val fy = POPUP_GRID_INSET +
-                (1f - 2f * POPUP_GRID_INSET) * iy / (POPUP_GRID_ROWS - 1)
-            val y = roi.top + (fy * (roi.height - 1)).roundToInt()
-            for (ix in 0 until POPUP_GRID_COLS) {
-                val fx = POPUP_GRID_INSET +
-                    (1f - 2f * POPUP_GRID_INSET) * ix / (POPUP_GRID_COLS - 1)
-                val x = roi.left + (fx * (roi.width - 1)).roundToInt()
-                interiorTotal++
-                if (hasColorNear(frame, x, y, calibration.creamColor, calibration.creamTolerance)) {
-                    interiorHits++
-                }
+        // Badan krem: inset kiri/kanan 7%, atas 12% (lewati outline + pil),
+        // bawah 6% (lewati outline bawah).
+        var creamHits = 0
+        var creamTotal = 0
+        val bx0 = 0.07f
+        val bx1 = 1f - 0.07f
+        val by0 = 0.12f
+        val by1 = 1f - 0.06f
+        for (iy in 0 until POPUP_BODY_ROWS) {
+            val y = sampleY(by0 + (by1 - by0) * (iy + 0.5f) / POPUP_BODY_ROWS)
+            for (ix in 0 until POPUP_BODY_COLS) {
+                val x = sampleX(bx0 + (bx1 - bx0) * (ix + 0.5f) / POPUP_BODY_COLS)
+                creamTotal++
+                if (creamAt(x, y)) creamHits++
             }
         }
-        if (interiorHits < (interiorTotal * POPUP_MIN_CREAM_FILL).roundToInt()) return false
+        val creamRatio = creamHits.toFloat() / maxOf(1, creamTotal)
+        if (creamRatio < POPUP_MIN_CREAM_RATIO) return false
 
-        var edgeSamples = 0
-        var edgeContrast = 0
-        val edgeInset = 0.02f
-        val edgeRight = roi.right - (edgeInset * (roi.width - 1)).roundToInt()
-        val edgeBottom = roi.bottom - (edgeInset * (roi.height - 1)).roundToInt()
-        val edgeLeft = roi.left + (edgeInset * (roi.width - 1)).roundToInt()
-        val edgeTop = roi.top + (edgeInset * (roi.height - 1)).roundToInt()
-        val limit = calibration.creamTolerance * calibration.creamTolerance
-        for (i in 0 until POPUP_EDGE_SAMPLES) {
-            val f = i.toFloat() / (POPUP_EDGE_SAMPLES - 1)
-            val xL = edgeLeft + (f * (edgeRight - edgeLeft)).roundToInt()
-            val xB = edgeLeft + ((1f - f) * (edgeRight - edgeLeft)).roundToInt()
-            val yT = edgeTop + (f * (edgeBottom - edgeTop)).roundToInt()
-            val yB = edgeTop + ((1f - f) * (edgeBottom - edgeTop)).roundToInt()
-            val samples = arrayOf(
-                xL to edgeTop,
-                xB to edgeBottom,
-                edgeLeft to yT,
-                edgeRight to yB,
-            )
-            for ((x, y) in samples) {
-                edgeSamples++
-                if (distanceSq(frame.pixel(x, y), calibration.creamColor) > limit) {
-                    edgeContrast++
+        // Teks "Tap untuk menutup": baris berisi teks gelap di atas krem.
+        var textRows = 0
+        val tx0 = 0.24f
+        val tx1 = 1f - 0.24f
+        val ty0 = 0.78f
+        val ty1 = 1f - 0.02f
+        for (iy in 0 until POPUP_TEXT_ROWS) {
+            val y = sampleY(ty0 + (ty1 - ty0) * (iy + 0.5f) / POPUP_TEXT_ROWS)
+            var creamRow = 0
+            var darkRow = 0
+            for (ix in 0 until POPUP_TEXT_COLS) {
+                val x = sampleX(tx0 + (tx1 - tx0) * (ix + 0.5f) / POPUP_TEXT_COLS)
+                val argb = frame.pixel(x, y)
+                if (distanceSq(argb, calibration.creamColor) <= creamLimit) {
+                    creamRow++
+                } else if (luma(argb) < POPUP_TEXT_DARK_LUMA) {
+                    darkRow++
                 }
             }
+            if (creamRow >= POPUP_TEXT_COLS * 0.25f && darkRow >= 2) textRows++
         }
-        return edgeSamples > 0 && edgeContrast >= (edgeSamples * POPUP_MIN_EDGE_CONTRAST).roundToInt()
+        val textNorm = minOf(1f, textRows / 4f)
+
+        // Pil rarity membulat yang menempel di tepi atas kartu.
+        var bestRun = 0
+        var run = 0
+        val px0 = 0.22f
+        val px1 = 1f - 0.22f
+        val py0 = -0.22f
+        val py1 = 0.04f
+        for (iy in 0 until POPUP_PILL_ROWS) {
+            val y = sampleY(py0 + (py1 - py0) * (iy + 0.5f) / POPUP_PILL_ROWS)
+            var colored = 0
+            for (ix in 0 until POPUP_PILL_COLS) {
+                val x = sampleX(px0 + (px1 - px0) * (ix + 0.5f) / POPUP_PILL_COLS)
+                val argb = frame.pixel(x, y)
+                if (distanceSq(argb, calibration.creamColor) <= creamLimit) continue
+                val c = hsvOf(argb)
+                if (c.sat > 0.22f && c.value > 0.35f) colored++
+            }
+            if (colored >= POPUP_PILL_COLS * 0.5f) {
+                run++
+                if (run > bestRun) bestRun = run
+            } else {
+                run = 0
+            }
+        }
+        val pillNorm = minOf(1f, bestRun / 4f)
+
+        val support = maxOf(textNorm, pillNorm)
+        if (support < POPUP_MIN_SUPPORT) return false
+        val creamNorm = ((creamRatio - POPUP_MIN_CREAM_RATIO) /
+            (1f - POPUP_MIN_CREAM_RATIO)).coerceIn(0f, 1f)
+        val score = POPUP_CREAM_WEIGHT * creamNorm + (1f - POPUP_CREAM_WEIGHT) * support
+        return score >= POPUP_MIN_SCORE
+    }
+
+    private data class Hsv(val hue: Float, val sat: Float, val value: Float)
+
+    private fun hsvOf(argb: Int): Hsv {
+        val r = ((argb ushr 16) and 0xFF) / 255f
+        val g = ((argb ushr 8) and 0xFF) / 255f
+        val b = (argb and 0xFF) / 255f
+        val mx = maxOf(r, g, b)
+        val mn = minOf(r, g, b)
+        val delta = mx - mn
+        val sat = if (mx <= 0f) 0f else delta / mx
+        var hue = if (delta <= 0f) {
+            0f
+        } else {
+            when (mx) {
+                r -> 60f * (((g - b) / delta) % 6f)
+                g -> 60f * ((b - r) / delta + 2f)
+                else -> 60f * ((r - g) / delta + 4f)
+            }
+        }
+        if (hue < 0f) hue += 360f
+        return Hsv(hue, sat, mx)
+    }
+
+    /**
+     * Klasifikasi 5 tampilan tombol HUD aksi (docs/ref/HUD-color-sequence.jpg)
+     * dari warna HSV dominan di lingkaran tombol + massa terang di pusat:
+     * - SIAP: biru, ring krem, ikon pancing + teks + busur ungu/oranye;
+     * - LEMPAR: oranye ("Lepas!");
+     * - KAIL: biru polos dengan tiga titik putih kecil, tanpa busur;
+     * - MENUNGGU: abu-abu ("Angkat");
+     * - ANGKAT: salmon/merah muda ("Strike!").
+     */
+    fun classifyHud(frame: Frame, buttonRoi: NormRect? = null): HudButton? {
+        val roi = (buttonRoi ?: HUD_DEFAULT_BUTTON_ROI).toPixels(frame.width, frame.height)
+        if (roi.width < 6 || roi.height < 6) return null
+        val cx = (roi.left + roi.right) * 0.5f
+        val cy = (roi.top + roi.bottom) * 0.5f
+        val radius = minOf(roi.width, roi.height) * 0.5f
+        if (radius <= 0f) return null
+        val outer = radius * 0.95f
+        val center = radius * 0.45f
+        val arcInner = radius * 0.5f
+        val outerSq = outer * outer
+        val centerSq = center * center
+        val arcInnerSq = arcInner * arcInner
+        val arcTop = -radius * 0.15f
+        val step = maxOf(1f, radius / HUD_SAMPLE_DIV)
+
+        var total = 0
+        var white = 0
+        var grey = 0
+        var blue = 0
+        var orange = 0
+        var salmon = 0
+        var centerTotal = 0
+        var centerLight = 0
+        var arcTotal = 0
+        var arcColored = 0
+
+        var x = cx - radius
+        while (x <= cx + radius) {
+            val px = x.roundToInt().coerceIn(0, frame.width - 1)
+            var y = cy - radius
+            while (y <= cy + radius) {
+                val py = y.roundToInt().coerceIn(0, frame.height - 1)
+                val dx = x - cx
+                val dy = y - cy
+                val dSq = dx * dx + dy * dy
+                if (dSq <= outerSq) {
+                    val c = hsvOf(frame.pixel(px, py))
+                    val hue = c.hue
+                    val sat = c.sat
+                    val value = c.value
+                    total++
+                    when {
+                        sat < 0.15f && value > 0.80f -> white++
+                        sat <= 0.22f && value > 0.25f -> grey++
+                        hue in 195f..235f && sat > 0.40f && value > 0.30f -> blue++
+                        hue >= 20f && hue <= 48f && sat > 0.35f && value > 0.70f -> orange++
+                        hue >= 4f && hue < 20f && sat > 0.25f && value > 0.65f -> salmon++
+                    }
+                    if (dSq <= centerSq) {
+                        centerTotal++
+                        if (sat < 0.22f && value > 0.78f) centerLight++
+                    }
+                    if (dy < arcTop && dSq >= arcInnerSq && dSq <= outerSq) {
+                        arcTotal++
+                        val purple = hue in 250f..335f && sat > 0.25f && value > 0.30f
+                        val warm = hue in 15f..50f && sat > 0.40f && value > 0.60f
+                        if (purple || warm) arcColored++
+                    }
+                }
+                y += step
+            }
+            x += step
+        }
+        if (total == 0) return null
+        val count = total.toFloat()
+        val orangeFrac = orange / count
+        val salmonFrac = salmon / count
+        val blueFrac = blue / count
+        val greyFill = (grey + white) / count
+        val centerFrac = if (centerTotal > 0) centerLight / centerTotal.toFloat() else 0f
+        val arcFrac = if (arcTotal > 0) arcColored / arcTotal.toFloat() else 0f
+        return when {
+            orangeFrac >= HUD_MIN_COLOR -> HudButton.LEMPAR
+            salmonFrac >= HUD_MIN_COLOR -> HudButton.ANGKAT
+            greyFill >= HUD_MIN_COLOR && greyFill >= blueFrac -> HudButton.MENUNGGU
+            blueFrac >= HUD_MIN_BLUE -> {
+                if (centerFrac >= HUD_SIAP_MIN_CENTER || arcFrac >= HUD_SIAP_MIN_ARC) {
+                    HudButton.SIAP
+                } else {
+                    HudButton.KAIL
+                }
+            }
+            else -> null
+        }
     }
 
     private fun isLegacyProfilePanel(frame: Frame): Boolean {
@@ -787,16 +943,26 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
     }
 
     private companion object {
-        const val POPUP_GRID_COLS = 9
-        const val POPUP_GRID_ROWS = 7
-        const val POPUP_GRID_INSET = 0.08f
+        const val POPUP_BODY_COLS = 40
+        const val POPUP_BODY_ROWS = 28
+        /** Minimal 40% badan dalam kartu (setelah inset outline/pil) krem. */
+        const val POPUP_MIN_CREAM_RATIO = 0.40f
+        const val POPUP_TEXT_ROWS = 14
+        const val POPUP_TEXT_COLS = 56
+        const val POPUP_TEXT_DARK_LUMA = 170f
+        const val POPUP_PILL_ROWS = 12
+        const val POPUP_PILL_COLS = 40
+        /** Minimal dukungan teks/pil (0..1) supaya kartu krem polos ditolak. */
+        const val POPUP_MIN_SUPPORT = 0.25f
+        const val POPUP_CREAM_WEIGHT = 0.65f
+        const val POPUP_MIN_SCORE = 0.45f
 
-        /** Minimal 55% dari 63 titik grid badan popup harus krem. */
-        const val POPUP_MIN_CREAM_FILL = 0.55f
-
-        /** Minimal 20% sampel tepi ROI harus berbeda dari krem (border). */
-        const val POPUP_MIN_EDGE_CONTRAST = 0.20f
-        const val POPUP_EDGE_SAMPLES = 20
+        val HUD_DEFAULT_BUTTON_ROI = NormRect(0.844f, 0.65f, 0.988f, 0.97f)
+        const val HUD_SAMPLE_DIV = 36f
+        const val HUD_MIN_COLOR = 0.35f
+        const val HUD_MIN_BLUE = 0.40f
+        const val HUD_SIAP_MIN_CENTER = 0.045f
+        const val HUD_SIAP_MIN_ARC = 0.08f
 
         // Cascade panel profil; semua rasio relatif terhadap frame/jangkar.
         const val PROFILE_DOWNSCALE = 4

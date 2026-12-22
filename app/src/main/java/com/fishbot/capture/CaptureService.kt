@@ -65,6 +65,7 @@ import com.fishbot.vision.FrameMap
 import com.fishbot.vision.FrameVisionNative
 import com.fishbot.vision.FrameVisionPure
 import com.fishbot.vision.GameState
+import com.fishbot.vision.HudButton
 import com.fishbot.vision.NormPoint
 import com.fishbot.vision.NormRect
 import com.fishbot.vision.PanelKind
@@ -120,6 +121,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
     private var castFullRowsUsed = 0f
     private var castPeakRows = 0f
     private var castReleasedTsMs = 0L
+    private var castFinishedAt = 0L
     private var lastRatioSeenMs = 0L
     private var lastFrameTsMs = 0L
     private var lastBagRecheckMs = 0L
@@ -299,59 +301,30 @@ class CaptureService : Service(), CaptureEngine.Listener {
         } else {
             null
         }
-        val orange: Boolean
-        var raw: GameState?
-        var panel: PanelKind
-        var profileHit: ProfileHit? = null
-        if (nativeResult != null) {
-            raw = GameState.entries.getOrNull(nativeResult[0].toInt())
-            orange = nativeResult[1] != 0.0
-            val panelCode = nativeResult.getOrNull(7)?.toInt() ?: -1
-            panel = PanelKind.entries.getOrNull(panelCode) ?: PanelKind.NONE
-            // Validasi ulang panel dari native dengan Detector Kotlin; sekaligus
-            // ambil geometri jangkar untuk titik tutup popup yang dinamis.
-            if (panel == PanelKind.PROFILE) {
-                val hit = detector.detectProfile(frame)
-                if (hit != null) {
-                    profileHit = hit
-                } else {
-                    val strict = detector.detectPanel(frame)
-                    panel = strict
-                    raw = when (strict) {
-                        PanelKind.PROFILE -> null
-                        PanelKind.RESULT -> GameState.RESULT
-                        PanelKind.NONE -> detector.classifyButton(frame, calibratedButtonRoi)
-                    }
-                }
-            } else if (panel == PanelKind.RESULT) {
-                val strict = detector.detectPanel(frame)
-                if (strict != PanelKind.RESULT) {
-                    panel = strict
-                    raw = when (strict) {
-                        PanelKind.PROFILE -> null
-                        else -> detector.classifyButton(frame, calibratedButtonRoi)
-                    }
-                }
-            }
+        // Panel modal dan kelas HUD selalu dari detektor Kotlin versi baru
+        // (kartu krem + teks/pil, 5 tampilan tombol HUD). Raw/panel dari JNI
+        // lama diabaikan; JNI hanya dipakai untuk readBar di dalam MINIGAME.
+        val panel = detector.detectPanel(frame)
+        val profileVisible = panel == PanelKind.PROFILE
+        val profileHit: ProfileHit? = if (profileVisible) detector.detectProfile(frame) else null
+        val hud = if (panel == PanelKind.NONE) {
+            detector.classifyHud(frame, calibratedButtonRoi)
         } else {
-            panel = detector.detectPanel(frame)
-            if (panel == PanelKind.PROFILE) profileHit = detector.detectProfile(frame)
-            val base = detector.detectState(frame, calibratedButtonRoi, panel)
-            orange = detector.isBite(frame, calibratedButtonRoi)
-            // Orange on the action button is a bite only while WAITING; elsewhere
-            // it is the casting "Lepas!" button. Panel profil menghentikan aksi.
-            raw = when {
-                panel == PanelKind.RESULT -> GameState.RESULT
-                panel == PanelKind.PROFILE -> null
-                orange && lastNonOrange == GameState.WAITING -> GameState.WAITING
-                orange -> GameState.CASTING
-                else -> base
-            }
+            null
+        }
+        val orange = hud == HudButton.LEMPAR
+        val raw: GameState? = when {
+            panel == PanelKind.RESULT -> GameState.RESULT
+            panel == PanelKind.PROFILE -> null
+            hud == HudButton.SIAP -> GameState.IDLE
+            hud == HudButton.LEMPAR -> GameState.CASTING
+            hud == HudButton.KAIL || hud == HudButton.MENUNGGU -> GameState.WAITING
+            hud == HudButton.ANGKAT -> GameState.STRIKE
+            else -> null
         }
         if (!orange && panel != PanelKind.PROFILE) lastNonOrange = raw
-        val profileVisible = panel == PanelKind.PROFILE
         val bar = when {
-            raw != GameState.MINIGAME && previousState != GameState.MINIGAME -> null
+            previousState != GameState.MINIGAME -> null
             nativeResult != null && nativeResult[2] >= 0.0 -> BarReading(
                 boxTop = nativeResult[2].toInt(),
                 boxBottom = nativeResult[3].toInt(),
@@ -362,16 +335,10 @@ class CaptureService : Service(), CaptureEngine.Listener {
             nativeResult != null -> null
             else -> detector.readBar(frame)
         }
-        val buttonEvidence = when {
-            panel != PanelKind.NONE || orange -> null
-            raw == GameState.IDLE || raw == GameState.WAITING || raw == GameState.MINIGAME -> raw
-            else -> null
-        }
         val barValid = bar != null && bar.boxBottom > bar.boxTop && bar.boxConfidence > 0f
         val evidence = FrameEvidence(
             panel = panel,
-            button = buttonEvidence,
-            orange = orange,
+            hud = hud,
             castBarVisible = castRatio != null,
             castRatio = castRatio,
             minigameBarValid = barValid,
@@ -379,7 +346,9 @@ class CaptureService : Service(), CaptureEngine.Listener {
             fishConfidence = bar?.fishConfidence ?: 0f,
         )
         val update = fsm.update(evidence, now)
-        for (event in update.events) Log.i(TAG, event.toLogLine())
+        for (event in update.events) {
+            if (event.kind == "FALLBACK") Log.w(TAG, event.toLogLine()) else Log.i(TAG, event.toLogLine())
+        }
         val snapshot = update.snapshot
         val state = snapshot.state
         lastConfirmedState = state
@@ -645,7 +614,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
         if (running && !bagStopped && !bigBiteBusy && !profileVisible && !profileStopped &&
             features.lempar && features.mode.cast
         ) {
-            driveCast(state, castFill, now, tsMs, castRatio, castFullRows)
+            driveCast(state, castFill, now, tsMs, castRatio, castFullRows, hud == HudButton.LEMPAR)
         } else if (castActive || (profileVisible && castHoldDown)) {
             releaseCast(
                 BackendManager.current(),
@@ -807,6 +776,12 @@ class CaptureService : Service(), CaptureEngine.Listener {
                     if (state == GameState.IDLE) beginCast(now, tsMs, holding = false)
                     CaptureBus.auto.value = "auto: ${state?.name ?: "?"} tap"
                     Log.i(TAG, "auto tap ${state?.name ?: "?"} @ ${point.first},${point.second}")
+                    // Tap Strike/Angkat (atau kilat gigitan saat WAITING)
+                    // langsung mengunci MINIGAME latched tanpa fase tunggu.
+                    if (state == GameState.STRIKE || (state == GameState.WAITING && bite)) {
+                        fsm.onHookTap(now, "auto_tap_${state?.name?.lowercase(Locale.US) ?: "?"}")
+                            ?.let { Log.i(TAG, it.toLogLine()) }
+                    }
                 }
                 return true
             }
@@ -944,6 +919,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
         tsMs: Long,
         ratio: Float?,
         fullRows: Float,
+        leparHud: Boolean,
     ) {
         val backend = BackendManager.current() ?: return
         if (ratio != null) lastRatioSeenMs = tsMs
@@ -962,6 +938,9 @@ class CaptureService : Service(), CaptureEngine.Listener {
 
         if (state == GameState.CASTING) {
             if (!castActive) {
+                // Jangan mulai lempar ulang saat tombol sudah bukan "Lepas!"
+                // (biru sejenak setelah lepas / KAIL) atau baru selesai cast.
+                if (!leparHud || now - castFinishedAt < CAST_RESTART_COOLDOWN_MS) return
                 beginCast(now, tsMs)
                 if (castHoldDown) {
                     screenPoint(holdPoint())?.let {
@@ -1004,8 +983,8 @@ class CaptureService : Service(), CaptureEngine.Listener {
         }
 
         if (!castActive) return
-        val finished = state == GameState.WAITING || state == GameState.MINIGAME ||
-            state == GameState.RESULT ||
+        val finished = state == GameState.WAITING || state == GameState.STRIKE ||
+            state == GameState.MINIGAME || state == GameState.RESULT ||
             (state == GameState.IDLE && now - castStartedAt > CAST_NO_BAR_TIMEOUT_MS)
         if (!finished) return
         if (castReleasedAt == 0L) {
@@ -1108,6 +1087,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
         castActive = false
         castHoldDown = false
         castReleasedAt = now
+        castFinishedAt = SystemClock.uptimeMillis()
         Log.w(TAG, "cast batal ($note), pembelajaran dilewati")
     }
 
@@ -1115,6 +1095,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
         awaitingGone = false
         castActive = false
         castReleasedAt = 0L
+        castFinishedAt = SystemClock.uptimeMillis()
         val tStart = castPlanner.startMs
         val reachedFull = castPlanner.fullAtMs >= 0L
         val lastRatio = (ratioAtRelease ?: castPlanner.lastRatio ?: 0f).coerceAtLeast(0.01f)
@@ -1207,6 +1188,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
         castActive = false
         castHoldDown = false
         castReleasedAt = 0L
+        castFinishedAt = now
     }
 
     private fun releaseHold() {
@@ -1525,6 +1507,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
         private const val BAG_RECHECK_MS = 3_000L
         private const val CAST_NO_BAR_TIMEOUT_MS = 2_500L
         private const val CANCEL_NO_BAR_MS = 250L
+        private const val CAST_RESTART_COOLDOWN_MS = 2_000L
 
         private const val ACTION_STOP = "com.fishbot.capture.STOP"
         private const val EXTRA_RESULT_CODE = "result_code"

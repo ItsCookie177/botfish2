@@ -214,6 +214,74 @@ class DetectorTest {
         return Frame(width, height, pixels)
     }
 
+    @Test
+    fun classifyHudFiveAppearancesFromReference() {
+        val full = NormRect(0f, 0f, 1f, 1f)
+        assertEquals(HudButton.SIAP, detector.classifyHud(frame("HUD_SIAP"), full))
+        assertEquals(HudButton.LEMPAR, detector.classifyHud(frame("HUD_LEMPAR"), full))
+        assertEquals(HudButton.KAIL, detector.classifyHud(frame("HUD_KAIL"), full))
+        assertEquals(HudButton.MENUNGGU, detector.classifyHud(frame("HUD_MENUNGGU"), full))
+        assertEquals(HudButton.ANGKAT, detector.classifyHud(frame("HUD_ANGKAT"), full))
+
+        // Screenshot penuh memakai ROI tombol default.
+        assertEquals(HudButton.SIAP, detector.classifyHud(frame("IDLE")))
+        assertEquals(HudButton.MENUNGGU, detector.classifyHud(frame("WAITING")))
+        assertEquals(HudButton.LEMPAR, detector.classifyHud(frame("CASTING")))
+        // Tombol hijau "Tarik" saat minigame bukan salah satu dari 5 HUD aksi.
+        assertNull(detector.classifyHud(frame("MINIGAME")))
+    }
+
+    @Test
+    fun resultCardDetectedAcrossAllRaritiesAndLayouts() {
+        for (name in listOf("RESULT", "RESULT_RARE", "RESULT_NEW1", "RESULT_NEW2", "RESULT_NEW3")) {
+            assertEquals(name, PanelKind.RESULT, detector.detectPanel(frame(name)))
+            assertTrue(name, detector.isResultPopup(frame(name)))
+            assertEquals(name, GameState.RESULT, detector.detectState(frame(name)))
+        }
+    }
+
+    @Test
+    fun creamCardNeedsTextOrPillSupport() {
+        val w = 400
+        val h = 180
+        val pixels = IntArray(w * h) { argb(30, 30, 34) }
+        val roi = Calibration.Default.popup.toPixels(w, h)
+        val cream = argb(254, 247, 229)
+        for (y in roi.top..roi.bottom) {
+            for (x in roi.left..roi.right) pixels[y * w + x] = cream
+        }
+        // Kartu krem polos tanpa teks/pil bukan popup hasil.
+        assertEquals(PanelKind.NONE, detector.detectPanel(Frame(w, h, pixels)))
+
+        // Jalur teks: garis gelap di pita bawah ("Tap untuk menutup").
+        val textPixels = pixels.copyOf()
+        val rh = (roi.bottom - roi.top).toFloat()
+        val rw = (roi.right - roi.left).toFloat()
+        val textLeft = roi.left + (0.35f * rw).toInt()
+        val textRight = roi.right - (0.35f * rw).toInt()
+        val dark = argb(70, 60, 52)
+        for (frac in listOf(0.83f, 0.86f, 0.89f)) {
+            val y = roi.top + (frac * rh).toInt()
+            for (x in textLeft..textRight) textPixels[y * w + x] = dark
+        }
+        assertEquals(PanelKind.RESULT, detector.detectPanel(Frame(w, h, textPixels)))
+
+        // Jalur pil: pita berwarna menempel tepi atas kartu.
+        val pillPixels = pixels.copyOf()
+        val pillTop = (roi.top - 0.10f * rh).toInt().coerceAtLeast(0)
+        val pillBottom = roi.top + (0.02f * rh).toInt()
+        val pillLeft = roi.left + (0.30f * rw).toInt()
+        val pillRight = roi.right - (0.30f * rw).toInt()
+        val pill = argb(230, 170, 40)
+        for (y in pillTop..pillBottom) {
+            for (x in pillLeft..pillRight) pillPixels[y * w + x] = pill
+        }
+        assertEquals(PanelKind.RESULT, detector.detectPanel(Frame(w, h, pillPixels)))
+    }
+
+    private fun argb(r: Int, g: Int, b: Int): Int =
+        (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+
     private fun frame(name: String): Frame {
         // ARGB fixtures generated from docs/ref/*.jpg: fixture lama 400x180
         // (nearest neighbor), panel profil baru 800x360 (LANCZOS, ukuran capture).
