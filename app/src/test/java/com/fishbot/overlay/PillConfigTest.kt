@@ -109,6 +109,36 @@ class PillConfigTest {
     }
 
     @Test
+    fun movedSlotSwapsAndKeepsAllSlots() {
+        val c = PillConfig()
+        val moved = c.movedSlot(0, 1)
+        assertEquals(listOf(PillSlot.INFO, PillSlot.BOT, PillSlot.STAT, PillSlot.MENU), moved.order)
+        assertEquals(c.order, moved.movedSlot(1, -1).order)
+        assertEquals(c.order, c.movedSlot(0, -1).order)
+        assertEquals(c.order, c.movedSlot(3, 1).order)
+    }
+
+    @Test
+    fun presetsResetContentAndKeepAlerts() {
+        assertEquals(15, PillPresets.all.size)
+        val current = PillConfig(
+            opacity = 55,
+            vertical = true,
+            events = mapOf(PillEvent.BIG_BITE to PillEventAlert(vibrate = false, sound = true)),
+        )
+        val next = PillPresets.all.first { it.name == "Minimal" }.applyTo(current)
+        assertEquals(100, next.opacity)
+        assertFalse(next.vertical)
+        assertFalse(next.showStats)
+        assertTrue(PillSlot.MENU in next.order)
+        assertEquals(PillEventAlert(vibrate = false, sound = true), next.event(PillEvent.BIG_BITE))
+        val sprint = PillPresets.all.first { it.name == "Sprint 30 menit" }.applyTo(current)
+        assertTrue(sprint.countdownEnabled)
+        assertEquals(30, sprint.countdownMinutes)
+        assertEquals(PillTimerFormat.MIN_SEC, sprint.timerFormat)
+    }
+
+    @Test
     fun editHistoryCoalescesWithinWindowAndSupportsRedo() {
         val a = PillConfig()
         var h = PillEditHistory(current = a)

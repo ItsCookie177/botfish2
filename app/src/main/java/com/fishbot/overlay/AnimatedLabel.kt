@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -31,6 +32,9 @@ internal fun AnimatedLabel(
     fontSizeSp: Float,
     fontWeight: FontWeight,
     motion: Boolean,
+    maxLines: Int = 1,
+    textAlign: TextAlign = TextAlign.Start,
+    modifier: Modifier = Modifier,
 ) {
     if (!motion) {
         Text(
@@ -38,7 +42,9 @@ internal fun AnimatedLabel(
             color = color,
             fontSize = fontSizeSp.sp,
             fontWeight = fontWeight,
-            maxLines = 1,
+            maxLines = maxLines,
+            textAlign = textAlign,
+            modifier = modifier,
         )
         return
     }
@@ -47,6 +53,7 @@ internal fun AnimatedLabel(
     }
     AnimatedContent(
         targetState = text,
+        modifier = modifier,
         transitionSpec = {
             val enter = fadeIn(
                 tween(OverlayTokens.DURATION_BASE_MS, easing = EaseOutQuint),
@@ -82,7 +89,8 @@ internal fun AnimatedLabel(
             color = color,
             fontSize = fontSizeSp.sp,
             fontWeight = fontWeight,
-            maxLines = 1,
+            maxLines = maxLines,
+            textAlign = textAlign,
             modifier = Modifier.blur(blurRadius.dp),
         )
     }

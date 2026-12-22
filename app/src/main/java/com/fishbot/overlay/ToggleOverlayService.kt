@@ -91,9 +91,15 @@ class ToggleOverlayService : Service() {
 
     private val ui = kotlinx.coroutines.flow.MutableStateFlow(OverlayUi())
     private val phase = kotlinx.coroutines.flow.MutableStateFlow(MenuPhase.Closed)
+    private val editorVisible = kotlinx.coroutines.flow.MutableStateFlow(false)
     private var settings = OverlaySettings()
+    private var pillConfig = PillConfig()
+    private var captureHistory: List<CaptureHistoryEntry> = emptyList()
     private var placement = PillPlacement()
     private var panelState = PanelState()
+    private var onOffStartedAt = 0L
+    private var onOffFrozenMs = 0L
+    private var onOffWasRunning = false
 
     private var pillHost: PillTouchHost? = null
     private var pillView: ComposeView? = null
@@ -127,6 +133,7 @@ class ToggleOverlayService : Service() {
 
     private val ticker = object : Runnable {
         override fun run() {
+            checkAutoStop(SystemClock.elapsedRealtime())
             refreshUi()
             handler.postDelayed(this, 1_000L)
         }
@@ -143,6 +150,11 @@ class ToggleOverlayService : Service() {
             val features = featurePrefs.load()
             FeatureSettings.apply(features)
             settings = overlayPrefs.loadSettings(defaultBlurDp())
+            pillConfig = overlayPrefs.loadPillConfig(settings)
+            PillAlertRuntime.config = pillConfig
+            captureHistory = runCatching { overlayPrefs.loadCaptureHistory() }
+                .getOrDefault(emptyList())
+            CaptureHistoryBus.entries.value = captureHistory
             placement = overlayPrefs.loadPlacement(isPortrait())
             panelState = runCatching { panelPrefs.load() }.getOrDefault(PanelState())
             val savedDelay = runCatching { releasePrefs.delayMs() }
@@ -162,6 +174,10 @@ class ToggleOverlayService : Service() {
                 if (running) {
                     lastStage = null
                     BotSettings.error = null
+                } else if (wasCaptureRunning) {
+                    onOffStartedAt = 0L
+                    onOffFrozenMs = 0L
+                    onOffWasRunning = false
                 }
                 wasCaptureRunning = running
                 refreshUi()
@@ -186,6 +202,14 @@ class ToggleOverlayService : Service() {
         }
         scope.launch {
             CaptureBus.bigBiteTapping.collect { applyBigBitePassThrough(it) }
+        }
+        scope.launch {
+            CaptureHistoryBus.entries.collect { entries ->
+                if (entries != captureHistory) {
+                    captureHistory = entries
+                    refreshUi()
+                }
+            }
         }
     }
 
@@ -224,6 +248,8 @@ class ToggleOverlayService : Service() {
             if (phase.value != MenuPhase.Closed) finishMenuImmediately()
             stopPillSnap()
             settings = overlayPrefs.loadSettings(defaultBlurDp())
+            pillConfig = overlayPrefs.loadPillConfig(settings)
+            PillAlertRuntime.config = pillConfig
             placement = overlayPrefs.loadPlacement(
                 newConfig.orientation == Configuration.ORIENTATION_PORTRAIT,
             )
@@ -244,6 +270,8 @@ class ToggleOverlayService : Service() {
         removeMessage()
         removeMenu()
         removePill()
+        editorVisible.value = false
+        PillAlertRuntime.config = null
         CaptureBus.analysisPaused.value = false
         CaptureBus.analysisLowPriority.value = false
         CaptureBus.overlayRunning.value = false
@@ -319,6 +347,7 @@ class ToggleOverlayService : Service() {
         pillHost = host
         pillView = view
         pillParams = params
+        applyPillBlur()
         host.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             onPillLayoutChanged()
         }
@@ -597,6 +626,7 @@ class ToggleOverlayService : Service() {
         val view = overlayView {
             val snapshot by ui.collectAsState()
             val currentPhase by phase.collectAsState()
+            val editorShown by editorVisible.collectAsState()
             OverlayThemeProvider(
                 theme = snapshot.settings.theme,
                 motion = snapshot.settings.animations && systemMotionEnabled(),
@@ -621,9 +651,9 @@ class ToggleOverlayService : Service() {
                     onVibration = { value -> updateSettings { it.copy(vibration = value) } },
                     onBlur = { value -> updateSettings { it.copy(blurDp = value) } },
                     onPillSize = { value -> updateSettings { it.copy(pillSize = value) } },
-                    onShowTimer = { value -> updateSettings { it.copy(showTimer = value) } },
-                    onShowStats = { value -> updateSettings { it.copy(showStats = value) } },
-                    onShowBot = { value -> updateSettings { it.copy(showBotButton = value) } },
+                    onShowTimer = { value -> updatePillConfig { it.copy(showTimer = value) } },
+                    onShowStats = { value -> updatePillConfig { it.copy(showStats = value) } },
+                    onShowBot = { value -> updatePillConfig { it.copy(showBot = value) } },
                     onFadeIdle = { value -> updateSettings { it.copy(fadeIdle = value) } },
                     onPanel = { updatePanel(it) },
                     onDelay = { setDelay(it) },
@@ -631,6 +661,11 @@ class ToggleOverlayService : Service() {
                     onBigBiteAutoTap = { setBigBiteAutoTap(it) },
                     onBigBiteVibrate = { setBigBiteVibrate(it) },
                     onBigBiteVibrateMs = { setBigBiteVibrateMs(it) },
+                    onPillConfig = { next -> updatePillConfig { _ -> next } },
+                    editorOpen = editorShown,
+                    onOpenEditor = { editorVisible.value = true },
+                    onCloseEditor = { editorVisible.value = false },
+                    onClearHistory = { clearHistory() },
                     onCloseOverlay = { closeEverything() },
                 )
             }
@@ -666,7 +701,9 @@ class ToggleOverlayService : Service() {
         view.isFocusableInTouchMode = true
         view.setOnKeyListener { _, keyCode, event ->
             if (keyCode == KeyEvent.KEYCODE_BACK && phase.value != MenuPhase.Closed) {
-                if (event.action == KeyEvent.ACTION_UP) closeMenu()
+                if (event.action == KeyEvent.ACTION_UP) {
+                    if (editorVisible.value) editorVisible.value = false else closeMenu()
+                }
                 true
             } else {
                 false
@@ -684,6 +721,7 @@ class ToggleOverlayService : Service() {
 
     private fun closeMenu() {
         if (phase.value != MenuPhase.Opening && phase.value != MenuPhase.Open) return
+        editorVisible.value = false
         animateBlurTo(0)
         phase.value = MenuPhase.Closing
         refreshUi()
@@ -732,6 +770,7 @@ class ToggleOverlayService : Service() {
 
     private fun finishMenuImmediately() {
         if (phase.value == MenuPhase.Closed) return
+        editorVisible.value = false
         removeMenu()
         phase.value = MenuPhase.Closed
         refreshUi()
@@ -757,6 +796,84 @@ class ToggleOverlayService : Service() {
             removeFade()
             pillHost?.alpha = 1f
         }
+    }
+
+    private fun updatePillConfig(transform: (PillConfig) -> PillConfig) {
+        val next = transform(pillConfig).normalized()
+        if (next == pillConfig) return
+        pillConfig = next
+        PillAlertRuntime.config = pillConfig
+        refreshUi()
+        applyPillBlur()
+        scope.launch { runCatching { overlayPrefs.savePillConfig(pillConfig) } }
+    }
+
+    private fun clearHistory() {
+        captureHistory = emptyList()
+        CaptureHistoryBus.entries.value = emptyList()
+        refreshUi()
+        scope.launch { runCatching { overlayPrefs.clearCaptureHistory() } }
+    }
+
+    /** Hentikan bot otomatis saat hitung mundur habis atau target ikan tercapai. */
+    private fun checkAutoStop(now: Long) {
+        if (!BotSettings.running) return
+        val config = pillConfig
+        val activeMs = if (config.timerMode == PillTimerMode.PER_SESSION) {
+            SessionClock.elapsedMs(now)
+        } else {
+            onOffElapsedMs(now, true)
+        }
+        val activeSec = PillFormatting.activeSeconds(activeMs)
+        val timeUp = config.countdownEnabled &&
+            activeSec >= config.countdownMinutes.coerceIn(5, 240) * 60L
+        val targetUp = config.targetEnabled &&
+            Session.fish >= config.targetFish.coerceIn(10, 500)
+        if (!timeUp && !targetUp) return
+        BotSettings.running = false
+        BotSettings.error = null
+        SessionClock.stop(now)
+        PillAlerts.fire(this, config, PillEvent.FINISHED)
+        showMessage(if (timeUp) "Waktu habis" else "Target ikan tercapai")
+        refreshUi()
+        updateAnalysisPause()
+        scheduleFade()
+    }
+
+    private fun applyPillBlur() {
+        val host = pillHost ?: return
+        val params = pillParams ?: return
+        val blurDp = pillConfig.blurDp.coerceIn(0, 24)
+        val canBlur = Build.VERSION.SDK_INT >= OverlayTokens.BLUR_API &&
+            blurSupported() &&
+            blurDp > 0
+        if (canBlur) {
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+            params.setBlurBehindRadius(dp(blurDp))
+        } else {
+            val hadBlur = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND != 0
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+            if (Build.VERSION.SDK_INT >= OverlayTokens.BLUR_API) {
+                if (hadBlur || blurDp == 0) params.setBlurBehindRadius(0)
+            }
+        }
+        runCatching { windowManager.updateViewLayout(host, params) }
+    }
+
+    private fun onOffElapsedMs(now: Long, running: Boolean): Long {
+        if (running) {
+            if (!onOffWasRunning) {
+                onOffStartedAt = now
+                onOffFrozenMs = 0L
+                onOffWasRunning = true
+            }
+            return (now - onOffStartedAt).coerceAtLeast(0L)
+        }
+        if (onOffWasRunning) {
+            onOffFrozenMs = (now - onOffStartedAt).coerceAtLeast(0L)
+            onOffWasRunning = false
+        }
+        return onOffFrozenMs
     }
 
     private fun toggleBot() {
@@ -862,11 +979,13 @@ class ToggleOverlayService : Service() {
             vibratePill()
         }
         lastBagFull = bagFull
+        val now = SystemClock.elapsedRealtime()
         ui.value = OverlayUi(
             botRunning = BotSettings.running,
             captureRunning = CaptureBus.running.value,
             backend = BackendManager.current()?.name?.substringBefore(" ("),
-            elapsedMs = SessionClock.elapsedMs(),
+            elapsedMs = SessionClock.elapsedMs(now),
+            onOffElapsedMs = onOffElapsedMs(now, BotSettings.running),
             features = features,
             delayMs = BotSettings.castDelay.value.toInt().coerceIn(
                 OverlayTokens.DELAY_MIN_MS,
@@ -878,6 +997,10 @@ class ToggleOverlayService : Service() {
             ),
             errorText = BotSettings.error,
             fishCount = Session.fish,
+            casts = Session.casts,
+            bigBiteCount = Session.bigBiteCaught,
+            pillConfig = pillConfig,
+            captureHistory = captureHistory,
             bagFull = bagFull,
             blurSupported = blurSupported(),
             blurNote = blurNote(),
@@ -1117,6 +1240,7 @@ class ToggleOverlayService : Service() {
     }
 
     private fun closeEverything() {
+        editorVisible.value = false
         BotSettings.running = false
         BotSettings.error = null
         SessionClock.stop()
@@ -1126,6 +1250,8 @@ class ToggleOverlayService : Service() {
         removeMessage()
         removeMenu()
         removePill()
+        editorVisible.value = false
+        PillAlertRuntime.config = null
         CaptureBus.analysisPaused.value = false
         CaptureBus.analysisLowPriority.value = false
         stopSelf()

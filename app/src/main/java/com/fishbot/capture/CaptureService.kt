@@ -54,6 +54,13 @@ import com.fishbot.control.SessionClock
 import com.fishbot.control.Session
 import com.fishbot.input.BackendManager
 import com.fishbot.input.InputBackend
+import com.fishbot.overlay.CaptureHistoryBus
+import com.fishbot.overlay.CaptureHistoryEntry
+import com.fishbot.overlay.OverlayPrefs
+import com.fishbot.overlay.PillAlertRuntime
+import com.fishbot.overlay.PillAlertSpecs
+import com.fishbot.overlay.PillAlerts
+import com.fishbot.overlay.PillEvent
 import com.fishbot.ui.release.ReleasePrefs
 import com.fishbot.ui.release.toNormRect
 import com.fishbot.vision.BarReading
@@ -105,6 +112,8 @@ class CaptureService : Service(), CaptureEngine.Listener {
     private val castPlanner = CastPlanner()
     private val castLearningStore by lazy { CastLearningStore(this) }
     private val releasePrefs by lazy { ReleasePrefs(this) }
+    private val overlayPrefs by lazy { OverlayPrefs(this) }
+    private var historyRecorded = false
     @Volatile private var calibratedHoldPoint: NormPoint? = null
     @Volatile private var calibratedButtonRoi: NormRect? = null
     /** [calibratedButtonRoi] sebagai `[left, top, right, bottom]` untuk JNI. */
@@ -256,10 +265,33 @@ class CaptureService : Service(), CaptureEngine.Listener {
             "session STOP elapsedMs=${SessionClock.elapsedMs()} fish=${Session.fish} " +
                 "reason=capture_stop",
         )
+        recordCaptureHistory()
         Session.captureStopped()
         captureSessionStarted = false
         castScope.cancel()
         super.onDestroy()
+    }
+
+    /** Catat satu sesi capture ke riwayat overlay saat capture dihentikan. */
+    private fun recordCaptureHistory() {
+        if (!captureSessionStarted || historyRecorded) return
+        historyRecorded = true
+        val durationSec = (SessionClock.elapsedMs() / 1000L).coerceAtLeast(0L)
+        val fish = Session.fish
+        if (fish == 0 && durationSec < 5L) return
+        val entry = CaptureHistoryEntry(
+            endedAt = System.currentTimeMillis(),
+            durationSec = durationSec,
+            fish = fish,
+            casts = Session.casts,
+            bigBite = Session.bigBiteCaught,
+        )
+        val prefs = overlayPrefs
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching {
+                CaptureHistoryBus.entries.value = prefs.appendCaptureHistory(entry)
+            }
+        }
     }
 
     override fun onFrame(
@@ -674,6 +706,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
         countedSessionStage = null
         lastNonOrange = null
         if (firstStart) {
+            historyRecorded = false
             Session.captureStarted()
             SessionClock.reset()
             if (BotSettings.running) {
@@ -698,7 +731,11 @@ class CaptureService : Service(), CaptureEngine.Listener {
         Log.e(TAG, "capture error: $message")
         mainHandler.post {
             CaptureBus.message.value = "capture error: $message"
+            if (!BotSettings.running) {
+                PillAlerts.fireEvent(applicationContext, PillEvent.CAPTURE_ERROR)
+            }
             CaptureBus.running.value = false
+            recordCaptureHistory()
             Session.captureStopped()
             stopSelf()
         }
@@ -882,6 +919,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
         BotSettings.error = null
         SessionClock.stop(SystemClock.elapsedRealtime())
         Session.onBagFull()
+        PillAlerts.fireEvent(applicationContext, PillEvent.BAG_FULL)
         lastBagRecheckMs = SystemClock.elapsedRealtime()
         // Overlay compares against elapsedRealtime(); keep the same clock.
         BotSettings.bagAlertUntil = SystemClock.elapsedRealtime() + 10_000
@@ -1003,6 +1041,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
     }
 
     private fun beginCast(now: Long, tsMs: Long, holding: Boolean = true) {
+        if (!castActive) Session.cast()
         castActive = true
         castHoldDown = BotSettings.castMode == CastMode.HOLD
         castStartedAt = now
@@ -1367,6 +1406,16 @@ class CaptureService : Service(), CaptureEngine.Listener {
     private fun alertBigBiteOnce(features: AutoFeatures) {
         if (bigBiteAlerted) return
         bigBiteAlerted = true
+        val config = PillAlertRuntime.config
+        if (config != null) {
+            val alert = config.event(PillEvent.BIG_BITE)
+            val spec = PillAlertSpecs.of(PillEvent.BIG_BITE)
+            if (alert.vibrate && features.bigBiteVibrate) {
+                PillAlerts.vibrate(this, spec.vibratePattern)
+            }
+            if (alert.sound) PillAlerts.tone(spec.toneHz)
+            return
+        }
         if (!features.bigBiteVibrate) return
         vibrateBigBite(features.bigBiteVibrateMs)
     }

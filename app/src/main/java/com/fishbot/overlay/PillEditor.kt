@@ -1,0 +1,1182 @@
+package com.fishbot.overlay
+
+import android.os.SystemClock
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.fishbot.R
+import com.fishbot.design.FishTokens
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+private enum class EditorTab(val label: String, val icon: Int) {
+    ISI("Isi", R.drawable.ic_grid4),
+    TIMER("Timer", R.drawable.ic_hist),
+    STATISTIK("Statistik", R.drawable.ic_fish),
+    BENTUK("Bentuk", R.drawable.ic_pill),
+    TAMPILAN("Tampilan", R.drawable.ic_sun),
+}
+
+private enum class PreviewMode(val label: String) {
+    OFF("Mati"),
+    RUN("Jalan"),
+    ERROR("Error"),
+    FULL("Tas penuh"),
+}
+
+@Composable
+fun PillEditor(
+    initial: PillConfig,
+    pillSize: PillSize,
+    presets: List<PillPreset>,
+    onConfigChange: (PillConfig) -> Unit,
+    onClose: () -> Unit,
+) {
+    val palette = LocalOverlayPalette.current
+    var history by remember { mutableStateOf(PillEditHistory(initial.normalized())) }
+    var tab by remember { mutableStateOf(EditorTab.ISI) }
+    var previewMode by remember { mutableStateOf(PreviewMode.RUN) }
+
+    fun applyChange(next: PillConfig, coalesce: Boolean) {
+        val normalized = next.normalized()
+        val now = SystemClock.uptimeMillis()
+        val updated = history.change(normalized, coalesce, now)
+        if (updated != history) {
+            history = updated
+            onConfigChange(updated.current)
+        }
+    }
+
+    fun undo() {
+        val updated = history.undo(SystemClock.uptimeMillis())
+        if (updated != history) {
+            history = updated
+            onConfigChange(updated.current)
+        }
+    }
+
+    fun redo() {
+        val updated = history.redo(SystemClock.uptimeMillis())
+        if (updated != history) {
+            history = updated
+            onConfigChange(updated.current)
+        }
+    }
+
+    fun resetEditor() {
+        applyChange(PillConfig(), coalesce = false)
+    }
+
+    val body: @Composable (Modifier) -> Unit = { modifier ->
+        EditorContent(
+            modifier = modifier,
+            config = history.current,
+            canUndo = history.canUndo,
+            canRedo = history.canRedo,
+            pillSize = pillSize,
+            tab = tab,
+            previewMode = previewMode,
+            presets = presets,
+            onTab = { tab = it },
+            onPreviewMode = { previewMode = it },
+            onChange = { next, coalesce -> applyChange(next, coalesce) },
+            onUndo = { undo() },
+            onRedo = { redo() },
+            onReset = { resetEditor() },
+            onPreset = { preset ->
+                applyChange(preset.applyTo(history.current), coalesce = false)
+            },
+            onClose = onClose,
+        )
+    }
+
+    val consume = remember { MutableInteractionSource() }
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .background(EditorBackdrop)
+            .clickable(
+                interactionSource = consume,
+                indication = null,
+                onClick = {},
+            ),
+    ) {
+        val portrait = maxWidth < maxHeight
+        if (!portrait) {
+            body(Modifier.fillMaxSize())
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                body(
+                    Modifier
+                        .requiredSize(maxHeight, maxWidth)
+                        .graphicsLayer { rotationZ = 90f },
+                )
+            }
+        }
+    }
+}
+
+private val EditorBackdrop = Brush.verticalGradient(
+    listOf(Color(0xFF2F94C0), Color(0xFF1F6F96)),
+)
+
+@Composable
+private fun EditorContent(
+    modifier: Modifier,
+    config: PillConfig,
+    canUndo: Boolean,
+    canRedo: Boolean,
+    pillSize: PillSize,
+    tab: EditorTab,
+    previewMode: PreviewMode,
+    presets: List<PillPreset>,
+    onTab: (EditorTab) -> Unit,
+    onPreviewMode: (PreviewMode) -> Unit,
+    onChange: (PillConfig, Boolean) -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onReset: () -> Unit,
+    onPreset: (PillPreset) -> Unit,
+    onClose: () -> Unit,
+) {
+    val palette = LocalOverlayPalette.current
+    val consumeInteraction = remember { MutableInteractionSource() }
+    BoxWithConstraints(
+        modifier
+            .background(EditorBackdrop)
+            .clickable(
+                interactionSource = consumeInteraction,
+                indication = null,
+                onClick = {},
+            ),
+    ) {
+        val leftWidth = (maxWidth * 0.23f).coerceIn(158.dp, 216.dp)
+        val rightWidth = (maxWidth * 0.32f).coerceIn(190.dp, 340.dp)
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            EditorHeader(
+                canUndo = canUndo,
+                canRedo = canRedo,
+                onBack = onClose,
+                onUndo = onUndo,
+                onRedo = onRedo,
+                onReset = onReset,
+            )
+            Row(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                EditorTabList(
+                    selected = tab,
+                    onSelect = onTab,
+                    modifier = Modifier
+                        .width(leftWidth)
+                        .fillMaxHeight(),
+                )
+                EditorPreview(
+                    config = config,
+                    pillSize = pillSize,
+                    mode = previewMode,
+                    onMode = onPreviewMode,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                )
+                EditorSettings(
+                    config = config,
+                    tab = tab,
+                    onChange = onChange,
+                    modifier = Modifier
+                        .width(rightWidth)
+                        .fillMaxHeight(),
+                )
+            }
+            EditorPresetStrip(
+                presets = presets,
+                onPreset = onPreset,
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditorHeader(
+    canUndo: Boolean,
+    canRedo: Boolean,
+    onBack: () -> Unit,
+    onUndo: () -> Unit,
+    onRedo: () -> Unit,
+    onReset: () -> Unit,
+) {
+    val palette = LocalOverlayPalette.current
+    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.surface2, shape)
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+            .padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        EditorIconButton(
+            icon = R.drawable.ic_arrow_left,
+            description = "Kembali",
+            enabled = true,
+            onClick = onBack,
+        )
+        Text(
+            "Editor pil",
+            color = palette.onSurface,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.padding(start = 4.dp),
+        )
+        Spacer(Modifier.weight(1f))
+        EditorIconButton(
+            icon = R.drawable.ic_undo,
+            description = "Urungkan",
+            enabled = canUndo,
+            onClick = onUndo,
+        )
+        EditorIconButton(
+            icon = R.drawable.ic_redo,
+            description = "Ulangi",
+            enabled = canRedo,
+            onClick = onRedo,
+        )
+        EditorIconButton(
+            icon = R.drawable.ic_reset,
+            description = "Atur ulang editor",
+            enabled = true,
+            onClick = onReset,
+        )
+    }
+}
+
+@Composable
+private fun EditorIconButton(
+    icon: Int,
+    description: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val palette = LocalOverlayPalette.current
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        Modifier
+            .size(OverlayTokens.TOUCH_TARGET_DP.dp)
+            .graphicsLayer { alpha = if (enabled) 1f else OverlayTokens.DISABLED_ALPHA }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(palette.outline, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(icon),
+                contentDescription = null,
+                tint = palette.onSurface,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun EditorTabList(
+    selected: EditorTab,
+    onSelect: (EditorTab) -> Unit,
+    modifier: Modifier,
+) {
+    val palette = LocalOverlayPalette.current
+    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(palette.surface2, shape)
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+            .verticalScroll(rememberScrollState())
+            .padding(4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        EditorTab.entries.forEach { entry ->
+            val active = entry == selected
+            val interaction = remember(entry) { MutableInteractionSource() }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = OverlayTokens.TOUCH_TARGET_DP.dp)
+                    .clip(RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp))
+                    .background(
+                        if (active) palette.outline else Color.Transparent,
+                        RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp),
+                    )
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Tab,
+                        onClick = { onSelect(entry) },
+                    )
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    painter = painterResource(entry.icon),
+                    contentDescription = null,
+                    tint = if (active) palette.onSurface else palette.onSurface2,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    entry.label,
+                    color = if (active) palette.onSurface else palette.onSurface2,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorPreview(
+    config: PillConfig,
+    pillSize: PillSize,
+    mode: PreviewMode,
+    onMode: (PreviewMode) -> Unit,
+    modifier: Modifier,
+) {
+    val palette = LocalOverlayPalette.current
+    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    val live = mode != PreviewMode.OFF
+    val previewState = PillRenderState(
+        running = mode == PreviewMode.RUN,
+        bagFull = mode == PreviewMode.FULL,
+        errorText = if (mode == PreviewMode.ERROR) "Capture terputus" else null,
+        stageLabel = "Menunggu",
+        activeMs = if (live) 3_725_000L else 0L,
+        fish = 24,
+        casts = 31,
+        bigBite = 3,
+        menuOpen = false,
+        config = config,
+        size = pillSize,
+    )
+    Column(
+        modifier
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(FishTokens.PreviewTop, FishTokens.PreviewBottom),
+                ),
+                shape,
+            )
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape),
+    ) {
+        Box(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(start = 8.dp, end = 8.dp, top = 8.dp),
+        ) {
+            AutoScaledPill(previewState = previewState)
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            PreviewModeBar(mode = mode, onMode = onMode)
+        }
+    }
+}
+
+@Composable
+private fun AutoScaledPill(
+    previewState: PillRenderState,
+    modifier: Modifier = Modifier,
+) {
+    SubcomposeLayout(modifier.fillMaxSize()) { constraints ->
+        val placeables = subcompose("preview-pill") {
+            PillView(
+                state = previewState,
+                onToggleBot = {},
+                onOpenMenu = {},
+            )
+        }
+        val placeable = placeables.first().measure(Constraints())
+        val maxW = constraints.maxWidth.coerceAtLeast(1)
+        val maxH = constraints.maxHeight.coerceAtLeast(1)
+        val pillW = placeable.width.coerceAtLeast(1)
+        val pillH = placeable.height.coerceAtLeast(1)
+        val scale = min(1f, min(maxW.toFloat() / pillW, maxH.toFloat() / pillH))
+        val scaledW = (pillW * scale).roundToInt()
+        layout(maxW, maxH) {
+            placeable.placeWithLayer((maxW - scaledW) / 2, 0) {
+                scaleX = scale
+                scaleY = scale
+                transformOrigin = TransformOrigin(0f, 0f)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewModeBar(
+    mode: PreviewMode,
+    onMode: (PreviewMode) -> Unit,
+) {
+    val palette = LocalOverlayPalette.current
+    val container = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    Row(
+        Modifier
+            .clip(container)
+            .background(palette.surface, container)
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, container)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        PreviewMode.entries.forEach { item ->
+            val active = item == mode
+            val shape = RoundedCornerShape(OverlayTokens.SEG_ITEM_RADIUS_DP.dp)
+            val interaction = remember(item) { MutableInteractionSource() }
+            Box(
+                Modifier
+                    .heightIn(min = OverlayTokens.TOUCH_TARGET_DP.dp)
+                    .clip(shape)
+                    .background(
+                        if (active) {
+                            Brush.verticalGradient(
+                                listOf(FishTokens.Accent, FishTokens.AccentDeep),
+                            )
+                        } else {
+                            SolidColor(Color.Transparent)
+                        },
+                        shape,
+                    )
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Tab,
+                        onClick = { onMode(item) },
+                    )
+                    .padding(horizontal = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    item.label,
+                    color = if (active) FishTokens.OnAccent else palette.onSurface,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorSettings(
+    config: PillConfig,
+    tab: EditorTab,
+    onChange: (PillConfig, Boolean) -> Unit,
+    modifier: Modifier,
+) {
+    val palette = LocalOverlayPalette.current
+    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(palette.surface, shape)
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+            .verticalScroll(rememberScrollState())
+            .padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        when (tab) {
+            EditorTab.ISI -> ContentSection(config, onChange)
+            EditorTab.TIMER -> TimerSection(config, onChange)
+            EditorTab.STATISTIK -> StatSection(config, onChange)
+            EditorTab.BENTUK -> ShapeSection(config, onChange)
+            EditorTab.TAMPILAN -> AppearanceSection(config, onChange)
+        }
+    }
+}
+
+@Composable
+private fun ContentSection(
+    config: PillConfig,
+    onChange: (PillConfig, Boolean) -> Unit,
+) {
+    EditorCaption("URUTAN DAN ISI")
+    config.order.forEachIndexed { index, slot ->
+        val title = when (slot) {
+            PillSlot.BOT -> "Tombol bot"
+            PillSlot.INFO -> "Timer dan tahap"
+            PillSlot.STAT -> "Statistik"
+            PillSlot.MENU -> "Tombol menu"
+        }
+        val detail = when (slot) {
+            PillSlot.BOT -> "Mulai dan hentikan bot"
+            PillSlot.INFO -> "Waktu dan status bot"
+            PillSlot.STAT -> "Hitungan sesi capture"
+            PillSlot.MENU -> "Selalu tampil"
+        }
+        OrderRow(
+            title = title,
+            detail = detail,
+            canMoveUp = index > 0,
+            canMoveDown = index < config.order.lastIndex,
+            onMoveUp = { onChange(config.movedSlot(index, -1), false) },
+            onMoveDown = { onChange(config.movedSlot(index, 1), false) },
+            showSwitch = slot == PillSlot.BOT || slot == PillSlot.STAT,
+            switchChecked = when (slot) {
+                PillSlot.BOT -> config.showBot
+                PillSlot.STAT -> config.showStats
+                else -> false
+            },
+            onSwitch = { value ->
+                when (slot) {
+                    PillSlot.BOT -> onChange(config.copy(showBot = value), false)
+                    PillSlot.STAT -> onChange(config.copy(showStats = value), false)
+                    else -> Unit
+                }
+            },
+        )
+    }
+    EditorNote("Tombol menu selalu tampil di pil. Atur urutan dengan tombol naik dan turun.")
+}
+
+@Composable
+private fun OrderRow(
+    title: String,
+    detail: String,
+    canMoveUp: Boolean,
+    canMoveDown: Boolean,
+    onMoveUp: () -> Unit,
+    onMoveDown: () -> Unit,
+    showSwitch: Boolean,
+    switchChecked: Boolean,
+    onSwitch: (Boolean) -> Unit,
+) {
+    val palette = LocalOverlayPalette.current
+    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.surface2, shape)
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+            .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 4.dp),
+    ) {
+        Text(
+            title,
+            color = palette.onSurface,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.ExtraBold,
+        )
+        Text(
+            detail,
+            color = palette.onSurface2,
+            fontSize = 11.sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            EditorIconButton(
+                icon = R.drawable.ic_up,
+                description = "Naikkan $title",
+                enabled = canMoveUp,
+                onClick = onMoveUp,
+            )
+            EditorIconButton(
+                icon = R.drawable.ic_dn,
+                description = "Turunkan $title",
+                enabled = canMoveDown,
+                onClick = onMoveDown,
+            )
+            Spacer(Modifier.weight(1f))
+            if (showSwitch) {
+                FishSwitch(
+                    checked = switchChecked,
+                    onCheckedChange = onSwitch,
+                    description = title,
+                )
+            } else {
+                Spacer(Modifier.width(OverlayTokens.SWITCH_TOUCH_WIDTH_DP.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun TimerSection(
+    config: PillConfig,
+    onChange: (PillConfig, Boolean) -> Unit,
+) {
+    EditorCaption("TIMER")
+    SettingRow(
+        label = "Tampilkan timer",
+        detail = null,
+    ) {
+        FishSwitch(
+            checked = config.showTimer,
+            onCheckedChange = { onChange(config.copy(showTimer = it), false) },
+            description = "Tampilkan timer",
+        )
+    }
+    SettingRow(
+        label = "Tampilkan tahap bot",
+        detail = "Teks tahap di bawah timer",
+    ) {
+        FishSwitch(
+            checked = config.showStage,
+            onCheckedChange = { onChange(config.copy(showStage = it), false) },
+            description = "Tampilkan tahap bot",
+        )
+    }
+    EditorCaption("HITUNG TIMER")
+    EditorSegmented(
+        options = listOf("Per on/off", "Per sesi"),
+        selectedIndex = config.timerMode.ordinal,
+        onSelect = { onChange(config.copy(timerMode = PillTimerMode.entries[it]), false) },
+    )
+    EditorNote(
+        if (config.timerMode == PillTimerMode.PER_SESSION) {
+            "Waktu jalan bot dijumlahkan selama sesi capture. Reset saat capture berhenti."
+        } else {
+            "Timer mulai dari 0 setiap bot dinyalakan."
+        },
+    )
+    EditorCaption("FORMAT TIMER")
+    EditorSegmented(
+        options = listOf("0:00:00", "00:00", "1j 05m 09d"),
+        selectedIndex = config.timerFormat.ordinal,
+        onSelect = { onChange(config.copy(timerFormat = PillTimerFormat.entries[it]), false) },
+    )
+}
+
+@Composable
+private fun StatSection(
+    config: PillConfig,
+    onChange: (PillConfig, Boolean) -> Unit,
+) {
+    EditorCaption("CHIP STATISTIK")
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        StatToggle(
+            label = "Ikan",
+            checked = config.statFish,
+            onChange = { onChange(config.copy(statFish = it), false) },
+            modifier = Modifier.weight(1f),
+        )
+        StatToggle(
+            label = "Lemparan",
+            checked = config.statCast,
+            onChange = { onChange(config.copy(statCast = it), false) },
+            modifier = Modifier.weight(1f),
+        )
+    }
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        StatToggle(
+            label = "Big bite",
+            checked = config.statBigBite,
+            onChange = { onChange(config.copy(statBigBite = it), false) },
+            modifier = Modifier.weight(1f),
+        )
+        StatToggle(
+            label = "Ikan/jam",
+            checked = config.statRate,
+            onChange = { onChange(config.copy(statRate = it), false) },
+            modifier = Modifier.weight(1f),
+        )
+    }
+    EditorNote("Chip statistik tampil saat bot jalan, error, atau tas penuh.")
+}
+
+@Composable
+private fun StatToggle(
+    label: String,
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    modifier: Modifier,
+) {
+    ToggleChip(
+        label = label,
+        checked = checked,
+        onCheckedChange = onChange,
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun ShapeSection(
+    config: PillConfig,
+    onChange: (PillConfig, Boolean) -> Unit,
+) {
+    EditorCaption("BENTUK PIL")
+    EditorSliderRow(
+        label = "Lengkung pil",
+        value = config.pillRadius,
+        min = 0,
+        max = 100,
+        step = 5,
+        display = "${config.pillRadius}%",
+        onChange = { onChange(config.copy(pillRadius = it), true) },
+    )
+    EditorSliderRow(
+        label = "Lengkung tombol",
+        value = config.buttonRadius,
+        min = 0,
+        max = 100,
+        step = 5,
+        display = "${config.buttonRadius}%",
+        onChange = { onChange(config.copy(buttonRadius = it), true) },
+    )
+    EditorNote("Lengkung 100% membuat pil dan tombol bulat penuh.")
+}
+
+@Composable
+private fun AppearanceSection(
+    config: PillConfig,
+    onChange: (PillConfig, Boolean) -> Unit,
+) {
+    EditorCaption("TAMPILAN")
+    EditorSliderRow(
+        label = "Opacity pil",
+        value = config.opacity,
+        min = 30,
+        max = 100,
+        step = 5,
+        display = "${config.opacity}%",
+        onChange = { onChange(config.copy(opacity = it), true) },
+    )
+    EditorSliderRow(
+        label = "Ukuran font pil",
+        value = config.fontScale,
+        min = 70,
+        max = 140,
+        step = 5,
+        display = "${config.fontScale}%",
+        onChange = { onChange(config.copy(fontScale = it), true) },
+    )
+    EditorNullableSliderRow(
+        label = "Bayangan",
+        value = config.shadow,
+        defaultValue = 100,
+        min = 0,
+        max = 100,
+        step = 5,
+        unit = "%",
+        onChange = { value -> onChange(config.copy(shadow = value), true) },
+    )
+    EditorNullableSliderRow(
+        label = "Garis tepi",
+        value = config.borderDp,
+        defaultValue = 3,
+        min = 0,
+        max = 6,
+        step = 1,
+        unit = "dp",
+        onChange = { value -> onChange(config.copy(borderDp = value), true) },
+    )
+    EditorSliderRow(
+        label = "Blur kaca",
+        value = config.blurDp,
+        min = 0,
+        max = 24,
+        step = 1,
+        display = "${config.blurDp} dp",
+        onChange = { onChange(config.copy(blurDp = it), true) },
+    )
+    SettingRow(
+        label = "Pil vertikal",
+        detail = "Isi tersusun ke bawah",
+    ) {
+        FishSwitch(
+            checked = config.vertical,
+            onCheckedChange = { onChange(config.copy(vertical = it), false) },
+            description = "Pil vertikal",
+        )
+    }
+    EditorNote("Otomatis, getar, dan bunyi diatur di halaman Fitur.")
+}
+
+@Composable
+private fun EditorCaption(text: String) {
+    val palette = LocalOverlayPalette.current
+    Text(
+        text,
+        color = palette.onSurface2,
+        fontSize = OverlayTokens.SECTION_CAPTION_SP.sp,
+        fontWeight = FontWeight.ExtraBold,
+        letterSpacing = 0.8.sp,
+        modifier = Modifier.padding(start = 4.dp, top = 2.dp),
+    )
+}
+
+@Composable
+private fun EditorNote(text: String) {
+    val palette = LocalOverlayPalette.current
+    Text(
+        text,
+        color = palette.onSurface2,
+        fontSize = 11.5.sp,
+        lineHeight = 16.sp,
+        modifier = Modifier.padding(horizontal = 4.dp),
+    )
+}
+
+@Composable
+private fun EditorSegmented(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val palette = LocalOverlayPalette.current
+    val container = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    val longLabels = options.any { it.length > 6 }
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(container)
+            .background(palette.surface2, container)
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, container)
+            .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        options.forEachIndexed { index, label ->
+            val selected = index == selectedIndex
+            val shape = RoundedCornerShape(OverlayTokens.SEG_ITEM_RADIUS_DP.dp)
+            val interaction = remember(label) { MutableInteractionSource() }
+            Box(
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = OverlayTokens.TOUCH_TARGET_DP.dp)
+                    .clip(shape)
+                    .background(
+                        if (selected) {
+                            Brush.verticalGradient(
+                                listOf(FishTokens.Accent, FishTokens.AccentDeep),
+                            )
+                        } else {
+                            SolidColor(Color.Transparent)
+                        },
+                        shape,
+                    )
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Tab,
+                        onClick = { onSelect(index) },
+                    )
+                    .padding(horizontal = 2.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    label,
+                    color = if (selected) FishTokens.OnAccent else palette.onSurface,
+                    fontSize = if (longLabels) 10.5.sp else 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditorSliderRow(
+    label: String,
+    value: Int,
+    min: Int,
+    max: Int,
+    step: Int,
+    display: String,
+    enabled: Boolean = true,
+    onChange: (Int) -> Unit,
+) {
+    val palette = LocalOverlayPalette.current
+    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.surface2, shape)
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label,
+                color = if (enabled) palette.onSurface else palette.onSurface2,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.weight(1f),
+            )
+            ValueChip(
+                text = display,
+                modifier = Modifier.graphicsLayer {
+                    alpha = if (enabled) 1f else OverlayTokens.DISABLED_ALPHA
+                },
+            )
+        }
+        Spacer(Modifier.height(OverlayTokens.SLIDER_LABEL_GAP_DP.dp))
+        FishSlider(
+            value = value,
+            onValueChange = onChange,
+            enabled = enabled,
+            min = min,
+            max = max,
+            step = step,
+            description = label,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun EditorNullableSliderRow(
+    label: String,
+    value: Int?,
+    defaultValue: Int,
+    min: Int,
+    max: Int,
+    step: Int,
+    unit: String,
+    onChange: (Int?) -> Unit,
+) {
+    val palette = LocalOverlayPalette.current
+    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    val shown = value ?: defaultValue
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.surface2, shape)
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                label,
+                color = palette.onSurface,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.ExtraBold,
+                modifier = Modifier.weight(1f),
+            )
+            if (value != null) {
+                ThemeDefaultButton(onClick = { onChange(null) })
+            }
+            ValueChip(if (value == null) "Tema" else "$value$unit")
+        }
+        Spacer(Modifier.height(OverlayTokens.SLIDER_LABEL_GAP_DP.dp))
+        FishSlider(
+            value = shown,
+            onValueChange = { onChange(it) },
+            min = min,
+            max = max,
+            step = step,
+            description = label,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            if (value == null) "Ikut tema" else "Aktif",
+            color = palette.onSurface2,
+            fontSize = 10.5.sp,
+        )
+    }
+}
+
+@Composable
+private fun ThemeDefaultButton(onClick: () -> Unit) {
+    val palette = LocalOverlayPalette.current
+    val interaction = remember { MutableInteractionSource() }
+    Box(
+        Modifier
+            .size(OverlayTokens.TOUCH_TARGET_DP.dp)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = "Ikut tema" },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "Tema",
+            color = palette.onSurface,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(99.dp))
+                .background(palette.surface, RoundedCornerShape(99.dp))
+                .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, RoundedCornerShape(99.dp))
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+        )
+    }
+}
+
+@Composable
+private fun EditorPresetStrip(
+    presets: List<PillPreset>,
+    onPreset: (PillPreset) -> Unit,
+) {
+    val palette = LocalOverlayPalette.current
+    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(palette.surface2, shape)
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Preset",
+            color = palette.onSurface2,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.ExtraBold,
+        )
+        Spacer(Modifier.width(8.dp))
+        Row(
+            Modifier
+                .weight(1f)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (presets.isEmpty()) {
+                Text(
+                    "Preset belum tersedia",
+                    color = palette.onSurface2,
+                    fontSize = 12.sp,
+                )
+            } else {
+                presets.forEach { preset ->
+                    val itemShape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+                    val interaction = remember(preset.name) { MutableInteractionSource() }
+                    Row(
+                        Modifier
+                            .heightIn(min = OverlayTokens.TOUCH_TARGET_DP.dp)
+                            .clip(itemShape)
+                            .background(palette.surface, itemShape)
+                            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, itemShape)
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = { onPreset(preset) },
+                            )
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            painter = painterResource(preset.icon),
+                            contentDescription = null,
+                            tint = palette.onSurface,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            preset.name,
+                            color = palette.onSurface,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

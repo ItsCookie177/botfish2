@@ -63,10 +63,13 @@ class SessionStateTest {
         s.minigameStarted()
         s.caughtFish()
         s.bigBiteCaught()
+        s.cast()
+        s.cast()
         assertEquals(1, s.fish)
         assertEquals(2, s.minigameAttempts)
         assertEquals(1, s.minigameWins)
         assertEquals(1, s.bigBiteCaught)
+        assertEquals(2, s.casts)
 
         // Bot stop/start tidak mereset telemetri; capture berhenti yang reset.
         s.onBotStarted()
@@ -78,12 +81,14 @@ class SessionStateTest {
         assertEquals(0, s.minigameAttempts)
         assertEquals(0, s.minigameWins)
         assertEquals(0, s.bigBiteCaught)
+        assertEquals(0, s.casts)
 
         s.captureStarted()
         assertEquals(0, s.fish)
         assertEquals(0, s.minigameAttempts)
         assertEquals(0, s.minigameWins)
         assertEquals(0, s.bigBiteCaught)
+        assertEquals(0, s.casts)
     }
 
     @Test

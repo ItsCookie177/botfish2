@@ -79,6 +79,9 @@ import com.fishbot.control.FishingMode
 import com.fishbot.design.FishTokens
 import com.fishbot.design.PanelColor
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -93,6 +96,7 @@ private enum class MenuPage(
     FITUR("Fitur", "Delay, mode, dan big bite", R.drawable.ic_nav_fitur),
     PENGATURAN("Pengaturan", "Panel dan pil", R.drawable.ic_settings),
     INFO("Info", "Versi dan penutupan overlay", R.drawable.ic_nav_tentang),
+    RIWAYAT("Riwayat", "Sesi capture sebelumnya", R.drawable.ic_nav_riwayat),
 }
 
 /** Indeks pencarian: nama pengaturan dan tujuan halaman/tab-nya. */
@@ -113,6 +117,9 @@ private val SearchIndex = listOf(
     SearchEntry("Big bite auto tap", MenuPage.FITUR),
     SearchEntry("Getar big bite", MenuPage.FITUR),
     SearchEntry("Lama getar", MenuPage.FITUR),
+    SearchEntry("Hitung mundur", MenuPage.FITUR),
+    SearchEntry("Target ikan", MenuPage.FITUR),
+    SearchEntry("Getar dan bunyi", MenuPage.FITUR),
     SearchEntry("Animasi", MenuPage.PENGATURAN, 0),
     SearchEntry("Getar", MenuPage.PENGATURAN, 0),
     SearchEntry("Blur latar", MenuPage.PENGATURAN, 0),
@@ -126,8 +133,13 @@ private val SearchIndex = listOf(
     SearchEntry("Tema", MenuPage.PENGATURAN, 1),
     SearchEntry("Ukuran pil", MenuPage.PENGATURAN, 1),
     SearchEntry("Tampil di pil", MenuPage.PENGATURAN, 1),
+    SearchEntry("Editor lanjutan", MenuPage.PENGATURAN, 1),
+    SearchEntry("Urutan isi pil", MenuPage.PENGATURAN, 1),
+    SearchEntry("Format timer", MenuPage.PENGATURAN, 1),
+    SearchEntry("Statistik pil", MenuPage.PENGATURAN, 1),
     SearchEntry("Pudar saat diam", MenuPage.PENGATURAN, 1),
     SearchEntry("Versi", MenuPage.INFO),
+    SearchEntry("Riwayat sesi", MenuPage.RIWAYAT),
     SearchEntry("Tutup overlay", MenuPage.INFO),
 )
 
@@ -157,6 +169,11 @@ fun OverlayMenu(
     onBigBiteAutoTap: (Boolean) -> Unit,
     onBigBiteVibrate: (Boolean) -> Unit,
     onBigBiteVibrateMs: (Int) -> Unit,
+    onPillConfig: (PillConfig) -> Unit,
+    editorOpen: Boolean,
+    onOpenEditor: () -> Unit,
+    onCloseEditor: () -> Unit,
+    onClearHistory: () -> Unit,
     onCloseOverlay: () -> Unit,
 ) {
     val motion = LocalOverlayMotion.current
@@ -236,6 +253,15 @@ fun OverlayMenu(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
+        if (editorOpen) {
+            PillEditor(
+                initial = ui.pillConfig,
+                pillSize = ui.settings.pillSize,
+                presets = PillPresets.all,
+                onConfigChange = onPillConfig,
+                onClose = onCloseEditor,
+            )
+        } else {
         val screenWidthDp = maxWidth.value
         val screenHeightDp = maxHeight.value
         val panelWidth = OverlayMetrics.panelWidthDp(screenWidthDp, panel.widthDp.toFloat()).dp
@@ -356,6 +382,7 @@ fun OverlayMenu(
                                                 bigBiteAutoTap = ui.features.bigBiteAutoTap,
                                                 bigBiteVibrate = ui.features.bigBiteVibrate,
                                                 bigBiteVibrateMs = ui.features.bigBiteVibrateMs,
+                                                pillConfig = ui.pillConfig,
                                                 modeMenuOpen = modeMenuOpen,
                                                 onModeAnchor = { modeMenuAnchor = it },
                                                 onModeMenuOpen = { modeMenuOpen = it },
@@ -364,6 +391,7 @@ fun OverlayMenu(
                                                 onBigBiteAutoTap = onBigBiteAutoTap,
                                                 onBigBiteVibrate = onBigBiteVibrate,
                                                 onBigBiteVibrateMs = onBigBiteVibrateMs,
+                                                onPillConfig = onPillConfig,
                                             )
                                             MenuPage.PENGATURAN -> SettingsPage(
                                                 ui = ui,
@@ -385,10 +413,15 @@ fun OverlayMenu(
                                                 onShowStats = onShowStats,
                                                 onShowBot = onShowBot,
                                                 onFadeIdle = onFadeIdle,
+                                                onOpenEditor = onOpenEditor,
                                             )
                                             MenuPage.INFO -> InfoPage(
                                                 version = ui.versionName,
                                                 onCloseOverlay = { showCloseDialog = true },
+                                            )
+                                            MenuPage.RIWAYAT -> HistoryPage(
+                                                entries = ui.captureHistory,
+                                                onClear = onClearHistory,
                                             )
                                         }
                                     }
@@ -452,6 +485,7 @@ fun OverlayMenu(
                     onCloseOverlay()
                 },
             )
+        }
         }
     }
 }
@@ -954,6 +988,7 @@ private fun FeaturePage(
     bigBiteAutoTap: Boolean,
     bigBiteVibrate: Boolean,
     bigBiteVibrateMs: Int,
+    pillConfig: PillConfig,
     modeMenuOpen: Boolean,
     onModeAnchor: (Rect) -> Unit,
     onModeMenuOpen: (Boolean) -> Unit,
@@ -962,6 +997,7 @@ private fun FeaturePage(
     onBigBiteAutoTap: (Boolean) -> Unit,
     onBigBiteVibrate: (Boolean) -> Unit,
     onBigBiteVibrateMs: (Int) -> Unit,
+    onPillConfig: (PillConfig) -> Unit,
 ) {
     val palette = LocalOverlayPalette.current
     val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
@@ -1118,6 +1154,8 @@ private fun FeaturePage(
                 lineHeight = 15.sp,
             )
         }
+        PillAutoControls(config = pillConfig, onChange = onPillConfig)
+        PillAlertControls(config = pillConfig, onChange = onPillConfig)
     }
 }
 
@@ -1336,6 +1374,7 @@ private fun SettingsPage(
     onShowStats: (Boolean) -> Unit,
     onShowBot: (Boolean) -> Unit,
     onFadeIdle: (Boolean) -> Unit,
+    onOpenEditor: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         when (sub) {
@@ -1352,12 +1391,14 @@ private fun SettingsPage(
             )
             else -> PillSettings(
                 settings = ui.settings,
+                config = ui.pillConfig,
                 onTheme = onTheme,
                 onPillSize = onPillSize,
                 onShowTimer = onShowTimer,
                 onShowStats = onShowStats,
                 onShowBot = onShowBot,
                 onFadeIdle = onFadeIdle,
+                onOpenEditor = onOpenEditor,
             )
         }
     }
@@ -1520,12 +1561,14 @@ private fun ThemeCard(
 @Composable
 private fun PillSettings(
     settings: OverlaySettings,
+    config: PillConfig,
     onTheme: (OverlayThemeName) -> Unit,
     onPillSize: (PillSize) -> Unit,
     onShowTimer: (Boolean) -> Unit,
     onShowStats: (Boolean) -> Unit,
     onShowBot: (Boolean) -> Unit,
     onFadeIdle: (Boolean) -> Unit,
+    onOpenEditor: () -> Unit,
 ) {
     val palette = LocalOverlayPalette.current
     // Label di atas, segmen selebar isinya di bawah: baris sempit tidak memotong teks.
@@ -1568,12 +1611,170 @@ private fun PillSettings(
         modifier = Modifier.padding(start = 4.dp, top = 2.dp),
     )
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        ToggleChip("Timer", settings.showTimer, onShowTimer)
-        ToggleChip("Statistik", settings.showStats, onShowStats)
+        ToggleChip("Timer", config.showTimer, onShowTimer)
+        ToggleChip("Statistik", config.showStats, onShowStats)
     }
-    ToggleChip("Tombol bot", settings.showBotButton, onShowBot)
+    ToggleChip("Tombol bot", config.showBot, onShowBot)
+    EditorEntryRow(onClick = onOpenEditor)
     SettingRow("Pudar saat diam", "Memudar setelah 3 detik") {
         FishSwitch(settings.fadeIdle, onFadeIdle, description = "Pudar saat diam")
+    }
+}
+
+@Composable
+private fun EditorEntryRow(onClick: () -> Unit) {
+    val palette = LocalOverlayPalette.current
+    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = OverlayTokens.SETTING_ROW_MIN_DP.dp)
+            .clip(shape)
+            .background(palette.surface2, shape)
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = "Editor lanjutan" }
+            .padding(start = 12.dp, end = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Editor lanjutan",
+                color = palette.onSurface,
+                fontSize = OverlayTokens.SETTING_LABEL_SP.sp,
+                fontWeight = FontWeight.ExtraBold,
+            )
+            Text(
+                "Isi, urutan, format timer, dan statistik pil",
+                color = palette.onSurface2,
+                fontSize = OverlayTokens.SETTING_DETAIL_SP.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Icon(
+            painter = painterResource(R.drawable.ic_chevron),
+            contentDescription = null,
+            tint = palette.onSurface2,
+            modifier = Modifier
+                .size(16.dp)
+                .graphicsLayer { rotationZ = -90f },
+        )
+    }
+}
+
+@Composable
+private fun HistoryPage(
+    entries: List<CaptureHistoryEntry>,
+    onClear: () -> Unit,
+) {
+    val palette = LocalOverlayPalette.current
+    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    val card = Modifier
+        .fillMaxWidth()
+        .clip(shape)
+        .background(palette.surface2, shape)
+        .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            card.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Ringkasan",
+                    color = palette.onSurface,
+                    fontSize = OverlayTokens.SETTING_LABEL_SP.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                )
+                Text(
+                    if (entries.isEmpty()) {
+                        "Belum ada sesi"
+                    } else {
+                        "${entries.size} sesi, total ${entries.sumOf { it.fish }} ikan"
+                    },
+                    color = palette.onSurface2,
+                    fontSize = OverlayTokens.SETTING_DETAIL_SP.sp,
+                )
+            }
+            ClearHistoryButton(onClick = onClear)
+        }
+        if (entries.isEmpty()) {
+            Text(
+                "Sesi dicatat saat capture dihentikan. Mulai capture, nyalakan bot, lalu hentikan capture.",
+                color = palette.onSurface2,
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+            )
+        } else {
+            entries.forEach { entry ->
+                Row(
+                    card.padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            formatHistoryDate(entry.endedAt),
+                            color = palette.onSurface,
+                            fontSize = OverlayTokens.SETTING_LABEL_SP.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                        )
+                        Text(
+                            "${PillFormatting.formatTime(entry.durationSec, PillTimerFormat.WORDS)} · " +
+                                "${entry.casts} lempar · ${entry.bigBite} big bite",
+                            color = palette.onSurface2,
+                            fontSize = OverlayTokens.SETTING_DETAIL_SP.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    ValueChip("${entry.fish} ikan")
+                }
+            }
+        }
+    }
+}
+
+private fun formatHistoryDate(timestampMs: Long): String =
+    SimpleDateFormat("d MMM, HH.mm", Locale("id", "ID")).format(Date(timestampMs))
+
+@Composable
+private fun ClearHistoryButton(onClick: () -> Unit) {
+    val palette = LocalOverlayPalette.current
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(OverlayTokens.BUTTON_RADIUS_DP.dp)
+    Box(
+        Modifier
+            .heightIn(min = OverlayTokens.TOUCH_TARGET_DP.dp)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { contentDescription = "Hapus riwayat" }
+            .padding(horizontal = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "Hapus",
+            color = palette.onSurface,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier
+                .clip(shape)
+                .background(palette.surface, shape)
+                .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        )
     }
 }
 

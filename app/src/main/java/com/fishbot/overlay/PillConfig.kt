@@ -62,11 +62,8 @@ data class PillConfig(
 ) {
     /** Urutan aman: semua slot muncul tepat sekali, menu selalu tampil. */
     fun normalized(): PillConfig {
-        val seen = LinkedHashSet<PillSlot>()
-        order.forEach { if (it in PillSlot.entries) seen += it }
-        PillSlot.entries.forEach { seen += it }
         return copy(
-            order = seen.toList(),
+            order = order.normalizedOrder(),
             pillRadius = pillRadius.coerceIn(0, 100),
             buttonRadius = buttonRadius.coerceIn(0, 100),
             countdownMinutes = countdownMinutes.coerceIn(5, 240),
@@ -86,6 +83,25 @@ data class PillConfig(
 
     fun withEvent(event: PillEvent, alert: PillEventAlert): PillConfig =
         copy(events = events + (event to alert))
+
+    /** Geser satu slot pada urutan sebanyak [direction] langkah (-1 naik, +1 turun). */
+    fun movedSlot(index: Int, direction: Int): PillConfig {
+        val list = order.normalizedOrder().toMutableList()
+        val from = index.coerceIn(0, list.lastIndex)
+        val to = (from + direction).coerceIn(0, list.lastIndex)
+        if (from == to) return this
+        val item = list[from]
+        list[from] = list[to]
+        list[to] = item
+        return copy(order = list)
+    }
+
+    private fun List<PillSlot>.normalizedOrder(): List<PillSlot> {
+        val seen = LinkedHashSet<PillSlot>()
+        forEach { if (it in PillSlot.entries) seen += it }
+        PillSlot.entries.forEach { seen += it }
+        return seen.toList()
+    }
 }
 
 object PillFormatting {
@@ -171,6 +187,11 @@ data class CaptureHistoryEntry(
 )
 
 const val CAPTURE_HISTORY_MAX = 30
+
+/** Bus riwayat capture agar CaptureService dan panel overlay langsung sinkron. */
+object CaptureHistoryBus {
+    val entries = kotlinx.coroutines.flow.MutableStateFlow<List<CaptureHistoryEntry>>(emptyList())
+}
 
 object CaptureHistoryCodec {
     fun encode(entries: List<CaptureHistoryEntry>): String =

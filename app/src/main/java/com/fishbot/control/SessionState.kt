@@ -29,6 +29,10 @@ class SessionState {
     var bigBiteCaught: Int = 0
         private set
 
+    @Volatile
+    var casts: Int = 0
+        private set
+
     @Synchronized
     fun captureStarted() {
         fish = 0
@@ -36,6 +40,7 @@ class SessionState {
         minigameAttempts = 0
         minigameWins = 0
         bigBiteCaught = 0
+        casts = 0
     }
 
     @Synchronized
@@ -45,6 +50,12 @@ class SessionState {
         minigameAttempts = 0
         minigameWins = 0
         bigBiteCaught = 0
+        casts = 0
+    }
+
+    @Synchronized
+    fun cast() {
+        casts++
     }
 
     @Synchronized
