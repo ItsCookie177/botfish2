@@ -542,7 +542,8 @@ private fun EditorPreview(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(
-                    horizontal = 4.dp,
+                    start = 4.dp,
+                    end = 4.dp,
                     bottom = (
                         OverlayTokens.PREVIEW_TOOLBAR_BOTTOM_DP -
                             PreviewToolbarTouchInset.value.roundToInt()
