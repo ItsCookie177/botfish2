@@ -14,11 +14,13 @@ data class BigBiteEvent(
  * Owns the detect-confirm-tap-retry chain. No allocation per frame; events are
  * allocated only when the chain starts or ends.
  *
- * Urutan: [BigBiteAction.PREPARE] sekali saat ikon pertama terlihat (service
- * menghentikan aksi lain dan melepas sentuhan), lalu [BigBiteAction.TAP] di
- * frame kedua berturut-turut, cek ulang tiap [BigBiteTuning.RETRY_DELAY_MS],
- * dan berakhir [BigBiteAction.SUCCESS] saat ikon hilang atau
- * [BigBiteAction.FAILED] saat 3 percobaan habis.
+ * Urutan: deteksi harus lolos [BigBiteTuning.CONFIRM_FRAMES] frame
+ * berturut-turut sebelum [BigBiteAction.PREPARE] (service menghentikan aksi
+ * lain, alarm, dan melepas sentuhan), lalu [BigBiteAction.TAP] di frame
+ * berikutnya, cek ulang tiap [BigBiteTuning.RETRY_DELAY_MS], dan berakhir
+ * [BigBiteAction.SUCCESS] saat ikon hilang atau [BigBiteAction.FAILED] saat
+ * 3 percobaan habis. Jika ikon hilang sebelum pernah di-tap (attempts == 0),
+ * rantai dibatalkan tanpa SUCCESS.
  */
 class BigBiteScheduler {
     var active = false
@@ -48,13 +50,16 @@ class BigBiteScheduler {
                 detectStreak = 0
                 return BigBiteAction.NONE
             }
+            detectStreak++
+            if (detectStreak < BigBiteTuning.CONFIRM_FRAMES) {
+                return BigBiteAction.NONE
+            }
             active = true
             attempts = 0
             firstSeenAt = now
             tapAt = 0L
             tapCandidate = candidate
             preTapArea = candidate.areaPx
-            detectStreak = 1
             goneStreak = 0
             lastEvent = null
             return BigBiteAction.PREPARE
@@ -124,6 +129,15 @@ class BigBiteScheduler {
 
     private fun finish(now: Long, reason: String): BigBiteAction {
         active = false
+        if (attempts == 0) {
+            detectStreak = 0
+            goneStreak = 0
+            tapAt = 0L
+            preTapArea = 0
+            tapCandidate = null
+            lastEvent = null
+            return BigBiteAction.NONE
+        }
         lastEvent = BigBiteEvent(attempts, now - firstSeenAt, reason)
         return BigBiteAction.SUCCESS
     }

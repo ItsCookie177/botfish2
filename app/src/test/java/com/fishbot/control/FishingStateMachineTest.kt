@@ -130,16 +130,51 @@ class FishingStateMachineTest {
     }
 
     @Test
-    fun minigameExitCBySiapButtonNeedsTwoFrames() {
+    fun minigameExitCBySiapButtonRequiresGraceWindow() {
         val fsm = FishingStateMachine()
         var now = enterStrike(fsm)
         fsm.onHookTap(now)
         now += 16
-        val once = fsm.update(hud(HudButton.SIAP), now)
+        val firstSiap = now
+        val once = fsm.update(hud(HudButton.SIAP), firstSiap)
         assertEquals(GameState.MINIGAME, once.snapshot.state)
         assertFalse(once.snapshot.fishCaught)
-        val twice = fsm.update(hud(HudButton.SIAP), now + 16)
-        assertEquals(GameState.IDLE, twice.snapshot.state)
+        val beforeGrace = fsm.update(hud(HudButton.SIAP), firstSiap + 300)
+        assertEquals(GameState.MINIGAME, beforeGrace.snapshot.state)
+        // Grace 600 ms lewat, tapi tetap butuh confirmFrames=2.
+        val afterGrace = fsm.update(hud(HudButton.SIAP), firstSiap + 600)
+        assertEquals(GameState.MINIGAME, afterGrace.snapshot.state)
+        val exit = fsm.update(hud(HudButton.SIAP), firstSiap + 616)
+        assertEquals(GameState.IDLE, exit.snapshot.state)
+        val event = exit.events.first { it.kind == "OK" && it.from == GameState.MINIGAME }
+        assertTrue(event.reason.startsWith("minigame_exit_c_no_bar_no_result_"))
+    }
+
+    @Test
+    fun minigameExitHeldDuringResultCardFadeIn() {
+        val fsm = FishingStateMachine()
+        var now = enterStrike(fsm)
+        fsm.onHookTap(now)
+        now += 16
+        fsm.update(FrameEvidence(minigameBarValid = true, barConfidence = 0.8f), now)
+        now += 16
+        val fadeStart = now
+
+        // Kartu hasil masih fade-in: bar hilang, tombol SIAP di belakang popup terbaca.
+        repeat(5) { i ->
+            val update = fsm.update(hud(HudButton.SIAP), fadeStart + i * 100L)
+            assertEquals(GameState.MINIGAME, update.snapshot.state)
+            assertFalse(update.snapshot.fishCaught)
+        }
+        // Kartu hasil keburu terkonfirmasi sebelum grace habis -> RESULT & ikan dihitung.
+        val resultAt = fadeStart + 500L
+        val first = fsm.update(result(), resultAt)
+        val second = fsm.update(result(), resultAt + 16)
+        val third = fsm.update(result(), resultAt + 32)
+        assertFalse(first.snapshot.fishCaught)
+        assertFalse(second.snapshot.fishCaught)
+        assertEquals(GameState.RESULT, third.snapshot.state)
+        assertTrue(third.snapshot.fishCaught)
     }
 
     @Test

@@ -315,7 +315,9 @@ class CaptureService : Service(), CaptureEngine.Listener {
         // apa adanya. `previousState` = state terkonfirmasi frame sebelumnya,
         // sama seperti `readBar` yang tetap jalan saat state masih MINIGAME.
         val previousState = fsm.state
-        val nativeResult = if (FrameVisionNative.loaded && !nativeFailed) {
+        val nativeResult = if (
+            FrameVisionNative.loaded && !nativeFailed && previousState == GameState.MINIGAME
+        ) {
             runCatching {
                 FrameVisionNative.analyze(
                     frame.argb,
@@ -384,10 +386,6 @@ class CaptureService : Service(), CaptureEngine.Listener {
         val snapshot = update.snapshot
         val state = snapshot.state
         lastConfirmedState = state
-        if (state == GameState.MINIGAME && countedSessionStage != GameState.MINIGAME) {
-            Session.minigameStarted()
-        }
-        countedSessionStage = state
         val castFill = if (castActive || castPlanner.startMs >= 0L || state == GameState.CASTING) {
             castRatio
         } else {
@@ -396,6 +394,10 @@ class CaptureService : Service(), CaptureEngine.Listener {
 
         val features = FeatureSettings.snapshot()
         var running = BotSettings.running
+        if (state == GameState.MINIGAME && countedSessionStage != GameState.MINIGAME && running) {
+            Session.minigameStarted()
+        }
+        countedSessionStage = state
         val justStarted = running && !botWasRunning
         if (!running && botWasRunning) {
             SessionClock.stop(nowRealtime)
@@ -595,10 +597,14 @@ class CaptureService : Service(), CaptureEngine.Listener {
                     }
                 }
                 BigBiteAction.SUCCESS -> {
-                    logBigBiteResult("success", now)
-                    Session.bigBiteCaught()
-                    stopForBigBite(now, nowRealtime)
-                    bigBiteStopped = true
+                    if (bigBiteScheduler.attempts > 0) {
+                        logBigBiteResult("success", now)
+                        Session.bigBiteCaught()
+                        stopForBigBite(now, nowRealtime)
+                        bigBiteStopped = true
+                    } else {
+                        Log.w(TAG, "big_bite_result=ignored attempts=0 reason=success")
+                    }
                 }
                 BigBiteAction.FAILED -> {
                     logBigBiteResult("failed", now)

@@ -67,8 +67,9 @@ data class FsmUpdate(
  * Aturan khusus:
  * - MINIGAME di-latch: bar hilang/bergeser tidak mengeluarkan state. Keluar
  *   hanya lewat kartu HASIL (debounce [resultConfirmFrames]), tombol SIAP
- *   (exit c, debounce [confirmFrames]), atau timeout [minigameNoProofMs]
- *   tanpa bar valid (fallback SIAP + event FALLBACK).
+ *   (exit c, harus tanpa bar valid dan tanpa RESULT selama
+ *   [minigameExitGraceMs] lalu debounce [confirmFrames]), atau timeout
+ *   [minigameNoProofMs] tanpa bar valid (fallback SIAP + event FALLBACK).
  * - SIAP hanya sah dari RESULT, MINIGAME (exit c), atau state awal null.
  *   Dari CASTING/WAITING/STRIKE tampilan SIAP ditolak (transisi ilegal) dan
  *   baru jadi recovery setelah timeout state tersebut.
@@ -85,6 +86,7 @@ class FishingStateMachine(
     private val minigameNoProofMs: Long = 27_000L,
     private val resultNoProofMs: Long = 500L,
     private val fishRearmMs: Long = 600L,
+    private val minigameExitGraceMs: Long = 600L,
 ) {
 
     private var current: GameState? = null
@@ -92,6 +94,7 @@ class FishingStateMachine(
     private var lastProofAt = 0L
     private var lastBarProofAt = 0L
     private var initStartedAt = 0L
+    private var minigameExitSince = 0L
 
     private var candidate: GameState? = null
     private var candidateCount = 0
@@ -108,6 +111,7 @@ class FishingStateMachine(
         lastProofAt = 0L
         lastBarProofAt = 0L
         initStartedAt = 0L
+        minigameExitSince = 0L
         candidate = null
         candidateCount = 0
         rejectedKey = null
@@ -127,6 +131,7 @@ class FishingStateMachine(
         currentEnteredAt = now
         lastProofAt = now
         lastBarProofAt = now
+        minigameExitSince = 0L
         candidate = null
         candidateCount = 0
         rejectedKey = null
@@ -144,7 +149,8 @@ class FishingStateMachine(
         if (initStartedAt == 0L) initStartedAt = now
         val events = ArrayList<FsmEvent>(2)
         var fishCaught = false
-        val target = targetFor(evidence, current)
+        val rawTarget = targetFor(evidence, current)
+        val target = adjustMinigameExit(evidence, rawTarget, now)
         val detail = evidence.summary()
 
         // Bar valid menahan latch MINIGAME; hilangnya bar tidak mengubah state.
@@ -181,6 +187,10 @@ class FishingStateMachine(
                     currentEnteredAt = now
                     lastProofAt = now
                     if (target == GameState.MINIGAME) lastBarProofAt = now
+                    val okReason = transitionReason(from, target, evidence, now)
+                    if (from == GameState.MINIGAME || target == GameState.MINIGAME) {
+                        minigameExitSince = 0L
+                    }
                     candidate = null
                     candidateCount = 0
                     rejectedKey = null
@@ -189,7 +199,7 @@ class FishingStateMachine(
                             kind = "OK",
                             from = from,
                             to = target,
-                            reason = reasonFor(target, evidence),
+                            reason = okReason,
                             evidence = detail,
                             timestampMs = now,
                         ),
@@ -257,6 +267,7 @@ class FishingStateMachine(
                 currentEnteredAt = now
                 lastProofAt = now
                 lastBarProofAt = now
+                minigameExitSince = 0L
                 candidate = null
                 candidateCount = 0
                 rejectedKey = null
@@ -315,6 +326,35 @@ class FishingStateMachine(
             fishCaught = fishCaught,
         )
         return FsmUpdate(snapshot, events)
+    }
+
+    private fun adjustMinigameExit(
+        evidence: FrameEvidence,
+        target: GameState?,
+        now: Long,
+    ): GameState? {
+        if (current != GameState.MINIGAME || target != GameState.IDLE) {
+            minigameExitSince = 0L
+            return target
+        }
+        if (evidence.minigameBarValid) {
+            minigameExitSince = 0L
+            return GameState.MINIGAME
+        }
+        if (minigameExitSince == 0L) minigameExitSince = now
+        if (now - minigameExitSince < minigameExitGraceMs) return GameState.MINIGAME
+        return GameState.IDLE
+    }
+
+    private fun transitionReason(
+        from: GameState?,
+        to: GameState,
+        evidence: FrameEvidence,
+        now: Long,
+    ): String = when {
+        from == GameState.MINIGAME && to == GameState.IDLE ->
+            "minigame_exit_c_no_bar_no_result_${now - minigameExitSince}ms"
+        else -> reasonFor(to, evidence)
     }
 
     private fun targetFor(evidence: FrameEvidence, current: GameState?): GameState? {
