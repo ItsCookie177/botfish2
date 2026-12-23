@@ -110,6 +110,7 @@ fun PillEditor(
     initial: PillConfig,
     pillSize: PillSize,
     presets: List<PillPreset>,
+    blurActive: Boolean = true,
     onConfigChange: (PillConfig) -> Unit,
     onClose: () -> Unit,
 ) {
@@ -175,7 +176,7 @@ fun PillEditor(
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .background(EditorBackdrop)
+            .editorBackdrop(blurActive, palette)
             .clickable(
                 interactionSource = consume,
                 indication = null,
@@ -199,7 +200,19 @@ fun PillEditor(
     }
 }
 
-private val EditorBackdrop = OverlayTheme.EditorWaterBrush
+/**
+ * Latar editor: saat blur-behind aktif cukup scrim surface tipis di atas window
+ * transparan; saat tidak tersedia, gradien air ditutup scrim lebih tebal.
+ */
+private fun Modifier.editorBackdrop(
+    blurActive: Boolean,
+    palette: OverlayPalette,
+): Modifier = if (blurActive) {
+    background(palette.surface.copy(alpha = OverlayTokens.EDITOR_SCRIM_BLUR_ALPHA))
+} else {
+    background(OverlayTheme.EditorWaterBrush)
+        .background(palette.surface.copy(alpha = OverlayTokens.EDITOR_FALLBACK_SCRIM_ALPHA))
+}
 
 @Composable
 private fun EditorContent(
@@ -224,7 +237,6 @@ private fun EditorContent(
     val consumeInteraction = remember { MutableInteractionSource() }
     BoxWithConstraints(
         modifier
-            .background(EditorBackdrop)
             .clickable(
                 interactionSource = consumeInteraction,
                 indication = null,

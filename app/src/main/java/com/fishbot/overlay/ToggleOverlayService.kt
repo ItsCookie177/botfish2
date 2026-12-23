@@ -91,7 +91,12 @@ class ToggleOverlayService : Service() {
 
     private val ui = kotlinx.coroutines.flow.MutableStateFlow(OverlayUi())
     private val phase = kotlinx.coroutines.flow.MutableStateFlow(MenuPhase.Closed)
-    private val editorVisible = kotlinx.coroutines.flow.MutableStateFlow(false)
+    private val editorBlurActive = kotlinx.coroutines.flow.MutableStateFlow(false)
+    private val editorBlurListener = object : java.util.function.Consumer<Boolean> {
+        override fun accept(enabled: Boolean) {
+            handler.post { updateEditorBlurAvailability(enabled) }
+        }
+    }
     private var settings = OverlaySettings()
     private var pillConfig = PillConfig()
     private var captureHistory: List<CaptureHistoryEntry> = emptyList()
@@ -107,7 +112,12 @@ class ToggleOverlayService : Service() {
     private var pillView: ComposeView? = null
     private var pillParams: WindowManager.LayoutParams? = null
     private var menuView: ComposeView? = null
-    private var menuParams: WindowManager.LayoutParams? = null
+    private var editorView: ComposeView? = null
+    private var editorParams: WindowManager.LayoutParams? = null
+    private var editorTransitionAnimator: ValueAnimator? = null
+    private var editorTransitionProgress = 0f
+    private var editorClosing = false
+    private var editorBlurListenerRegistered = false
 
     private var pillLayoutPosted = false
     private var pillRelayoutGeneration = 0
@@ -126,8 +136,6 @@ class ToggleOverlayService : Service() {
     private var messageJob: Job? = null
     private var ringView: HudRingView? = null
     private var ringAnimator: ValueAnimator? = null
-    private var blurAnimator: ValueAnimator? = null
-    private var currentBlurDp = 0
 
     private var detectingHud = false
     private var lastStage: GameState? = null
@@ -279,9 +287,9 @@ class ToggleOverlayService : Service() {
         ringAnimator?.cancel()
         removeRing()
         removeMessage()
+        removeEditorImmediately(restorePanel = false)
         removeMenu()
         removePill()
-        editorVisible.value = false
         PillAlertRuntime.config = null
         CaptureBus.analysisPaused.value = false
         CaptureBus.analysisLowPriority.value = false
@@ -715,7 +723,6 @@ class ToggleOverlayService : Service() {
         val view = overlayView {
             val snapshot by ui.collectAsState()
             val currentPhase by phase.collectAsState()
-            val editorShown by editorVisible.collectAsState()
             OverlayThemeProvider(
                 theme = snapshot.settings.theme,
                 motion = snapshot.settings.animations && systemMotionEnabled(),
@@ -751,9 +758,7 @@ class ToggleOverlayService : Service() {
                     onBigBiteVibrate = { setBigBiteVibrate(it) },
                     onBigBiteVibrateMs = { setBigBiteVibrateMs(it) },
                     onPillConfig = { next -> updatePillConfig { _ -> next } },
-                    editorOpen = editorShown,
-                    onOpenEditor = { editorVisible.value = true },
-                    onCloseEditor = { editorVisible.value = false },
+                    onOpenEditor = { openEditor() },
                     onClearHistory = { clearHistory() },
                     onCloseOverlay = { closeEverything() },
                 )
@@ -778,21 +783,12 @@ class ToggleOverlayService : Service() {
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setFitInsetsTypes(0)
-            if (Build.VERSION.SDK_INT >= OverlayTokens.BLUR_API &&
-                blurSupported() &&
-                settings.blurDp > 0
-            ) {
-                flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                setBlurBehindRadius(0)
-            }
         }
         view.isFocusable = true
         view.isFocusableInTouchMode = true
         view.setOnKeyListener { _, keyCode, event ->
             if (keyCode == KeyEvent.KEYCODE_BACK && phase.value != MenuPhase.Closed) {
-                if (event.action == KeyEvent.ACTION_UP) {
-                    if (editorVisible.value) editorVisible.value = false else closeMenu()
-                }
+                if (event.action == KeyEvent.ACTION_UP) closeMenu()
                 true
             } else {
                 false
@@ -800,8 +796,6 @@ class ToggleOverlayService : Service() {
         }
         windowManager.addView(view, params)
         menuView = view
-        menuParams = params
-        animateBlurTo(settings.blurDp)
         phase.value = MenuPhase.Opening
         ui.value = ui.value.copy(menuOpen = true)
         updateAnalysisPause()
@@ -810,46 +804,221 @@ class ToggleOverlayService : Service() {
 
     private fun closeMenu() {
         if (phase.value != MenuPhase.Opening && phase.value != MenuPhase.Open) return
-        editorVisible.value = false
-        animateBlurTo(0)
         phase.value = MenuPhase.Closing
         refreshUi()
     }
 
     /**
-     * Blur progresif: nilai blur dinaikkan/diturunkan bertahap, bukan sekali lompat.
-     * ponytail: 6 langkah tetap, cukup halus untuk 240 ms tanpa membebani updateViewLayout.
+     * Editor berjalan di window overlay sendiri supaya blur-behind hanya
+     * berlaku di sana. Panel menu dan pil disembunyikan selama editor terbuka.
      */
-    private fun animateBlurTo(targetDp: Int) {
-        blurAnimator?.cancel()
-        if (Build.VERSION.SDK_INT < OverlayTokens.BLUR_API || !blurSupported()) return
-        val params = menuParams ?: return
-        if (params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND == 0) return
-        val from = currentBlurDp
-        if (from == targetDp) return
-        val steps = OverlayTokens.PILL_BLUR_STEPS
-        val durationMs = if (motionEnabled()) OverlayTokens.DURATION_BASE_MS.toLong() else 1L
-        val animator = ValueAnimator.ofInt(0, steps).setDuration(durationMs)
-        animator.interpolator = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
-        val duration: Long = durationMs.coerceAtLeast(1L)
-        val startedAt = SystemClock.elapsedRealtime()
-        animator.addUpdateListener {
-            val elapsed = (SystemClock.elapsedRealtime() - startedAt).coerceAtMost(duration)
-            val step = (elapsed * steps.toLong() / duration).toInt().coerceIn(0, steps)
-            val value = from + (targetDp - from) * step / steps
-            if (value == currentBlurDp) return@addUpdateListener
-            currentBlurDp = value
-            runCatching {
-                params.setBlurBehindRadius(dp(value))
-                windowManager.updateViewLayout(menuView ?: return@runCatching, params)
+    private fun openEditor() {
+        if (editorView != null || phase.value == MenuPhase.Closed) return
+        removeFade()
+        editorClosing = false
+        editorTransitionProgress = 0f
+        val blurAvailable = blurSupported()
+        editorBlurActive.value = blurAvailable
+
+        // Sembunyikan penuh, bukan ditimpa, agar panel/pil asli tidak terlihat.
+        menuView?.visibility = View.GONE
+        pillHost?.visibility = View.GONE
+
+        val view = overlayView {
+            val snapshot by ui.collectAsState()
+            val blurActive by editorBlurActive.collectAsState()
+            OverlayThemeProvider(
+                theme = snapshot.settings.theme,
+                motion = snapshot.settings.animations && systemMotionEnabled(),
+            ) {
+                PillEditor(
+                    initial = snapshot.pillConfig,
+                    pillSize = snapshot.settings.pillSize,
+                    presets = PillPresets.all,
+                    blurActive = blurActive,
+                    onConfigChange = { next -> updatePillConfig { _ -> next } },
+                    onClose = { closeEditor() },
+                )
             }
         }
-        blurAnimator = animator
+        view.alpha = 0f
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = 0
+            y = 0
+            layoutInDisplayCutoutMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            } else {
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setFitInsetsTypes(0)
+            if (Build.VERSION.SDK_INT >= OverlayTokens.BLUR_API) {
+                if (blurAvailable) {
+                    flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                }
+                setBlurBehindRadius(0)
+            }
+        }
+        view.isFocusable = true
+        view.isFocusableInTouchMode = true
+        view.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == KeyEvent.KEYCODE_BACK && editorView != null) {
+                if (event.action == KeyEvent.ACTION_UP) closeEditor()
+                true
+            } else {
+                false
+            }
+        }
+        editorView = view
+        editorParams = params
+        windowManager.addView(view, params)
+        view.requestFocus()
+        if (Build.VERSION.SDK_INT >= OverlayTokens.BLUR_API) {
+            runCatching {
+                windowManager.addCrossWindowBlurEnabledListener(editorBlurListener)
+                editorBlurListenerRegistered = true
+            }
+        }
+        animateEditorTransition(0f, 1f, OverlayTokens.DURATION_BASE_MS)
+    }
+
+    private fun closeEditor() {
+        if (editorView == null || editorClosing) return
+        editorClosing = true
+        if (!motionEnabled()) {
+            finishCloseEditor()
+            return
+        }
+        animateEditorTransition(
+            editorTransitionProgress,
+            0f,
+            OverlayTokens.DURATION_FAST_MS,
+        ) { finishCloseEditor() }
+    }
+
+    private fun animateEditorTransition(
+        from: Float,
+        to: Float,
+        durationMs: Int,
+        onEnd: (() -> Unit)? = null,
+    ) {
+        cancelEditorTransition()
+        val view = editorView ?: return
+        val params = editorParams ?: return
+        val duration = if (motionEnabled()) durationMs else 1
+        if (!motionEnabled()) {
+            editorTransitionProgress = to
+            view.alpha = to
+            applyEditorBlurRadius(view, params, to)
+            onEnd?.invoke()
+            return
+        }
+        val animator = ValueAnimator.ofFloat(from, to)
+        animator.duration = duration.toLong().coerceAtLeast(1L)
+        animator.interpolator = android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f)
+        animator.addUpdateListener { animation ->
+            val progress = animation.animatedValue as Float
+            editorTransitionProgress = progress
+            view.alpha = progress
+            applyEditorBlurRadius(view, params, progress)
+        }
+        animator.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (editorTransitionAnimator !== animation) return
+                editorTransitionAnimator = null
+                editorTransitionProgress = to
+                view.alpha = to
+                applyEditorBlurRadius(view, params, to)
+                onEnd?.invoke()
+            }
+        })
+        editorTransitionAnimator = animator
         animator.start()
+    }
+
+    private fun applyEditorBlurRadius(
+        view: ComposeView,
+        params: WindowManager.LayoutParams,
+        progress: Float,
+    ) {
+        if (Build.VERSION.SDK_INT < OverlayTokens.BLUR_API) return
+        val radius = if (editorBlurActive.value) {
+            (dp(OverlayTokens.EDITOR_BLUR_RADIUS_DP) * progress).roundToInt()
+        } else {
+            0
+        }
+        params.setBlurBehindRadius(radius)
+        runCatching { windowManager.updateViewLayout(view, params) }
+    }
+
+    private fun updateEditorBlurAvailability(enabled: Boolean) {
+        if (editorView == null) return
+        val active = Build.VERSION.SDK_INT >= OverlayTokens.BLUR_API && enabled
+        if (editorBlurActive.value == active) return
+        editorBlurActive.value = active
+        val view = editorView ?: return
+        val params = editorParams ?: return
+        if (Build.VERSION.SDK_INT < OverlayTokens.BLUR_API) return
+        if (active) {
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+        } else {
+            val wasBlur = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND != 0
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+            if (wasBlur) params.setBlurBehindRadius(0)
+        }
+        applyEditorBlurRadius(view, params, editorTransitionProgress)
+    }
+
+    private fun cancelEditorTransition() {
+        val animator = editorTransitionAnimator
+        editorTransitionAnimator = null
+        animator?.cancel()
+    }
+
+    private fun finishCloseEditor() {
+        removeEditorImmediately(restorePanel = true)
+    }
+
+    private fun removeEditorImmediately(restorePanel: Boolean) {
+        cancelEditorTransition()
+        if (editorBlurListenerRegistered && Build.VERSION.SDK_INT >= OverlayTokens.BLUR_API) {
+            runCatching { windowManager.removeCrossWindowBlurEnabledListener(editorBlurListener) }
+        }
+        editorBlurListenerRegistered = false
+        editorClosing = false
+        editorTransitionProgress = 0f
+        editorBlurActive.value = false
+        val view = editorView
+        editorView = null
+        editorParams = null
+        if (view != null) runCatching { windowManager.removeView(view) }
+        if (restorePanel) restoreAfterEditor()
+    }
+
+    private fun restoreAfterEditor() {
+        val menu = menuView
+        if (menu != null && phase.value != MenuPhase.Closed) {
+            menu.visibility = View.VISIBLE
+            menu.requestFocus()
+        }
+        val pill = pillHost
+        if (pill != null && !bigBitePassThrough && !detectingHud) {
+            pill.visibility = View.VISIBLE
+            scheduleFade()
+        }
     }
 
     private fun finishMenuClose() {
         if (phase.value != MenuPhase.Closing) return
+        removeEditorImmediately(restorePanel = false)
         removeMenu()
         phase.value = MenuPhase.Closed
         refreshUi()
@@ -859,7 +1028,7 @@ class ToggleOverlayService : Service() {
 
     private fun finishMenuImmediately() {
         if (phase.value == MenuPhase.Closed) return
-        editorVisible.value = false
+        removeEditorImmediately(restorePanel = false)
         removeMenu()
         phase.value = MenuPhase.Closed
         refreshUi()
@@ -868,13 +1037,9 @@ class ToggleOverlayService : Service() {
     }
 
     private fun removeMenu() {
-        blurAnimator?.cancel()
-        blurAnimator = null
-        currentBlurDp = 0
         val view = menuView ?: return
         runCatching { windowManager.removeView(view) }
         menuView = null
-        menuParams = null
     }
 
     private fun updateSettings(transform: (OverlaySettings) -> OverlaySettings) {
@@ -1339,7 +1504,6 @@ class ToggleOverlayService : Service() {
     }
 
     private fun closeEverything() {
-        editorVisible.value = false
         BotSettings.running = false
         BotSettings.error = null
         SessionClock.stop()
@@ -1347,9 +1511,9 @@ class ToggleOverlayService : Service() {
         runCatching { stopService(Intent(this, CaptureService::class.java)) }
         removeRing()
         removeMessage()
+        removeEditorImmediately(restorePanel = false)
         removeMenu()
         removePill()
-        editorVisible.value = false
         PillAlertRuntime.config = null
         CaptureBus.analysisPaused.value = false
         CaptureBus.analysisLowPriority.value = false

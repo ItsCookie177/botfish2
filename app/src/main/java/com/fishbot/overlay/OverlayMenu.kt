@@ -170,9 +170,7 @@ fun OverlayMenu(
     onBigBiteVibrate: (Boolean) -> Unit,
     onBigBiteVibrateMs: (Int) -> Unit,
     onPillConfig: (PillConfig) -> Unit,
-    editorOpen: Boolean,
     onOpenEditor: () -> Unit,
-    onCloseEditor: () -> Unit,
     onClearHistory: () -> Unit,
     onCloseOverlay: () -> Unit,
 ) {
@@ -253,15 +251,6 @@ fun OverlayMenu(
     }
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        if (editorOpen) {
-            PillEditor(
-                initial = ui.pillConfig,
-                pillSize = ui.settings.pillSize,
-                presets = PillPresets.all,
-                onConfigChange = onPillConfig,
-                onClose = onCloseEditor,
-            )
-        } else {
         val screenWidthDp = maxWidth.value
         val screenHeightDp = maxHeight.value
         val panelWidth = OverlayMetrics.panelWidthDp(screenWidthDp, panel.widthDp.toFloat()).dp
@@ -486,7 +475,6 @@ fun OverlayMenu(
                     onCloseOverlay()
                 },
             )
-        }
         }
     }
 }

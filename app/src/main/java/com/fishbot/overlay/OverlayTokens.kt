@@ -196,6 +196,9 @@ object OverlayTokens {
     const val BLUR_STEP_DP = 2
     const val BLUR_DEFAULT_DP = 12
     const val BLUR_API = 31
+    const val EDITOR_BLUR_RADIUS_DP = 28
+    const val EDITOR_SCRIM_BLUR_ALPHA = 0.35f
+    const val EDITOR_FALLBACK_SCRIM_ALPHA = 0.70f
 
     const val DELAY_MIN_MS = 200
     const val DELAY_MAX_MS = 3_000
