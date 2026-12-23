@@ -137,8 +137,18 @@ object PillFormatting {
             activeSeconds.coerceAtLeast(0L)
         }
 
-    fun timerText(activeMs: Long, config: PillConfig): String =
-        formatTime(displaySeconds(activeSeconds(activeMs), config), config.timerFormat)
+    fun displaySeconds(activeSeconds: Long, config: PillConfig, remainingMs: Long?): Long =
+        if (config.countdownEnabled && remainingMs != null) {
+            (remainingMs / 1000L).coerceAtLeast(0L)
+        } else {
+            displaySeconds(activeSeconds, config)
+        }
+
+    fun timerText(activeMs: Long, config: PillConfig, remainingMs: Long? = null): String =
+        formatTime(
+            displaySeconds(activeSeconds(activeMs), config, remainingMs),
+            config.timerFormat,
+        )
 
     fun fishChipText(fish: Int, config: PillConfig): String =
         if (config.targetEnabled) {
@@ -146,6 +156,26 @@ object PillFormatting {
         } else {
             fish.toString()
         }
+
+    /** Peringatan saat target <= jumlah ikan sekarang; tidak menghentikan bot. */
+    fun targetWarning(fish: Int, config: PillConfig): String? =
+        if (config.targetEnabled && config.targetFish.coerceIn(10, 500) <= fish) {
+            "Sekarang $fish ikan, target harus lebih besar."
+        } else {
+            null
+        }
+
+    /** Opacity latar kaca pil: 85% saat blur 0 turun linear ke 55% saat blur 24. */
+    fun glassSurfaceAlpha(blurDp: Int): Float {
+        val blur = blurDp.coerceIn(0, 24) / 24f
+        return (OverlayTokens.GLASS_SURFACE_ALPHA_MAX -
+            (OverlayTokens.GLASS_SURFACE_ALPHA_MAX -
+                OverlayTokens.GLASS_SURFACE_ALPHA_MIN) * blur)
+            .coerceIn(
+                OverlayTokens.GLASS_SURFACE_ALPHA_MIN,
+                OverlayTokens.GLASS_SURFACE_ALPHA_MAX,
+            )
+    }
 
     fun ratePerHour(fish: Int, activeSeconds: Long): Int =
         if (activeSeconds >= 60L) {

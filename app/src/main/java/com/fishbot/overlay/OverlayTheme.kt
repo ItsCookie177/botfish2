@@ -8,6 +8,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -93,6 +94,22 @@ object OverlayTheme {
         OverlayThemeName.GELAP -> Gelap
         OverlayThemeName.LAUT -> Laut
     }
+
+    /**
+     * Tingkat ketiga untuk kontrol di dalam elemen surface2: tinta ink 10%
+     * di atas surface2 (18% saat ditekan), sehingga lingkaran/track/chip tetap
+     * terlihat tanpa harus memakai surface2 lagi.
+     */
+    fun controlSurface(palette: OverlayPalette, pressed: Boolean = false): Color =
+        lerp(
+            palette.surface2,
+            palette.onSurface,
+            if (pressed) {
+                OverlayTokens.CONTROL_SURFACE_PRESSED_INK_ALPHA
+            } else {
+                OverlayTokens.CONTROL_SURFACE_INK_ALPHA
+            },
+        )
 
     /** Palet panel: warna pilihan pengguna, teks selalu terang. */
     fun panelPalette(color: PanelColor): OverlayPalette = OverlayPalette(

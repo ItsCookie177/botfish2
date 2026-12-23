@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.sp
 @Composable
 internal fun PillAutoControls(
     config: PillConfig,
+    fishCount: Int,
     onChange: (PillConfig) -> Unit,
 ) {
     val palette = LocalOverlayPalette.current
@@ -76,6 +77,15 @@ internal fun PillAutoControls(
         enabled = config.targetEnabled,
         onChange = { onChange(config.copy(targetFish = it)) },
     )
+    PillFormatting.targetWarning(fishCount, config)?.let { warning ->
+        Text(
+            warning,
+            color = OverlayTheme.Error,
+            fontSize = 11.sp,
+            lineHeight = 15.sp,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
     Text(
         "Saat target aktif, chip ikan tampil sebagai 24/100.",
         color = palette.onSurface2,

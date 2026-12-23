@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.matchParentSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -63,6 +64,7 @@ data class PillRenderState(
     val errorText: String? = null,
     val stageLabel: String = "Menunggu",
     val activeMs: Long = 0L,
+    val remainingMs: Long? = null,
     val fish: Int = 0,
     val casts: Int = 0,
     val bigBite: Int = 0,
@@ -90,6 +92,7 @@ fun FloatingPill(
             errorText = ui.errorText,
             stageLabel = ui.stageLabel,
             activeMs = activeMs,
+            remainingMs = ui.countdownRemainingMs,
             fish = ui.fishCount,
             casts = ui.casts,
             bigBite = ui.bigBiteCount,
@@ -157,23 +160,13 @@ fun PillView(
     val buttonRadiusDp = (pill.buttonDp / 2f) * (config.buttonRadius.coerceIn(0, 100) / 100f)
     val shape = RoundedCornerShape(pillRadiusDp.dp)
     val buttonShape = RoundedCornerShape(buttonRadiusDp.dp)
-    val surfaceAlpha = if (config.blurDp > 0) {
-        (100f - config.blurDp * 2.5f).coerceIn(40f, 100f) / 100f
-    } else {
-        1f
-    }
+    val glassSurfaceAlpha = PillFormatting.glassSurfaceAlpha(config.blurDp)
     val background: Brush = when {
-        full && surfaceAlpha < 1f -> Brush.verticalGradient(
-            listOf(
-                OverlayTheme.DangerLight.copy(alpha = surfaceAlpha),
-                OverlayTheme.DangerDark.copy(alpha = surfaceAlpha),
-            ),
-        )
         full -> OverlayTheme.DangerBrush
-        surfaceAlpha < 1f -> SolidColor(palette.surface.copy(alpha = surfaceAlpha))
-        else -> SolidColor(palette.surface)
+        else -> SolidColor(palette.surface.copy(alpha = glassSurfaceAlpha))
     }
-    val borderColor = style.border
+    val glassBorderColor = palette.outline.copy(alpha = OverlayTokens.GLASS_BORDER_ALPHA)
+    val borderColor = if (full) style.border else glassBorderColor
     val borderWidthDp = config.borderDp ?: OverlayTokens.PILL_BORDER_DP
     val contentColor = if (full) Color.White else palette.onSurface
     val secondaryColor = if (full) Color.White else palette.onSurface2
@@ -295,6 +288,26 @@ fun PillView(
                 containerModifier,
                 contentAlignment = Alignment.Center,
             ) {
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .drawBehind {
+                            val highlightPx = OverlayTokens.GLASS_HIGHLIGHT_DP.dp.toPx()
+                            drawRect(
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.White.copy(
+                                            alpha = OverlayTokens.GLASS_HIGHLIGHT_ALPHA,
+                                        ),
+                                        Color.Transparent,
+                                    ),
+                                    startY = 0f,
+                                    endY = highlightPx,
+                                ),
+                                size = Size(size.width, highlightPx),
+                            )
+                        },
+                )
                 val contentModifier = if (vertical) {
                     Modifier.padding(OverlayTokens.PILL_PADDING_DP.dp)
                 } else {
@@ -389,7 +402,11 @@ fun PillView(
                                 ) {
                                     if (config.showTimer) {
                                         Text(
-                                            text = PillFormatting.timerText(state.activeMs, config),
+                                            text = PillFormatting.timerText(
+                                                state.activeMs,
+                                                config,
+                                                state.remainingMs,
+                                            ),
                                             style = TextStyle(
                                                 color = contentColor,
                                                 fontSize = timerFontSp.sp,

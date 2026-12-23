@@ -67,7 +67,6 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 private val EditorEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
-private const val EDITOR_DISABLED_ALPHA = 0.35f
 private val EditorCardShape = RoundedCornerShape(14.dp)
 private val EditorButtonShape = RoundedCornerShape(18.dp)
 private val PreviewToolbarButtonShape = RoundedCornerShape(
@@ -368,15 +367,22 @@ private fun EditorIconButton(
     enabled: Boolean,
     onClick: () -> Unit,
     visualSize: Dp = 32.dp,
+    raised: Boolean = false,
 ) {
     val palette = LocalOverlayPalette.current
     val interaction = remember { MutableInteractionSource() }
     val scale = rememberPressScale(interaction, OverlayTokens.PRESS_SCALE)
+    val pressed by interaction.collectIsPressedAsState()
+    val activePress = pressed && enabled
+    val background = when {
+        raised -> OverlayTheme.controlSurface(palette, activePress)
+        activePress -> OverlayTheme.controlSurface(palette, pressed = true)
+        else -> palette.surface2
+    }
     Box(
         Modifier
             .size(OverlayTokens.TOUCH_TARGET_DP.dp)
             .graphicsLayer {
-                alpha = if (enabled) 1f else EDITOR_DISABLED_ALPHA
                 scaleX = scale
                 scaleY = scale
             }
@@ -394,14 +400,16 @@ private fun EditorIconButton(
             Modifier
                 .size(visualSize)
                 .clip(CircleShape)
-                .background(palette.surface2, CircleShape)
+                .background(background, CircleShape)
                 .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = painterResource(icon),
                 contentDescription = null,
-                tint = palette.onSurface,
+                tint = palette.onSurface.copy(
+                    alpha = if (enabled) 1f else OverlayTokens.CONTROL_ICON_DISABLED_ALPHA,
+                ),
                 modifier = Modifier.size(18.dp),
             )
         }
@@ -784,6 +792,7 @@ private fun OrderRow(
                 enabled = canMoveUp,
                 onClick = onMoveUp,
                 visualSize = OverlayTokens.TOUCH_TARGET_DP.dp,
+                raised = true,
             )
             EditorIconButton(
                 icon = R.drawable.ic_dn,
@@ -791,6 +800,7 @@ private fun OrderRow(
                 enabled = canMoveDown,
                 onClick = onMoveDown,
                 visualSize = OverlayTokens.TOUCH_TARGET_DP.dp,
+                raised = true,
             )
             Spacer(Modifier.weight(1f))
             if (showSwitch) {
@@ -907,6 +917,7 @@ private fun StatToggle(
     val shape = EditorButtonShape
     val interaction = remember(label) { MutableInteractionSource() }
     val scale = rememberPressScale(interaction, OverlayTokens.PRESS_SCALE)
+    val pressed by interaction.collectIsPressedAsState()
     Row(
         modifier = modifier
             .heightIn(min = OverlayTokens.TOUCH_TARGET_DP.dp)
@@ -916,7 +927,9 @@ private fun StatToggle(
             }
             .clip(shape)
             .background(
-                SolidColor(if (checked) palette.accent else palette.surface2),
+                SolidColor(
+                    if (checked) palette.accent else OverlayTheme.controlSurface(palette, pressed),
+                ),
                 shape,
             )
             .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
@@ -1000,7 +1013,7 @@ private fun EditorValueChip(text: String, modifier: Modifier = Modifier) {
         fontSize = 12.sp,
         fontWeight = FontWeight.ExtraBold,
         modifier = modifier
-            .background(palette.surface2, EditorCardShape)
+            .background(OverlayTheme.controlSurface(palette), EditorCardShape)
             .border(OverlayTokens.PANEL_BORDER_DP.dp, palette.outline, EditorCardShape)
             .padding(horizontal = 12.dp, vertical = 4.dp),
     )
@@ -1147,6 +1160,7 @@ private fun EditorSegmented(
             val shape = EditorButtonShape
             val interaction = remember(label) { MutableInteractionSource() }
             val scale = rememberPressScale(interaction, OverlayTokens.PRESS_SCALE)
+            val pressed by interaction.collectIsPressedAsState()
             Box(
                 Modifier
                     .weight(1f)
@@ -1157,7 +1171,13 @@ private fun EditorSegmented(
                     }
                     .clip(shape)
                     .background(
-                        SolidColor(if (selected) palette.accent else palette.surface2),
+                        SolidColor(
+                            if (selected) {
+                                palette.accent
+                            } else {
+                                OverlayTheme.controlSurface(palette, pressed)
+                            },
+                        ),
                         shape,
                     )
                     .clickable(
@@ -1298,6 +1318,7 @@ private fun ThemeDefaultButton(onClick: () -> Unit) {
     val palette = LocalOverlayPalette.current
     val interaction = remember { MutableInteractionSource() }
     val scale = rememberPressScale(interaction, OverlayTokens.PRESS_SCALE)
+    val pressed by interaction.collectIsPressedAsState()
     Box(
         Modifier
             .size(OverlayTokens.TOUCH_TARGET_DP.dp)
@@ -1321,7 +1342,7 @@ private fun ThemeDefaultButton(onClick: () -> Unit) {
             fontWeight = FontWeight.ExtraBold,
             modifier = Modifier
                 .clip(EditorButtonShape)
-                .background(palette.surface2, EditorButtonShape)
+                .background(OverlayTheme.controlSurface(palette, pressed), EditorButtonShape)
                 .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, EditorButtonShape)
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         )

@@ -179,6 +179,14 @@ object OverlayTokens {
     const val MODE_MENU_SCREEN_MARGIN_DP = 8
     const val MODE_MENU_OPEN_SCALE = 0.3f
     const val MODE_MENU_ACTIVE_ALPHA = 0.10f
+    const val GLASS_SURFACE_ALPHA_MIN = 0.55f
+    const val GLASS_SURFACE_ALPHA_MAX = 0.85f
+    const val GLASS_BORDER_ALPHA = 0.40f
+    const val GLASS_HIGHLIGHT_ALPHA = 0.08f
+    const val GLASS_HIGHLIGHT_DP = 2
+    const val CONTROL_SURFACE_INK_ALPHA = 0.10f
+    const val CONTROL_SURFACE_PRESSED_INK_ALPHA = 0.18f
+    const val CONTROL_ICON_DISABLED_ALPHA = 0.35f
     const val SECTION_CAPTION_SP = 10.5f
     const val MENU_OPEN_SCALE = 0.94f
     const val SCRIM_ALPHA = 0.6f

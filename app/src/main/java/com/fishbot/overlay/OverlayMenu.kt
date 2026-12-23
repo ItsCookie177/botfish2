@@ -383,6 +383,7 @@ fun OverlayMenu(
                                                 bigBiteVibrate = ui.features.bigBiteVibrate,
                                                 bigBiteVibrateMs = ui.features.bigBiteVibrateMs,
                                                 pillConfig = ui.pillConfig,
+                                                fishCount = ui.fishCount,
                                                 modeMenuOpen = modeMenuOpen,
                                                 onModeAnchor = { modeMenuAnchor = it },
                                                 onModeMenuOpen = { modeMenuOpen = it },
@@ -989,6 +990,7 @@ private fun FeaturePage(
     bigBiteVibrate: Boolean,
     bigBiteVibrateMs: Int,
     pillConfig: PillConfig,
+    fishCount: Int,
     modeMenuOpen: Boolean,
     onModeAnchor: (Rect) -> Unit,
     onModeMenuOpen: (Boolean) -> Unit,
@@ -1154,7 +1156,11 @@ private fun FeaturePage(
                 lineHeight = 15.sp,
             )
         }
-        PillAutoControls(config = pillConfig, onChange = onPillConfig)
+        PillAutoControls(
+            config = pillConfig,
+            fishCount = fishCount,
+            onChange = onPillConfig,
+        )
         PillAlertControls(config = pillConfig, onChange = onPillConfig)
     }
 }

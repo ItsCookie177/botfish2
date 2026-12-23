@@ -18,6 +18,7 @@ data class OverlayUi(
     val pillConfig: PillConfig = PillConfig(),
     val captureHistory: List<CaptureHistoryEntry> = emptyList(),
     val onOffElapsedMs: Long = 0L,
+    val countdownRemainingMs: Long? = null,
     val bagFull: Boolean = false,
     val blurSupported: Boolean = true,
     val blurNote: String? = null,

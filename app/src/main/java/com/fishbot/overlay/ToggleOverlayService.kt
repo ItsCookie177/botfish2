@@ -100,6 +100,8 @@ class ToggleOverlayService : Service() {
     private var onOffStartedAt = 0L
     private var onOffFrozenMs = 0L
     private var onOffWasRunning = false
+    private val countdown = CountdownState()
+    private var autoStopSeenFish = 0
 
     private var pillHost: PillTouchHost? = null
     private var pillView: ComposeView? = null
@@ -169,6 +171,7 @@ class ToggleOverlayService : Service() {
         }
         scope.launch {
             CaptureBus.running.collect { running ->
+                val captureNow = SystemClock.elapsedRealtime()
                 if (wasCaptureRunning && !running && BotSettings.running &&
                     BotSettings.error == null
                 ) {
@@ -181,6 +184,10 @@ class ToggleOverlayService : Service() {
                     onOffStartedAt = 0L
                     onOffFrozenMs = 0L
                     onOffWasRunning = false
+                }
+                if (wasCaptureRunning != running) {
+                    countdown.onCaptureReset(captureNow, BotSettings.running)
+                    autoStopSeenFish = Session.fish
                 }
                 wasCaptureRunning = running
                 refreshUi()
@@ -353,7 +360,6 @@ class ToggleOverlayService : Service() {
         pillHost = host
         pillView = view
         pillParams = params
-        applyPillBlur()
         host.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             onPillLayoutChanged()
         }
@@ -503,9 +509,11 @@ class ToggleOverlayService : Service() {
         } else {
             ui.onOffElapsedMs
         }
-        val timerShape = PillFormatting.timerText(activeMs, config)
-            .map { if (it.isDigit()) '0' else it }
-            .joinToString("")
+        val timerShape = PillFormatting.timerText(
+            activeMs,
+            config,
+            ui.countdownRemainingMs,
+        ).map { if (it.isDigit()) '0' else it }.joinToString("")
         val live = ui.botRunning || ui.bagFull || ui.errorText != null
         val activeSeconds = PillFormatting.activeSeconds(activeMs)
         val chipText = if (live && config.showStats) {
@@ -885,7 +893,6 @@ class ToggleOverlayService : Service() {
         pillConfig = next
         PillAlertRuntime.config = pillConfig
         refreshUi()
-        applyPillBlur()
         scope.launch { runCatching { overlayPrefs.savePillConfig(pillConfig) } }
     }
 
@@ -896,20 +903,31 @@ class ToggleOverlayService : Service() {
         scope.launch { runCatching { overlayPrefs.clearCaptureHistory() } }
     }
 
+    private fun countdownDurationMs(config: PillConfig = pillConfig): Long =
+        config.countdownMinutes.coerceIn(5, 240) * 60_000L
+
     /** Hentikan bot otomatis saat hitung mundur habis atau target ikan tercapai. */
     private fun checkAutoStop(now: Long) {
-        if (!BotSettings.running) return
         val config = pillConfig
-        val activeMs = if (config.timerMode == PillTimerMode.PER_SESSION) {
-            SessionClock.elapsedMs(now)
-        } else {
-            onOffElapsedMs(now, true)
+        val running = BotSettings.running
+        countdown.configure(
+            durationMs = countdownDurationMs(config),
+            mode = config.timerMode,
+            enabled = config.countdownEnabled,
+            botRunning = running,
+            now = now,
+        )
+        if (!running) {
+            autoStopSeenFish = Session.fish
+            return
         }
-        val activeSec = PillFormatting.activeSeconds(activeMs)
-        val timeUp = config.countdownEnabled &&
-            activeSec >= config.countdownMinutes.coerceIn(5, 240) * 60L
+        val fish = Session.fish
+        val previousFish = autoStopSeenFish
+        autoStopSeenFish = fish
+        val timeUp = config.countdownEnabled && countdown.isExpired(now)
+        val target = config.targetFish.coerceIn(10, 500)
         val targetUp = config.targetEnabled &&
-            Session.fish >= config.targetFish.coerceIn(10, 500)
+            PillAutoStop.targetReached(previousFish, fish, target)
         if (!timeUp && !targetUp) return
         BotSettings.running = false
         BotSettings.error = null
@@ -919,26 +937,6 @@ class ToggleOverlayService : Service() {
         refreshUi()
         updateAnalysisPause()
         scheduleFade()
-    }
-
-    private fun applyPillBlur() {
-        val host = pillHost ?: return
-        val params = pillParams ?: return
-        val blurDp = pillConfig.blurDp.coerceIn(0, 24)
-        val canBlur = Build.VERSION.SDK_INT >= OverlayTokens.BLUR_API &&
-            blurSupported() &&
-            blurDp > 0
-        if (canBlur) {
-            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-            params.setBlurBehindRadius(dp(blurDp))
-        } else {
-            val hadBlur = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND != 0
-            params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
-            if (Build.VERSION.SDK_INT >= OverlayTokens.BLUR_API) {
-                if (hadBlur || blurDp == 0) params.setBlurBehindRadius(0)
-            }
-        }
-        runCatching { windowManager.updateViewLayout(host, params) }
     }
 
     private fun onOffElapsedMs(now: Long, running: Boolean): Long {
@@ -977,6 +975,7 @@ class ToggleOverlayService : Service() {
             // Bot ON melanjutkan timer sesi; reset hanya saat capture dimulai.
             SessionClock.resume()
         }
+        autoStopSeenFish = Session.fish
         refreshUi()
         updateAnalysisPause()
         scheduleFade()
@@ -1061,12 +1060,25 @@ class ToggleOverlayService : Service() {
         }
         lastBagFull = bagFull
         val now = SystemClock.elapsedRealtime()
+        val botRunning = BotSettings.running
+        countdown.configure(
+            durationMs = countdownDurationMs(),
+            mode = pillConfig.timerMode,
+            enabled = pillConfig.countdownEnabled,
+            botRunning = botRunning,
+            now = now,
+        )
         val nextUi = OverlayUi(
-            botRunning = BotSettings.running,
+            botRunning = botRunning,
             captureRunning = CaptureBus.running.value,
             backend = BackendManager.current()?.name?.substringBefore(" ("),
             elapsedMs = SessionClock.elapsedMs(now),
-            onOffElapsedMs = onOffElapsedMs(now, BotSettings.running),
+            onOffElapsedMs = onOffElapsedMs(now, botRunning),
+            countdownRemainingMs = if (pillConfig.countdownEnabled) {
+                countdown.remainingMs(now)
+            } else {
+                null
+            },
             features = features,
             delayMs = BotSettings.castDelay.value.toInt().coerceIn(
                 OverlayTokens.DELAY_MIN_MS,

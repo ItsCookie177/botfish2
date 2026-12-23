@@ -198,6 +198,7 @@ fun FishSwitch(
         label = "switch-value",
     )
     val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Box(
         modifier = modifier
             .size(OverlayTokens.SWITCH_TOUCH_WIDTH_DP.dp, OverlayTokens.SWITCH_TOUCH_HEIGHT_DP.dp)
@@ -221,7 +222,13 @@ fun FishSwitch(
                 .width(OverlayTokens.SWITCH_TRACK_WIDTH_DP.dp)
                 .height(OverlayTokens.SWITCH_TRACK_HEIGHT_DP.dp)
                 .clip(RoundedCornerShape(OverlayTokens.SWITCH_TRACK_HEIGHT_DP.dp / 2))
-                .background(lerp(palette.track, FishTokens.Accent, progress)),
+                .background(
+                    lerp(
+                        OverlayTheme.controlSurface(palette, pressed && enabled),
+                        FishTokens.Accent,
+                        progress,
+                    ),
+                ),
         )
         Box(
             Modifier
@@ -325,6 +332,7 @@ fun ToggleChip(
     val palette = LocalOverlayPalette.current
     val shape = RoundedCornerShape(OverlayTokens.CHIP_RADIUS_DP.dp)
     val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Row(
         modifier = modifier
             .heightIn(min = OverlayTokens.CHIP_MIN_DP.dp)
@@ -335,7 +343,7 @@ fun ToggleChip(
                 if (checked) {
                     Brush.verticalGradient(listOf(FishTokens.Accent, FishTokens.AccentDeep))
                 } else {
-                    SolidColor(palette.surface2)
+                    SolidColor(OverlayTheme.controlSurface(palette, pressed))
                 },
                 shape,
             )
@@ -393,6 +401,7 @@ fun SegmentedControl(
             val selected = index == selectedIndex
             val shape = RoundedCornerShape(OverlayTokens.SEG_ITEM_RADIUS_DP.dp)
             val interaction = remember(label) { MutableInteractionSource() }
+            val pressed by interaction.collectIsPressedAsState()
             // Segmen selebar isinya; tidak dibagi rata supaya teks tidak terpotong.
             Box(
                 modifier = Modifier
@@ -404,7 +413,7 @@ fun SegmentedControl(
                         if (selected) {
                             Brush.verticalGradient(listOf(FishTokens.Accent, FishTokens.AccentDeep))
                         } else {
-                            SolidColor(Color.Transparent)
+                            SolidColor(OverlayTheme.controlSurface(palette, pressed))
                         },
                         shape,
                     )
@@ -501,13 +510,13 @@ fun FishSlider(
         val trackRight = size.width - thumbPx / 2f
 
         drawRoundRect(
-            color = palette.outline,
+            color = OverlayTheme.controlSurface(palette, pressed = true),
             topLeft = Offset(trackLeft - borderPx, cy - trackPx / 2f - borderPx),
             size = Size(trackRight - trackLeft + borderPx * 2f, trackPx + borderPx * 2f),
             cornerRadius = trackRadius,
         )
         drawRoundRect(
-            color = palette.surface2,
+            color = OverlayTheme.controlSurface(palette),
             topLeft = Offset(trackLeft, cy - trackPx / 2f),
             size = Size(trackRight - trackLeft, trackPx),
             cornerRadius = trackRadius,
@@ -594,10 +603,10 @@ fun ValueChip(text: String, modifier: Modifier = Modifier) {
 fun StepButton(icon: Int, description: String, enabled: Boolean, onClick: () -> Unit) {
     val palette = LocalOverlayPalette.current
     val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Box(
         modifier = Modifier
             .size(OverlayTokens.TOUCH_TARGET_DP.dp)
-            .graphicsLayer { alpha = if (enabled) 1f else OverlayTokens.DISABLED_ALPHA }
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -612,13 +621,18 @@ fun StepButton(icon: Int, description: String, enabled: Boolean, onClick: () -> 
             Modifier
                 .size(OverlayTokens.SLIDER_STEP_BUTTON_DP.dp)
                 .shadow(1.dp, CircleShape)
-                .background(palette.surface2, CircleShape),
+                .background(
+                    OverlayTheme.controlSurface(palette, pressed && enabled),
+                    CircleShape,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 painter = painterResource(icon),
                 contentDescription = null,
-                tint = palette.onSurface,
+                tint = palette.onSurface.copy(
+                    alpha = if (enabled) 1f else OverlayTokens.CONTROL_ICON_DISABLED_ALPHA,
+                ),
                 modifier = Modifier.size(18.dp),
             )
         }
