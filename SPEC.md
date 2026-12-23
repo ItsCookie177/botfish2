@@ -341,7 +341,6 @@ Event yang terlihat (caption muncul di bawah bar):
 | Terbalik! | KONTROL TERBALIK: sublabel tombol Tarik jadi "tahan biar turun", tahan = kotak turun, lepas = naik. Bubble "Tahan turun - Lepas naik". Berakhir di caption "Normal lagi" |
 | Tipuan! | BELUM JELAS dari video (ada penanda segitiga di sisi bar, Tali turun ke 98%) |
 | Aku dulu!, Ikuti, Siap!, Melaju! | fase gerak boss; efek persisnya belum diketahui, anggap kecepatan ikan bisa berubah mendadak |
-| bubble "Beku: zona membeku" | belum jelas efeknya |
 
 Konsekuensi untuk bot:
 1. Jangan hardcode ROI bar. Tiap frame cari semua bar (persegi panjang
@@ -353,7 +352,7 @@ Konsekuensi untuk bot:
    jangan ubah keputusan secara drastis: pertahankan status terakhir atau
    pakai histeresis lebih besar.
 3. Deteksi kontrol terbalik lewat sublabel tombol Tarik ("tahan biar naik"
-   vs "tahan biar turun"): template match atau OCR kecil di ROI sublabel
+   vs "tahan biar turun"): template match di ROI sublabel
    (teks terlihat kekuningan saat terbalik). Saat terbalik, inversi output
    controller (hold <-> release). Fallback: caption "Terbalik!"/"Normal lagi".
 4. Kecepatan ikan bisa berubah mendadak: lookahead dan deadzone adaptif.
