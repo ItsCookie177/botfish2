@@ -267,6 +267,7 @@ fun PillView(
             val containerModifier = if (vertical) {
                 Modifier
                     .widthIn(min = outerHeight.dp)
+                    .clip(shape)
                     .background(background, shape)
                     .then(
                         if (borderWidthDp > 0) {
@@ -279,6 +280,7 @@ fun PillView(
             } else {
                 Modifier
                     .height(outerHeight.dp)
+                    .clip(shape)
                     .background(background, shape)
                     .then(
                         if (borderWidthDp > 0) {

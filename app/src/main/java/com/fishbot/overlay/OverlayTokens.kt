@@ -133,6 +133,13 @@ object OverlayTokens {
     const val PILL_CHIP_PADDING_DP = 8
     const val PILL_CHIP_RADIUS_DP = 14
     const val PILL_OUTER_PAD_DP = 10
+    const val SHADOW_E2_ELEVATION_DP = 12
+    const val SHADOW_E2_ALPHA = 0.4f
+    const val PREVIEW_TOOLBAR_BUTTON_HEIGHT_DP = 32
+    const val PREVIEW_TOOLBAR_PADDING_DP = 4
+    const val PREVIEW_TOOLBAR_BUTTON_RADIUS_DP = 10
+    const val PREVIEW_TOOLBAR_BOTTOM_DP = 8
+    const val PREVIEW_TOOLBAR_AREA_GAP_DP = 16
     const val PILL_SHADOW_DP = 30
     const val PILL_SHADOW_OFFSET_DP = 10
     const val PILL_SHADOW_ALPHA = 0.50f

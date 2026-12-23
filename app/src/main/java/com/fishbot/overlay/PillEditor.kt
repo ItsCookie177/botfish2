@@ -43,8 +43,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
@@ -69,6 +70,26 @@ private val EditorEase = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 private const val EDITOR_DISABLED_ALPHA = 0.35f
 private val EditorCardShape = RoundedCornerShape(14.dp)
 private val EditorButtonShape = RoundedCornerShape(18.dp)
+private val PreviewToolbarButtonShape = RoundedCornerShape(
+    OverlayTokens.PREVIEW_TOOLBAR_BUTTON_RADIUS_DP.dp,
+)
+private val PreviewToolbarHeight = (
+    OverlayTokens.PREVIEW_TOOLBAR_BUTTON_HEIGHT_DP +
+        2 * OverlayTokens.PREVIEW_TOOLBAR_PADDING_DP
+    ).dp
+private val PreviewToolbarTouchInset = (
+    (OverlayTokens.TOUCH_TARGET_DP -
+        OverlayTokens.PREVIEW_TOOLBAR_BUTTON_HEIGHT_DP -
+        2 * OverlayTokens.PREVIEW_TOOLBAR_PADDING_DP) / 2
+    ).dp
+
+private fun Modifier.editorE2Shadow(shape: Shape): Modifier = shadow(
+    elevation = OverlayTokens.SHADOW_E2_ELEVATION_DP.dp,
+    shape = shape,
+    clip = false,
+    ambientColor = OverlayTheme.ShadowE2,
+    spotColor = OverlayTheme.ShadowE2,
+)
 
 private enum class EditorTab(val label: String, val icon: Int) {
     ISI("Isi", R.drawable.ic_grid4),
@@ -179,9 +200,7 @@ fun PillEditor(
     }
 }
 
-private val EditorBackdrop = Brush.verticalGradient(
-    listOf(Color(0xFF2F94C0), Color(0xFF1F6F96)),
-)
+private val EditorBackdrop = OverlayTheme.EditorWaterBrush
 
 @Composable
 private fun EditorContent(
@@ -284,7 +303,7 @@ private fun EditorHeader(
         Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(palette.surface2, shape)
+            .background(palette.surface, shape)
             .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
             .padding(4.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -375,7 +394,8 @@ private fun EditorIconButton(
             Modifier
                 .size(visualSize)
                 .clip(CircleShape)
-                .background(palette.surface, CircleShape),
+                .background(palette.surface2, CircleShape)
+                .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -410,7 +430,7 @@ private fun EditorTabList(
     Box(
         modifier
             .clip(shape)
-            .background(palette.surface2, shape)
+            .background(palette.surface, shape)
             .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape),
     ) {
         Column(
@@ -434,7 +454,12 @@ private fun EditorTabList(
                         }
                         .clip(EditorButtonShape)
                         .background(
-                            if (active) palette.accent else Color.Transparent,
+                            if (active) palette.accent else palette.surface2,
+                            EditorButtonShape,
+                        )
+                        .border(
+                            OverlayTokens.TILE_BORDER_DP.dp,
+                            palette.outline,
                             EditorButtonShape,
                         )
                         .clickable(
@@ -471,7 +496,7 @@ private fun EditorTabList(
                 .graphicsLayer { alpha = fadeAlpha }
                 .background(
                     Brush.verticalGradient(
-                        listOf(palette.surface2.copy(alpha = 0f), palette.surface2),
+                        listOf(palette.surface.copy(alpha = 0f), palette.surface),
                     ),
                 ),
         )
@@ -500,19 +525,29 @@ private fun EditorPreview(
         config = config,
         size = pillSize,
     )
-    Box(modifier) {
+    BoxWithConstraints(modifier) {
+        val previewAreaHeight = (
+            maxHeight - PreviewToolbarHeight - OverlayTokens.PREVIEW_TOOLBAR_AREA_GAP_DP.dp
+            ).coerceAtLeast(1.dp)
         AutoScaledPill(
             previewState = previewState,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 64.dp),
+                .fillMaxWidth()
+                .height(previewAreaHeight)
+                .padding(horizontal = 8.dp),
         )
         PreviewModeBar(
             mode = mode,
             onMode = onMode,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                .padding(
+                    horizontal = 4.dp,
+                    bottom = (
+                        OverlayTokens.PREVIEW_TOOLBAR_BOTTOM_DP -
+                            PreviewToolbarTouchInset.value.roundToInt()
+                        ).coerceAtLeast(0).dp,
+                ),
         )
     }
 }
@@ -537,8 +572,9 @@ private fun AutoScaledPill(
         val pillH = placeable.height.coerceAtLeast(1)
         val scale = min(1f, min(maxW.toFloat() / pillW, maxH.toFloat() / pillH))
         val scaledW = (pillW * scale).roundToInt()
+        val scaledH = (pillH * scale).roundToInt()
         layout(maxW, maxH) {
-            placeable.placeWithLayer((maxW - scaledW) / 2, 0) {
+            placeable.placeWithLayer((maxW - scaledW) / 2, (maxH - scaledH) / 2) {
                 scaleX = scale
                 scaleY = scale
                 transformOrigin = TransformOrigin(0f, 0f)
@@ -555,53 +591,71 @@ private fun PreviewModeBar(
 ) {
     val palette = LocalOverlayPalette.current
     val container = EditorCardShape
-    Row(
-        modifier
-            .clip(container)
-            .background(palette.surface, container)
-            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, container)
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    Box(
+        modifier = modifier.height(OverlayTokens.TOUCH_TARGET_DP.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        PreviewMode.entries.forEach { item ->
-            val active = item == mode
-            val shape = EditorButtonShape
-            val interaction = remember(item) { MutableInteractionSource() }
-            val scale = rememberPressScale(interaction, OverlayTokens.PRESS_SCALE)
-            Box(
-                Modifier
-                    .heightIn(min = OverlayTokens.TOUCH_TARGET_DP.dp)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                    }
-                    .clip(shape)
-                    .background(
-                        if (active) {
-                            Brush.verticalGradient(
-                                listOf(palette.accent, palette.accentDeep),
+        Box(
+            Modifier
+                .matchParentSize()
+                .padding(vertical = PreviewToolbarTouchInset)
+                .editorE2Shadow(container)
+                .clip(container)
+                .background(palette.surface2, container)
+                .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, container),
+        )
+        Row(
+            Modifier
+                .height(OverlayTokens.TOUCH_TARGET_DP.dp)
+                .padding(horizontal = OverlayTokens.PREVIEW_TOOLBAR_PADDING_DP.dp),
+            horizontalArrangement = Arrangement.spacedBy(OverlayTokens.SPACE_1_DP.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PreviewMode.entries.forEach { item ->
+                val active = item == mode
+                val interaction = remember(item) { MutableInteractionSource() }
+                val scale = rememberPressScale(interaction, OverlayTokens.PRESS_SCALE)
+                Box(
+                    Modifier
+                        .height(OverlayTokens.TOUCH_TARGET_DP.dp)
+                        .graphicsLayer {
+                            scaleX = scale
+                            scaleY = scale
+                        }
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = { onMode(item) },
+                        ),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        Modifier
+                            .height(
+                                OverlayTokens.PREVIEW_TOOLBAR_BUTTON_HEIGHT_DP.dp,
                             )
-                        } else {
-                            SolidColor(Color.Transparent)
-                        },
-                        shape,
-                    )
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        role = Role.Tab,
-                        onClick = { onMode(item) },
-                    )
-                    .padding(horizontal = 8.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    item.label,
-                    color = if (active) palette.onAccent else palette.onSurface,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                )
+                            .clip(PreviewToolbarButtonShape)
+                            .background(
+                                if (active) {
+                                    SolidColor(palette.accent)
+                                } else {
+                                    SolidColor(palette.surface2)
+                                },
+                                PreviewToolbarButtonShape,
+                            )
+                            .padding(horizontal = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            item.label,
+                            color = if (active) palette.onAccent else palette.onSurface,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            maxLines = 1,
+                        )
+                    }
+                }
             }
         }
     }
@@ -861,11 +915,7 @@ private fun StatToggle(
             }
             .clip(shape)
             .background(
-                if (checked) {
-                    Brush.verticalGradient(listOf(palette.accent, palette.accentDeep))
-                } else {
-                    SolidColor(palette.surface2)
-                },
+                SolidColor(if (checked) palette.accent else palette.surface2),
                 shape,
             )
             .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
@@ -949,7 +999,7 @@ private fun EditorValueChip(text: String, modifier: Modifier = Modifier) {
         fontSize = 12.sp,
         fontWeight = FontWeight.ExtraBold,
         modifier = modifier
-            .background(palette.surface, EditorCardShape)
+            .background(palette.surface2, EditorCardShape)
             .border(OverlayTokens.PANEL_BORDER_DP.dp, palette.outline, EditorCardShape)
             .padding(horizontal = 12.dp, vertical = 4.dp),
     )
@@ -1106,13 +1156,7 @@ private fun EditorSegmented(
                     }
                     .clip(shape)
                     .background(
-                        if (selected) {
-                            Brush.verticalGradient(
-                                listOf(palette.accent, palette.accentDeep),
-                            )
-                        } else {
-                            SolidColor(Color.Transparent)
-                        },
+                        SolidColor(if (selected) palette.accent else palette.surface2),
                         shape,
                     )
                     .clickable(
@@ -1276,7 +1320,7 @@ private fun ThemeDefaultButton(onClick: () -> Unit) {
             fontWeight = FontWeight.ExtraBold,
             modifier = Modifier
                 .clip(EditorButtonShape)
-                .background(palette.surface, EditorButtonShape)
+                .background(palette.surface2, EditorButtonShape)
                 .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, EditorButtonShape)
                 .padding(horizontal = 8.dp, vertical = 4.dp),
         )
@@ -1296,7 +1340,7 @@ private fun EditorPresetStrip(
             .fillMaxWidth()
             .heightIn(min = 64.dp, max = 72.dp)
             .clip(shape)
-            .background(palette.surface2, shape)
+            .background(palette.surface, shape)
             .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1364,7 +1408,7 @@ private fun EditorPresetStrip(
                         .graphicsLayer { alpha = leftFade }
                         .background(
                             Brush.horizontalGradient(
-                                listOf(palette.surface2, palette.surface2.copy(alpha = 0f)),
+                                listOf(palette.surface, palette.surface.copy(alpha = 0f)),
                             ),
                         ),
                 )
@@ -1377,8 +1421,8 @@ private fun EditorPresetStrip(
                         .background(
                             Brush.horizontalGradient(
                                 listOf(
-                                    palette.surface2.copy(alpha = 0f),
-                                    palette.surface2,
+                                    palette.surface.copy(alpha = 0f),
+                                    palette.surface,
                                 ),
                             ),
                         ),
@@ -1405,7 +1449,7 @@ private fun PresetTile(
                 scaleY = scale
             }
             .clip(itemShape)
-            .background(palette.surface, itemShape)
+            .background(palette.surface2, itemShape)
             .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, itemShape)
             .clickable(
                 interactionSource = interaction,

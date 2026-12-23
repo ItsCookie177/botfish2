@@ -108,6 +108,9 @@ class ToggleOverlayService : Service() {
     private var menuParams: WindowManager.LayoutParams? = null
 
     private var pillLayoutPosted = false
+    private var pillRelayoutGeneration = 0
+    private var lastPillLayoutKey: String? = null
+    private var lastPillLoggedSize: Pair<Int, Int>? = null
     private var pillSnapAnimator: ValueAnimator? = null
     private var initialPositioned = false
     private var draggingPill = false
@@ -256,6 +259,7 @@ class ToggleOverlayService : Service() {
             initialPositioned = false
             refreshUi()
             applyPlacement()
+            schedulePillRelayout()
             scheduleFade()
         }
     }
@@ -326,6 +330,8 @@ class ToggleOverlayService : Service() {
                 ),
             )
         }
+        lastPillLayoutKey = null
+        lastPillLoggedSize = null
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -364,11 +370,19 @@ class ToggleOverlayService : Service() {
         pillView = null
         pillParams = null
         initialPositioned = false
+        lastPillLayoutKey = null
+        lastPillLoggedSize = null
+        pillRelayoutGeneration++
     }
 
     private fun onPillLayoutChanged() {
         val host = pillHost ?: return
         if (host.width <= 0 || host.height <= 0) return
+        val size = host.width to host.height
+        if (size != lastPillLoggedSize) {
+            lastPillLoggedSize = size
+            Log.d("FishBot", "pill window ${host.width}x${host.height}px")
+        }
         if (!initialPositioned) {
             initialPositioned = true
             applyPlacement()
@@ -451,6 +465,73 @@ class ToggleOverlayService : Service() {
         val view = pillHost ?: return
         val params = pillParams ?: return
         runCatching { windowManager.updateViewLayout(view, params) }
+    }
+
+    /**
+     * Konten pil boleh berubah lebar (preset, chip statistik, timer, ukuran pil).
+     * Paksa Compose mengukur ulang seluruh anak dengan window WRAP_CONTENT,
+     * kirim ulang layout ke WindowManager, lalu jepit posisi ke dalam layar.
+     */
+    private fun schedulePillRelayout() {
+        val host = pillHost ?: return
+        val params = pillParams ?: return
+        pillRelayoutGeneration++
+        val generation = pillRelayoutGeneration
+        params.width = WindowManager.LayoutParams.WRAP_CONTENT
+        params.height = WindowManager.LayoutParams.WRAP_CONTENT
+        pillView?.requestLayout()
+        host.requestLayout()
+        updatePillNow()
+        Choreographer.getInstance().postFrameCallback {
+            if (pillHost !== host || generation != pillRelayoutGeneration) return@postFrameCallback
+            pillView?.requestLayout()
+            host.requestLayout()
+            updatePillNow()
+            host.post {
+                if (pillHost !== host || generation != pillRelayoutGeneration) return@post
+                keepPillAnchor()
+                updatePillNow()
+            }
+        }
+    }
+
+    /** Sidik konten yang memengaruhi lebar pil; angka timer disamakan agar tidak tiap detik. */
+    private fun pillLayoutKey(ui: OverlayUi): String {
+        val config = ui.pillConfig
+        val activeMs = if (config.timerMode == PillTimerMode.PER_SESSION) {
+            ui.elapsedMs
+        } else {
+            ui.onOffElapsedMs
+        }
+        val timerShape = PillFormatting.timerText(activeMs, config)
+            .map { if (it.isDigit()) '0' else it }
+            .joinToString("")
+        val live = ui.botRunning || ui.bagFull || ui.errorText != null
+        val activeSeconds = PillFormatting.activeSeconds(activeMs)
+        val chipText = if (live && config.showStats) {
+            config.selectedChips().joinToString(",") { chip ->
+                PillFormatting.chipValue(
+                    chip = chip,
+                    fish = ui.fishCount,
+                    casts = ui.casts,
+                    bigBite = ui.bigBiteCount,
+                    activeSeconds = activeSeconds,
+                    config = config,
+                )
+            }
+        } else {
+            ""
+        }
+        return listOf(
+            config,
+            ui.settings.pillSize,
+            ui.botRunning,
+            ui.bagFull,
+            ui.errorText,
+            ui.stageLabel,
+            timerShape,
+            chipText,
+        ).joinToString("|")
     }
 
     private val pillTouchListener = object : PillTouchHost.Listener {
@@ -980,7 +1061,7 @@ class ToggleOverlayService : Service() {
         }
         lastBagFull = bagFull
         val now = SystemClock.elapsedRealtime()
-        ui.value = OverlayUi(
+        val nextUi = OverlayUi(
             botRunning = BotSettings.running,
             captureRunning = CaptureBus.running.value,
             backend = BackendManager.current()?.name?.substringBefore(" ("),
@@ -1009,6 +1090,12 @@ class ToggleOverlayService : Service() {
             detectingHud = detectingHud,
             panel = panelState,
         )
+        ui.value = nextUi
+        val layoutKey = pillLayoutKey(nextUi)
+        if (layoutKey != lastPillLayoutKey) {
+            lastPillLayoutKey = layoutKey
+            schedulePillRelayout()
+        }
     }
 
     /** Simpan panel sekali per perubahan; ukuran baru dikirim saat jari lepas. */

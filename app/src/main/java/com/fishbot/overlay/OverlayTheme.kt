@@ -81,6 +81,12 @@ object OverlayTheme {
 
     val DangerBrush = Brush.verticalGradient(listOf(DangerLight, DangerDark))
 
+    /** Gradien air di belakang editor pil; viewport tengah dibiarkan transparan. */
+    val EditorWaterTop = Color(0xFF2F94C0)
+    val EditorWaterBottom = Color(0xFF1F6F96)
+    val EditorWaterBrush = Brush.verticalGradient(listOf(EditorWaterTop, EditorWaterBottom))
+    val ShadowE2 = Color(0xFF000000).copy(alpha = OverlayTokens.SHADOW_E2_ALPHA)
+
     fun palette(name: OverlayThemeName): OverlayPalette = when (name) {
         OverlayThemeName.LAUNCHER -> Launcher
         OverlayThemeName.KREM -> Krem
