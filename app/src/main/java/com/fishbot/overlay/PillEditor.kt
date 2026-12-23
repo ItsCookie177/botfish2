@@ -7,7 +7,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -214,8 +213,8 @@ private fun EditorContent(
                 onClick = {},
             ),
     ) {
-        val leftWidth = (maxWidth * 0.23f).coerceIn(160.dp, 216.dp)
-        val rightWidth = (maxWidth * 0.32f).coerceIn(192.dp, 340.dp)
+        val leftWidth = (maxWidth * 0.20f).coerceIn(120.dp, 200.dp)
+        val rightWidth = (maxWidth * 0.38f).coerceIn(230.dp, 360.dp)
         Column(
             Modifier
                 .fillMaxSize()
@@ -233,7 +232,8 @@ private fun EditorContent(
             Row(
                 Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .heightIn(min = 160.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 EditorTabList(
@@ -1294,6 +1294,7 @@ private fun EditorPresetStrip(
     Row(
         Modifier
             .fillMaxWidth()
+            .heightIn(min = 64.dp, max = 72.dp)
             .clip(shape)
             .background(palette.surface2, shape)
             .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
@@ -1316,10 +1317,7 @@ private fun EditorPresetStrip(
             )
         } else {
             val listState = rememberLazyListState()
-            val snapBehavior = rememberSnapFlingBehavior(
-                lazyListState = listState,
-                snapPosition = SnapPosition.Start,
-            )
+            val snapBehavior = rememberSnapFlingBehavior(listState)
             val canScrollBack by remember {
                 derivedStateOf { listState.canScrollBackward }
             }
@@ -1342,7 +1340,11 @@ private fun EditorPresetStrip(
                 ),
                 label = "preset-fade-right",
             )
-            Box(Modifier.weight(1f)) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(48.dp),
+            ) {
                 LazyRow(
                     state = listState,
                     flingBehavior = snapBehavior,
@@ -1357,8 +1359,8 @@ private fun EditorPresetStrip(
                 Box(
                     Modifier
                         .align(Alignment.CenterStart)
-                        .fillMaxHeight()
                         .width(24.dp)
+                        .fillMaxHeight()
                         .graphicsLayer { alpha = leftFade }
                         .background(
                             Brush.horizontalGradient(
@@ -1369,8 +1371,8 @@ private fun EditorPresetStrip(
                 Box(
                     Modifier
                         .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
                         .width(24.dp)
+                        .fillMaxHeight()
                         .graphicsLayer { alpha = rightFade }
                         .background(
                             Brush.horizontalGradient(
