@@ -38,9 +38,9 @@ class DebugSaver(context: Context) {
     }
 
     private fun save(frame: Frame, state: GameState?, castFill: Float?) {
-        val bitmap = Bitmap
-            .createBitmap(frame.argb, frame.width, frame.height, Bitmap.Config.ARGB_8888)
-            .copy(Bitmap.Config.ARGB_8888, true)
+        val base = Bitmap.createBitmap(frame.argb, frame.width, frame.height, Bitmap.Config.ARGB_8888)
+        val bitmap = base.copy(Bitmap.Config.ARGB_8888, true)
+        base.recycle()
         val canvas = Canvas(bitmap)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE

@@ -1161,24 +1161,6 @@ class ToggleOverlayService : Service() {
         refreshUi()
     }
 
-    private fun setFeature(key: String, value: Boolean) {
-        val f = FeatureSettings.snapshot()
-        val next = when (key) {
-            "lempar" -> f.copy(lempar = value)
-            "minigame" -> f.copy(minigame = value)
-            "boss" -> f.copy(boss = value)
-            "tutup" -> f.copy(tutup = value)
-            "anti" -> f.copy(antiStuck = value)
-            "bag" -> f.copy(bagPenuh = value)
-            "debug" -> f.copy(debug = value)
-            "garis" -> f.copy(garis = value)
-            else -> f
-        }
-        FeatureSettings.apply(next)
-        refreshUi()
-        scope.launch { runCatching { featurePrefs.save(next) } }
-    }
-
     private fun setDelay(value: Int) {
         val stepped = ((value.toFloat() / OverlayTokens.DELAY_STEP_MS).roundToInt() *
             OverlayTokens.DELAY_STEP_MS).coerceIn(

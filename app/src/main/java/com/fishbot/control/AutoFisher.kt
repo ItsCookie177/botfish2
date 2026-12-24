@@ -87,7 +87,7 @@ class AutoFisher(
             }
 
             GameState.CASTING -> {
-                // Fill/release handled by CaptureService through CastController.
+                // Fill/release handled by CaptureService through CastPlanner.
             }
 
             GameState.WAITING -> {

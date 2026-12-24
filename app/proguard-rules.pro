@@ -7,6 +7,12 @@
 -keep class org.lsposed.hiddenapibypass.** { *; }
 -dontwarn org.lsposed.hiddenapibypass.**
 
+# JNI bridges: nama kelas + method native harus sama dengan symbol di
+# libframevisionjni.so (FrameVisionNative, BigBiteNative, BarDetectNative).
+-keep class com.fishbot.vision.FrameVisionNative { *; }
+-keep class com.fishbot.vision.BigBiteNative { *; }
+-keep class com.fishbot.vision.BarDetectNative { *; }
+
 # Strip debug logging from release builds. Errors/warnings stay.
 -assumenosideeffects class android.util.Log {
     public static *** d(...);

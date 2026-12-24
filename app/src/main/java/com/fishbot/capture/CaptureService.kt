@@ -942,7 +942,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
         CaptureBus.auto.value = "auto: tas penuh, berhenti"
         updateNotification("Tas penuh, bot berhenti")
         notifyBagFull()
-        Log.w(TAG, "tas penuh (cek tiap 3x tutup hasil), bot OFF")
+        Log.w(TAG, "tas penuh (cek ulang tiap 3 dtk), bot OFF")
         mainHandler.post {
             Toast.makeText(this, "Tas penuh, bot berhenti", Toast.LENGTH_LONG).show()
         }

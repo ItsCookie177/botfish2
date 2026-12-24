@@ -3,6 +3,7 @@ package com.fishbot.vision
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+import java.util.Arrays
 
 /** Bounding box tombol-tombol jangkar panel profil yang terdeteksi. */
 data class ProfileHit(
@@ -15,8 +16,31 @@ data class ProfileHit(
 /**
  * Pure-Kotlin detector over [Frame]. No Android classes so it can be unit
  * tested with the reference screenshots in docs/ref.
+ *
+ * Scratch buffer dipakai ulang tiap frame; satu instance hanya untuk satu
+ * thread (thread capture).
  */
 class Detector(private val calibration: Calibration = Calibration.Default) {
+
+    private var profileMask = BooleanArray(0)
+    private var maskScratch = BooleanArray(0)
+    private var seenScratch = BooleanArray(0)
+    private var stackScratch = IntArray(0)
+    private var rowLScratch = FloatArray(0)
+    private var rowGScratch = FloatArray(0)
+    private var sortScratch = FloatArray(0)
+
+    private fun profileMaskFor(size: Int): BooleanArray {
+        if (profileMask.size < size) profileMask = BooleanArray(size)
+        Arrays.fill(profileMask, 0, size, false)
+        return profileMask
+    }
+
+    private fun maskFor(size: Int): BooleanArray {
+        if (maskScratch.size < size) maskScratch = BooleanArray(size)
+        Arrays.fill(maskScratch, 0, size, false)
+        return maskScratch
+    }
 
     /** RESULT is checked first, because the IDLE "Mancing" button stays visible behind the popup. */
     fun detectState(
@@ -78,7 +102,7 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
 
         val blueLimit = calibration.profileBlueTolerance * calibration.profileBlueTolerance
         val altLimit = calibration.profileBlueAltTolerance * calibration.profileBlueAltTolerance
-        val downMask = BooleanArray(dw * dh)
+        val downMask = profileMaskFor(dw * dh)
         for (yy in 0 until dh) {
             val sy = yy * stride
             for (xx in 0 until dw) {
@@ -319,8 +343,12 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
         height: Int,
         minPixels: Int,
     ): List<Component> {
-        val seen = BooleanArray(mask.size)
-        val stack = IntArray(mask.size)
+        val size = mask.size
+        if (seenScratch.size < size) seenScratch = BooleanArray(size)
+        if (stackScratch.size < size) stackScratch = IntArray(size)
+        val seen = seenScratch
+        val stack = stackScratch
+        Arrays.fill(seen, 0, size, false)
         val result = ArrayList<Component>()
         for (y in 0 until height) {
             for (x in 0 until width) {
@@ -399,7 +427,7 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
         if (x0 > x1 || y0 > y1) return emptyList()
         val rw = x1 - x0 + 1
         val rh = y1 - y0 + 1
-        val mask = BooleanArray(rw * rh)
+        val mask = maskFor(rw * rh)
         for (yy in 0 until rh) {
             val row = (y0 + yy) * frame.width + x0
             for (xx in 0 until rw) {
@@ -512,8 +540,13 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
                 val x = sampleX(px0 + (px1 - px0) * (ix + 0.5f) / POPUP_PILL_COLS)
                 val argb = frame.pixel(x, y)
                 if (distanceSq(argb, calibration.creamColor) <= creamLimit) continue
-                val c = hsvOf(argb)
-                if (c.sat > 0.22f && c.value > 0.35f) colored++
+                val r = ((argb ushr 16) and 0xFF) / 255f
+                val g = ((argb ushr 8) and 0xFF) / 255f
+                val b = (argb and 0xFF) / 255f
+                val mx = maxOf(r, g, b)
+                val mn = minOf(r, g, b)
+                val sat = if (mx <= 0f) 0f else (mx - mn) / mx
+                if (sat > 0.22f && mx > 0.35f) colored++
             }
             if (colored >= POPUP_PILL_COLS * 0.5f) {
                 run++
@@ -530,29 +563,6 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
             (1f - POPUP_MIN_CREAM_RATIO)).coerceIn(0f, 1f)
         val score = POPUP_CREAM_WEIGHT * creamNorm + (1f - POPUP_CREAM_WEIGHT) * support
         return score >= POPUP_MIN_SCORE
-    }
-
-    private data class Hsv(val hue: Float, val sat: Float, val value: Float)
-
-    private fun hsvOf(argb: Int): Hsv {
-        val r = ((argb ushr 16) and 0xFF) / 255f
-        val g = ((argb ushr 8) and 0xFF) / 255f
-        val b = (argb and 0xFF) / 255f
-        val mx = maxOf(r, g, b)
-        val mn = minOf(r, g, b)
-        val delta = mx - mn
-        val sat = if (mx <= 0f) 0f else delta / mx
-        var hue = if (delta <= 0f) {
-            0f
-        } else {
-            when (mx) {
-                r -> 60f * (((g - b) / delta) % 6f)
-                g -> 60f * ((b - r) / delta + 2f)
-                else -> 60f * ((r - g) / delta + 4f)
-            }
-        }
-        if (hue < 0f) hue += 360f
-        return Hsv(hue, sat, mx)
     }
 
     /**
@@ -601,10 +611,25 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
                 val dy = y - cy
                 val dSq = dx * dx + dy * dy
                 if (dSq <= outerSq) {
-                    val c = hsvOf(frame.pixel(px, py))
-                    val hue = c.hue
-                    val sat = c.sat
-                    val value = c.value
+                    val argb = frame.pixel(px, py)
+                    val r = ((argb ushr 16) and 0xFF) / 255f
+                    val g = ((argb ushr 8) and 0xFF) / 255f
+                    val b = (argb and 0xFF) / 255f
+                    val mx = maxOf(r, g, b)
+                    val mn = minOf(r, g, b)
+                    val delta = mx - mn
+                    val sat = if (mx <= 0f) 0f else delta / mx
+                    val value = mx
+                    val rawHue = if (delta <= 0f) {
+                        0f
+                    } else if (mx == r) {
+                        60f * (((g - b) / delta) % 6f)
+                    } else if (mx == g) {
+                        60f * ((b - r) / delta + 2f)
+                    } else {
+                        60f * ((r - g) / delta + 4f)
+                    }
+                    val hue = if (rawHue < 0f) rawHue + 360f else rawHue
                     total++
                     when {
                         sat < 0.15f && value > 0.80f -> white++
@@ -760,8 +785,13 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
         if (right <= left) return null
 
         val rows = roi.height
-        val rowL = FloatArray(rows)
-        val rowG = FloatArray(rows)
+        if (rowLScratch.size < rows) {
+            rowLScratch = FloatArray(rows)
+            rowGScratch = FloatArray(rows)
+            sortScratch = FloatArray(rows)
+        }
+        val rowL = rowLScratch
+        val rowG = rowGScratch
         val columns = (right - left + 1).toFloat()
         for (i in 0 until rows) {
             val y = roi.top + i
@@ -775,58 +805,74 @@ class Detector(private val calibration: Calibration = Calibration.Default) {
             rowL[i] = sumL / columns
             rowG[i] = sumG / columns
         }
-        val medianL = median(rowL)
-        val medianG = median(rowG)
+        val medianL = median(rowL, rows)
+        val medianG = median(rowG, rows)
 
-        val boxFlags = BooleanArray(rows) { i ->
-            rowL[i] > medianL + calibration.boxLumaMargin &&
-                rowG[i] > medianG + calibration.boxGreenMargin
+        var boxFirst = -1
+        var boxLast = -1
+        var boxCount = 0
+        var fishRunStart = -1
+        var fishBestStart = -1
+        var fishBestLen = 0
+        for (i in 0 until rows) {
+            val l = rowL[i]
+            val g = rowG[i]
+            if (l > medianL + calibration.boxLumaMargin &&
+                g > medianG + calibration.boxGreenMargin
+            ) {
+                boxCount++
+                if (boxFirst < 0) boxFirst = i
+                boxLast = i
+            }
+            if (l < medianL - calibration.fishLumaMargin &&
+                g < medianG - calibration.fishGreenMargin
+            ) {
+                if (fishRunStart < 0) fishRunStart = i
+            } else if (fishRunStart >= 0) {
+                val len = i - fishRunStart
+                if (len > fishBestLen) {
+                    fishBestLen = len
+                    fishBestStart = fishRunStart
+                }
+                fishRunStart = -1
+            }
         }
-        val fishFlags = BooleanArray(rows) { i ->
-            rowL[i] < medianL - calibration.fishLumaMargin &&
-                rowG[i] < medianG - calibration.fishGreenMargin
+        if (fishRunStart >= 0) {
+            val len = rows - fishRunStart
+            if (len > fishBestLen) {
+                fishBestLen = len
+                fishBestStart = fishRunStart
+            }
         }
 
-        val boxFirst = boxFlags.indexOfFirst { it }
         if (boxFirst < 0) return null
-        val boxLast = boxFlags.indexOfLast { it }
         val boxSpan = boxLast - boxFirst + 1
         if (boxSpan < roi.height * calibration.minBoxSpanRatio) return null
-        val boxConfidence = boxFlags.count { it }.toFloat() / boxSpan
+        val boxConfidence = boxCount.toFloat() / boxSpan
         if (boxConfidence < calibration.minBoxConfidence) return null
 
         // The fish is one contiguous dark blob; the box can wrap around it, so
         // the box keeps its full first..last extent while the fish uses its run.
-        var fishStart = -1
-        var fishLen = 0
-        var runStart = -1
-        for (i in 0..rows) {
-            if (i < rows && fishFlags[i]) {
-                if (runStart < 0) runStart = i
-            } else if (runStart >= 0) {
-                val len = i - runStart
-                if (len > fishLen) {
-                    fishLen = len
-                    fishStart = runStart
-                }
-                runStart = -1
-            }
-        }
-
         return BarReading(
             boxTop = roi.top + boxFirst,
             boxBottom = roi.top + boxLast,
-            fishY = if (fishLen > 0) roi.top + fishStart + (fishLen - 1) / 2 else null,
+            fishY = if (fishBestLen > 0) {
+                roi.top + fishBestStart + (fishBestLen - 1) / 2
+            } else {
+                null
+            },
             boxConfidence = boxConfidence,
             // ponytail: a contiguous run is either the fish or nothing, so the
             // only honest confidence is presence. Add a margin score if needed.
-            fishConfidence = if (fishLen > 0) 1f else 0f,
+            fishConfidence = if (fishBestLen > 0) 1f else 0f,
         )
     }
 
-    private fun median(values: FloatArray): Float {
-        val sorted = values.sortedArray()
-        return sorted[sorted.size / 2]
+    private fun median(values: FloatArray, size: Int): Float {
+        if (sortScratch.size < size) sortScratch = FloatArray(size)
+        System.arraycopy(values, 0, sortScratch, 0, size)
+        Arrays.sort(sortScratch, 0, size)
+        return sortScratch[size / 2]
     }
 
     private fun greenExcess(argb: Int): Float {

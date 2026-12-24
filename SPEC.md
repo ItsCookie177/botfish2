@@ -322,6 +322,11 @@ Aturan release ("delay dikit di bawah batas"):
 
 ## Mode boss (battle)
 
+> Status implementasi: belum dikerjakan. Detector saat ini membaca satu bar
+> dari ROI kalibrasi (`barTrack`) dan belum menangani bar dinamis, caption
+> event, maupun kontrol terbalik. Fitur "Boss" di overlay saat ini mengatur
+> deteksi/auto-tap Big Bite (tombol ikan besar oranye), bukan battle boss.
+
 Sumber: `docs/ref/boss-events.png` (frame kunci) dan video referensi.
 Kadang minigame berupa battle boss (contoh: "Hiu Bayangan", rarity Secret).
 Tidak ada state baru, tetap MINIGAME, tapi bar berubah-ubah sehingga

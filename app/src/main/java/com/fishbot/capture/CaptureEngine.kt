@@ -23,6 +23,8 @@ import com.fishbot.vision.CastBarReader
 import com.fishbot.vision.ExcludedBigBite
 import com.fishbot.vision.Frame
 import com.fishbot.vision.NormRect
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -71,7 +73,6 @@ class CaptureEngine(
     private var projection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var reader: ImageReader? = null
-    private var paddedBitmap: Bitmap? = null
     private var pixels: IntArray? = null
     private var lastRotation = -1
 
@@ -237,8 +238,6 @@ class CaptureEngine(
             existing.setSurface(imageReader.surface)
             old?.setOnImageAvailableListener(null, null)
             old?.close()
-            paddedBitmap?.recycle()
-            paddedBitmap = null
             pixels = null
         }
         Log.i(TAG, "capture ${width}x${height} rot=${display.rotation}")
@@ -257,13 +256,11 @@ class CaptureEngine(
             return
         }
         val paddedWidth = rowStride / pixelStride
-        val bitmap = paddedBitmap?.takeIf {
-            it.width == paddedWidth && it.height == height
-        } ?: run {
-            paddedBitmap?.recycle()
-            Bitmap.createBitmap(paddedWidth, height, Bitmap.Config.ARGB_8888).also {
-                paddedBitmap = it
-            }
+        if (width > paddedWidth || rowStride < width * pixelStride) {
+            listener.onCaptureError(
+                "Buffer tidak valid: str${rowStride}x$pixelStride width=$width",
+            )
+            return
         }
         if (pixels?.size != width * height) {
             pixels = IntArray(width * height)
@@ -276,7 +273,8 @@ class CaptureEngine(
         val castRatio = runCatching {
             CastBarReader.read(buffer, pixelStride, rowStride, roi, fullRows)
         }.getOrNull()
-        bitmap.copyPixelsFromBuffer(buffer)
+        val out = pixels!!
+        copyRgbaToArgb(buffer, rowStride, width, height, out)
         // Jalur JNI membaca direct buffer tanpa salinan; fallback Kotlin dipakai
         // bila `.so` tidak tersedia.
         val nativeBigBite = if (bigBiteScan && BigBiteNative.loaded && buffer.isDirect) {
@@ -301,10 +299,10 @@ class CaptureEngine(
             if (bigBiteScan) lastExcluded = bigBiteDetector.excludedSnapshot()
         }
         val excluded = if (bigBiteDebug) lastExcluded else emptyList()
-        val out = pixels!!
-        bitmap.getPixels(out, 0, width, 0, 0, width, height)
         if (bigBite != null && bigBiteDebug) {
+            val bitmap = Bitmap.createBitmap(out, width, height, Bitmap.Config.ARGB_8888)
             BigBiteDebug.saveCrop(context, bitmap, bigBite)
+            bitmap.recycle()
         }
         listener.onFrame(
             Frame(width, height, out),
@@ -316,14 +314,38 @@ class CaptureEngine(
         )
     }
 
+    /**
+     * Salin RGBA_8888 dari plane ImageReader (dengan row padding) ke IntArray
+     * ARGB tanpa lewat Bitmap: satu salinan per frame, bukan dua.
+     */
+    private fun copyRgbaToArgb(
+        buffer: ByteBuffer,
+        rowStride: Int,
+        width: Int,
+        height: Int,
+        out: IntArray,
+    ) {
+        val le = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+        for (y in 0 until height) {
+            le.position(y * rowStride)
+            var o = y * width
+            val end = o + width
+            while (o < end) {
+                val v = le.getInt()
+                out[o++] = (v and 0xFF000000.toInt()) or
+                    ((v and 0xFF) shl 16) or
+                    (v and 0xFF00) or
+                    ((v ushr 16) and 0xFF)
+            }
+        }
+    }
+
     private fun releaseSurface() {
         reader?.setOnImageAvailableListener(null, null)
         reader?.close()
         reader = null
         virtualDisplay?.release()
         virtualDisplay = null
-        paddedBitmap?.recycle()
-        paddedBitmap = null
         pixels = null
     }
 
