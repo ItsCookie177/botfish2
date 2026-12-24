@@ -128,6 +128,13 @@ object PillFormatting {
 
     fun activeSeconds(elapsedMs: Long): Long = (elapsedMs / 1000L).coerceAtLeast(0L)
 
+    /** Teks tahap pil saat bot jalan; label kosong jatuh ke "Menunggu". */
+    fun stageText(running: Boolean, stageLabel: String): String = when {
+        !running -> "Idle"
+        stageLabel.isNotBlank() -> stageLabel
+        else -> "Menunggu"
+    }
+
     /** Detik yang ditampilkan: sisa hitung mundur bila aktif, selain itu waktu jalan. */
     fun displaySeconds(activeSeconds: Long, config: PillConfig): Long =
         if (config.countdownEnabled) {

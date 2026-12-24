@@ -85,7 +85,11 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
+
+/** Scope proses untuk menulis riwayat capture walau service sedang berhenti. */
+private val captureHistoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 /**
  * Foreground service holding the MediaProjection session. Publishes detection
@@ -113,7 +117,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
     private val castLearningStore by lazy { CastLearningStore(this) }
     private val releasePrefs by lazy { ReleasePrefs(this) }
     private val overlayPrefs by lazy { OverlayPrefs(this) }
-    private var historyRecorded = false
+    @Volatile private var historyRecorded = false
     @Volatile private var calibratedHoldPoint: NormPoint? = null
     @Volatile private var calibratedButtonRoi: NormRect? = null
     /** [calibratedButtonRoi] sebagai `[left, top, right, bottom]` untuk JNI. */
@@ -121,7 +125,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
     @Volatile private var calibratedBagRoi: NormRect? = null
     private val castSink: CastSink? by lazy { CastSinkFactory.create(this) }
     private val castScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var castLearning = CastLearning()
+    @Volatile private var castLearning = CastLearning()
     private var castId = 0
     private var castTWriteMs = 0L
     private var awaitingGone = false
@@ -155,10 +159,10 @@ class CaptureService : Service(), CaptureEngine.Listener {
     private var debugSaver: DebugSaver? = null
     private var notificationText = "Membaca layar + auto"
     @Volatile private var nativeFailed = false
-    private var popupTapToken = 0L
-    private var popupTapQueuedAt = 0L
-    private var profileTapToken = 0L
-    private var profileTapQueuedAt = 0L
+    private val popupTapToken = AtomicLong(0L)
+    private val popupTapQueuedAt = AtomicLong(0L)
+    private val profileTapToken = AtomicLong(0L)
+    private val profileTapQueuedAt = AtomicLong(0L)
 
     private var engine: CaptureEngine? = null
     private var hudBaseline: Float? = null
@@ -287,7 +291,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
             bigBite = Session.bigBiteCaught,
         )
         val prefs = overlayPrefs
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+        captureHistoryScope.launch {
             runCatching {
                 CaptureHistoryBus.entries.value = prefs.appendCaptureHistory(entry)
             }
@@ -513,16 +517,16 @@ class CaptureService : Service(), CaptureEngine.Listener {
                             "profile recovery gagal tap $label: backend=${backend != null} " +
                                 "target=${target != null} point=${point != null}",
                         )
-                    } else if (profileTapToken > 0L) {
+                    } else if (profileTapToken.get() > 0L) {
                         // Tap sebelumnya masih in-flight; jangan tumpuk tap.
                         profileRecovery.onTapFailed(now)
                         Log.w(TAG, "profile recovery tunda: tap sebelumnya belum selesai")
                     } else {
                         try {
                             val token = backend.tapTracked(point.first, point.second)
-                            profileTapQueuedAt = now
+                            profileTapQueuedAt.set(now)
                             if (token > 0L) {
-                                profileTapToken = token
+                                profileTapToken.set(token)
                             } else {
                                 profileRecovery.onTapAcked(now)
                             }
@@ -728,9 +732,10 @@ class CaptureService : Service(), CaptureEngine.Listener {
         }
         mainHandler.post {
             CaptureBus.message.value = "capture ${width}x$height"
-            clearTapTracking()
-            profileRecovery.reset()
         }
+        // onCaptureStarted datang dari thread capture yang sama dengan onFrame.
+        clearTapTracking()
+        profileRecovery.reset()
     }
 
     override fun onCaptureError(message: String) {
@@ -836,7 +841,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
                     autoFisher.onPopupTapFailed(now)
                     return false
                 }
-                if (popupTapToken > 0L) {
+                if (popupTapToken.get() > 0L) {
                     // Token lama belum ACK; jangan kirim tap kedua.
                     autoFisher.onPopupTapFailed(now)
                     Log.w(TAG, "auto tap popup tunda: tap sebelumnya belum selesai")
@@ -858,8 +863,8 @@ class CaptureService : Service(), CaptureEngine.Listener {
                     Log.e(TAG, "auto tap popup gagal: ${t.message}", t)
                     return false
                 }
-                popupTapQueuedAt = now
-                if (token > 0L) popupTapToken = token else autoFisher.onPopupTapAcked(now)
+                popupTapQueuedAt.set(now)
+                if (token > 0L) popupTapToken.set(token) else autoFisher.onPopupTapAcked(now)
                 CaptureBus.auto.value = "auto: RESULT tap popup"
                 Log.i(TAG, "auto tap popup @ ${point.first},${point.second} token=$token")
                 return true
@@ -874,23 +879,27 @@ class CaptureService : Service(), CaptureEngine.Listener {
 
     private fun pollTapCompletions(now: Long) {
         val backend = BackendManager.current() ?: return
-        if (popupTapToken > 0L && backend.isTapComplete(popupTapToken)) {
-            Log.i(TAG, "popup tap ACK ${now - popupTapQueuedAt}ms")
-            popupTapToken = 0L
+        val popupToken = popupTapToken.get()
+        if (popupToken > 0L && backend.isTapComplete(popupToken) &&
+            popupTapToken.compareAndSet(popupToken, 0L)
+        ) {
+            Log.i(TAG, "popup tap ACK ${now - popupTapQueuedAt.get()}ms")
             autoFisher.onPopupTapAcked(now)
         }
-        if (profileTapToken > 0L && backend.isTapComplete(profileTapToken)) {
-            Log.i(TAG, "profile tap ACK ${now - profileTapQueuedAt}ms")
-            profileTapToken = 0L
+        val profileToken = profileTapToken.get()
+        if (profileToken > 0L && backend.isTapComplete(profileToken) &&
+            profileTapToken.compareAndSet(profileToken, 0L)
+        ) {
+            Log.i(TAG, "profile tap ACK ${now - profileTapQueuedAt.get()}ms")
             profileRecovery.onTapAcked(now)
         }
     }
 
     private fun clearTapTracking() {
-        popupTapToken = 0L
-        popupTapQueuedAt = 0L
-        profileTapToken = 0L
-        profileTapQueuedAt = 0L
+        popupTapToken.set(0L)
+        popupTapQueuedAt.set(0L)
+        profileTapToken.set(0L)
+        profileTapQueuedAt.set(0L)
     }
 
     private fun stopAuto(backend: InputBackend?, now: Long, reason: String, tapIfNeeded: Boolean = true) {

@@ -26,5 +26,11 @@ interface InputBackend : AutoCloseable {
     /** True setelah event UP untuk token ini benar-benar dikirim ke sistem. */
     fun isTapComplete(token: Long): Boolean = true
 
+    /**
+     * False kalau jalur injeksi sudah mati (mis. writer root putus).
+     * Default true untuk backend yang tidak punya kanal persisten.
+     */
+    fun isAlive(): Boolean = true
+
     override fun close()
 }

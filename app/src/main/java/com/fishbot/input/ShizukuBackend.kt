@@ -99,6 +99,11 @@ class ShizukuBackend private constructor() : InputBackend {
     override fun isTapComplete(token: Long): Boolean =
         token <= 0L || completedToken.get() >= token
 
+    override fun isAlive(): Boolean = runCatching {
+        Shizuku.pingBinder() &&
+            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+    }.getOrDefault(false)
+
     private fun enqueueTap(x: Float, y: Float, holdMs: Long, queuedAt: Long, token: Long) {
         executor.execute {
             val start = SystemClock.uptimeMillis()

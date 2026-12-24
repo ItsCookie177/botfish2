@@ -172,7 +172,10 @@ class ToggleOverlayService : Service() {
             panelState = runCatching { panelPrefs.load() }.getOrDefault(PanelState())
             val savedDelay = runCatching { releasePrefs.delayMs() }
                 .getOrDefault(OverlayTokens.DEFAULT_DELAY_MS)
-            BotSettings.castDelay.value = savedDelay.toLong()
+            BotSettings.castDelay.value = savedDelay.coerceIn(
+                OverlayTokens.DELAY_MIN_MS,
+                OverlayTokens.DELAY_MAX_MS,
+            ).toLong()
             refreshUi()
             showPill()
             handler.post(ticker)
@@ -1288,7 +1291,7 @@ class ToggleOverlayService : Service() {
         GameState.CASTING -> "Lempar"
         GameState.WAITING -> "Menunggu"
         GameState.STRIKE -> "Strike"
-        GameState.BIG_BITE -> "Gigitan"
+        GameState.BIG_BITE -> "Ikan besar"
         GameState.MINIGAME -> "Minigame"
         GameState.RESULT -> "Hasil"
         null -> "Siap"

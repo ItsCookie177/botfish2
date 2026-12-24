@@ -177,8 +177,7 @@ fun PillView(
     val stageText = when {
         full -> OverlayTokens.BAG_FULL_LABEL
         hasError -> errorText ?: "Capture terputus"
-        state.running -> state.stageLabel.takeIf { it.isNotBlank() && it != "Siap" } ?: "Menunggu"
-        else -> "Idle"
+        else -> PillFormatting.stageText(state.running, state.stageLabel)
     }
     val showInfo = config.showTimer || (live && (config.showStage || full || hasError))
     val showStageText = full || hasError || (state.running && config.showStage)

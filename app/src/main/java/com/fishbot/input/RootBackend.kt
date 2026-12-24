@@ -81,6 +81,8 @@ class RootBackend private constructor(
     override fun isTapComplete(token: Long): Boolean =
         token <= 0L || writer.isComplete(token)
 
+    override fun isAlive(): Boolean = writer.isHealthy()
+
     override fun close() {
         writer.stop()
     }
@@ -157,6 +159,9 @@ private class RootEventWriter(private val device: TouchDeviceInfo) {
     @Volatile
     private var failure: String? = null
 
+    @Volatile
+    private var active = false
+
     fun start() {
         Thread({
             try {
@@ -186,28 +191,36 @@ private class RootEventWriter(private val device: TouchDeviceInfo) {
                         failure = "Gagal membuka ${device.path}: ${errorText.toString().trim()}"
                         ready.countDown()
                     } else {
+                        active = true
                         ready.countDown()
                         Thread {
                             runCatching { reader.forEachLine { } }
                         }.apply { isDaemon = true }.start()
 
-                        while (true) {
-                            val batch = queue.take()
-                            if (batch.stop) break
-                            try {
-                                if (batch.delayMs > 0) Thread.sleep(batch.delayMs)
-                                stdin.write(batch.data)
-                                stdin.flush()
-                                if (batch.seq > 0L) {
-                                    completedSeq.accumulateAndGet(batch.seq) { current, update ->
-                                        if (current > update) current else update
+                        try {
+                            while (true) {
+                                val batch = queue.take()
+                                if (batch.stop) break
+                                try {
+                                    if (batch.delayMs > 0) Thread.sleep(batch.delayMs)
+                                    stdin.write(batch.data)
+                                    stdin.flush()
+                                    if (batch.seq > 0L) {
+                                        completedSeq.accumulateAndGet(batch.seq) { current, update ->
+                                            if (current > update) current else update
+                                        }
                                     }
+                                } catch (t: Throwable) {
+                                    failure = t.message ?: t.javaClass.simpleName
+                                    Log.e("FishBot", "root writer gagal: ${failure}", t)
+                                    break
                                 }
-                            } catch (t: Throwable) {
-                                failure = t.message ?: t.javaClass.simpleName
-                                Log.e("FishBot", "root writer gagal: ${failure}", t)
-                                break
                             }
+                        } catch (t: Throwable) {
+                            failure = t.message ?: t.javaClass.simpleName
+                            Log.e("FishBot", "root writer gagal: ${failure}", t)
+                        } finally {
+                            active = false
                         }
                     }
                 })
@@ -231,6 +244,8 @@ private class RootEventWriter(private val device: TouchDeviceInfo) {
 
     fun isComplete(token: Long): Boolean =
         failure != null || completedSeq.get() >= token
+
+    fun isHealthy(): Boolean = active && failure == null
 
     fun stop() {
         queue.offer(Batch(0L, ByteArray(0), stop = true))

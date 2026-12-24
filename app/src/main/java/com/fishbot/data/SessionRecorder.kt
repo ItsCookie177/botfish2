@@ -45,9 +45,11 @@ object SessionRecorder {
     private const val NOTIFICATION_ID = 7
     const val CAUSE_DISCONNECT = "Koneksi Shizuku terputus"
     private const val PAUSE_ERROR_TEXT = "Bot dijeda \u00B7 Terputus"
+    private const val TAP_ALIVE_FAILURE_LIMIT = 3
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val lock = Any()
+    private val tapAliveDebounce = TapAliveDebounce(TAP_ALIVE_FAILURE_LIMIT)
 
     private var app: Context? = null
     private var db: SessionDb? = null
@@ -122,6 +124,7 @@ object SessionRecorder {
         val record = synchronized(lock) {
             val session = active ?: return
             active = null
+            tapAliveDebounce.reset()
             _paused.value = false
             _live.value = null
             val status = if (session.pausedByDisconnect) SessionStatus.ERROR else SessionStatus.DIHENTIKAN
@@ -171,6 +174,7 @@ object SessionRecorder {
                     BotSettings.running = false
                     SessionClock.stop()
                 }
+                tapAliveDebounce.reset()
                 if (session != null) {
                     active = null
                     _paused.value = false
@@ -181,6 +185,7 @@ object SessionRecorder {
                 }
                 _live.value = null
             } else if (running && overlay && active == null) {
+                tapAliveDebounce.reset()
                 active = ActiveSession(
                     startedAt = now,
                     mode = FeatureSettings.snapshot().mode.label,
@@ -194,6 +199,7 @@ object SessionRecorder {
             } else if (!running && lastRunning && session != null) {
                 // Sesi berakhir normal lewat tombol bot di overlay/big bite.
                 active = null
+                tapAliveDebounce.reset()
                 _paused.value = false
                 val status = when {
                     session.pausedByDisconnect -> SessionStatus.ERROR
@@ -211,17 +217,30 @@ object SessionRecorder {
                 _live.value = snapshot(session, now)
                 if (status == SessionStatus.ERROR && cause == CAUSE_DISCONNECT) cancelNotification = true
             } else if (running && session != null && !session.pausedByDisconnect) {
-                if (!isTapMethodAlive()) {
-                    session.pausedByDisconnect = true
-                    session.pausedAt = now
-                    _paused.value = true
-                    BotSettings.error = PAUSE_ERROR_TEXT
-                    BotSettings.running = false
-                    SessionClock.stop()
-                    startNotification = true
+                if (isTapMethodAlive()) {
+                    tapAliveDebounce.ok()
+                } else {
+                    val reachedLimit = tapAliveDebounce.fail()
+                    if (!reachedLimit) {
+                        Log.w(
+                            TAG,
+                            "tap method belum responsif " +
+                                "(${tapAliveDebounce.failuresSoFar}/$TAP_ALIVE_FAILURE_LIMIT)",
+                        )
+                    } else {
+                        tapAliveDebounce.reset()
+                        session.pausedByDisconnect = true
+                        session.pausedAt = now
+                        _paused.value = true
+                        BotSettings.error = PAUSE_ERROR_TEXT
+                        BotSettings.running = false
+                        SessionClock.stop()
+                        startNotification = true
+                    }
                 }
             } else if (session != null && session.pausedByDisconnect) {
                 if (isTapMethodAlive()) {
+                    tapAliveDebounce.reset()
                     if (session.pausedAt > 0L) {
                         session.pausedTotalMs += (now - session.pausedAt).coerceAtLeast(0L)
                         session.pausedAt = 0L
@@ -311,13 +330,13 @@ object SessionRecorder {
 
     private fun isTapMethodAlive(): Boolean {
         val current = BackendManager.current() ?: return false
+        if (!current.isAlive()) return false
+        // Writer root yang persisten adalah bukti langsung jalur injeksi hidup;
+        // Shell.isAppGrantedRoot() bisa null sesaat walau root masih aktif.
+        if (current.name.startsWith("Root", ignoreCase = true)) return true
         val status = runCatching { BackendManager.refreshBaseStatus() }
             .getOrElse { BackendManager.status() }
-        return if (current.name.startsWith("Root", ignoreCase = true)) {
-            status.rootGranted == true
-        } else {
-            status.shizukuAlive && status.shizukuPermission
-        }
+        return status.shizukuAlive && status.shizukuPermission
     }
 
     private fun createChannel(context: Context) {

@@ -1,6 +1,7 @@
 package com.fishbot.overlay
 
 import androidx.compose.ui.graphics.Color
+import com.fishbot.control.CastTuning
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,6 +10,23 @@ import kotlin.math.min
 import kotlin.math.pow
 
 class PillStatusTest {
+
+    @Test
+    fun stageTextKeepsSiapAndMenunggu() {
+        assertEquals("Siap", PillFormatting.stageText(true, "Siap"))
+        assertEquals("Menunggu", PillFormatting.stageText(true, "Menunggu"))
+        assertEquals("Ikan besar", PillFormatting.stageText(true, "Ikan besar"))
+        assertEquals("Menunggu", PillFormatting.stageText(true, "   "))
+        assertEquals("Idle", PillFormatting.stageText(false, "Siap"))
+    }
+
+    @Test
+    fun delaySliderBoundsMatchCastRuntime() {
+        assertEquals(CastTuning.HOLD_MIN_MS, OverlayTokens.DELAY_MIN_MS)
+        assertEquals(CastTuning.HOLD_MAX_MS, OverlayTokens.DELAY_MAX_MS)
+        assertEquals(0, (OverlayTokens.DELAY_MAX_MS - OverlayTokens.DELAY_MIN_MS) % OverlayTokens.DELAY_STEP_MS)
+        assertTrue(OverlayTokens.DEFAULT_DELAY_MS in OverlayTokens.DELAY_MIN_MS..OverlayTokens.DELAY_MAX_MS)
+    }
 
     @Test
     fun statusPriorityIsFullThenErrorThenRunningThenOff() {

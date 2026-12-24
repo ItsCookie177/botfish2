@@ -1,5 +1,6 @@
 package com.fishbot.overlay
 
+import com.fishbot.control.CastTuning
 import com.fishbot.design.FishTokens
 
 /** Satu sumber angka untuk seluruh overlay; nilai bersama ada di [FishTokens]. */
@@ -200,8 +201,8 @@ object OverlayTokens {
     const val EDITOR_SCRIM_BLUR_ALPHA = 0.35f
     const val EDITOR_FALLBACK_SCRIM_ALPHA = 0.70f
 
-    const val DELAY_MIN_MS = 200
-    const val DELAY_MAX_MS = 3_000
+    const val DELAY_MIN_MS = CastTuning.HOLD_MIN_MS
+    const val DELAY_MAX_MS = CastTuning.HOLD_MAX_MS
     const val DELAY_STEP_MS = 50
     const val DEFAULT_DELAY_MS = 1_400
 
