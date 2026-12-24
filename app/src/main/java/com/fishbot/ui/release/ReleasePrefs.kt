@@ -6,34 +6,9 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
-import com.fishbot.vision.NormRect
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-
-data class Roi(val x: Float, val y: Float, val w: Float, val h: Float) {
-    companion object {
-        val Popup = Roi(28.4f, 12.5f, 43f, 60f)
-        val Bar = Roi(59f, 26f, 8.1f, 57.6f)
-        val Button = Roi(84.4f, 65f, 14.4f, 32f)
-        val Bag = Roi(69.6875f, 84.0278f, 5.625f, 12.5f)
-    }
-}
-
-fun Roi.toNormRect(): NormRect =
-    NormRect(
-        left = (x / 100f).coerceIn(0f, 1f),
-        top = (y / 100f).coerceIn(0f, 1f),
-        right = ((x + w) / 100f).coerceIn(0f, 1f),
-        bottom = ((y + h) / 100f).coerceIn(0f, 1f),
-    )
-
-data class CalibrationRoi(
-    val popup: Roi = Roi.Popup,
-    val bar: Roi = Roi.Bar,
-    val button: Roi = Roi.Button,
-    val bag: Roi = Roi.Bag,
-)
 
 private val Context.releaseStore by preferencesDataStore(name = "release_ui")
 
@@ -60,8 +35,30 @@ class ReleasePrefs(private val context: Context) {
 
     private fun calibrationFrom(p: Preferences): CalibrationRoi {
         return CalibrationRoi(
-            popup = Roi.Popup,
-            bar = Roi.Bar,
+            popup = roiFrom(
+                p,
+                POPUP_X,
+                POPUP_Y,
+                POPUP_W,
+                POPUP_H,
+                Roi.Popup,
+            ),
+            bar = roiFrom(
+                p,
+                BAR_X,
+                BAR_Y,
+                BAR_W,
+                BAR_H,
+                Roi.Bar,
+            ),
+            castBar = roiFrom(
+                p,
+                CAST_X,
+                CAST_Y,
+                CAST_W,
+                CAST_H,
+                Roi.CastBar,
+            ),
             button = Roi(
                 (p[BTN_X] ?: 844) / 10f,
                 (p[BTN_Y] ?: 650) / 10f,
@@ -76,6 +73,21 @@ class ReleasePrefs(private val context: Context) {
             ),
         )
     }
+
+    /** ROI baru disimpan dalam persen × 1000 (presisi 0,001% layar). */
+    private fun roiFrom(
+        p: Preferences,
+        kx: Preferences.Key<Int>,
+        ky: Preferences.Key<Int>,
+        kw: Preferences.Key<Int>,
+        kh: Preferences.Key<Int>,
+        default: Roi,
+    ): Roi = Roi(
+        (p[kx] ?: (default.x * ROI_SCALE).toInt()) / ROI_SCALE,
+        (p[ky] ?: (default.y * ROI_SCALE).toInt()) / ROI_SCALE,
+        (p[kw] ?: (default.w * ROI_SCALE).toInt()) / ROI_SCALE,
+        (p[kh] ?: (default.h * ROI_SCALE).toInt()) / ROI_SCALE,
+    )
 
     suspend fun buttonCalibrated(): Boolean {
         val p = context.releaseStore.data.first()
@@ -97,10 +109,24 @@ class ReleasePrefs(private val context: Context) {
             it[BAG_Y] = (roi.bag.y * 10).toInt()
             it[BAG_W] = (roi.bag.w * 10).toInt()
             it[BAG_H] = (roi.bag.h * 10).toInt()
+            it[POPUP_X] = (roi.popup.x * ROI_SCALE).toInt()
+            it[POPUP_Y] = (roi.popup.y * ROI_SCALE).toInt()
+            it[POPUP_W] = (roi.popup.w * ROI_SCALE).toInt()
+            it[POPUP_H] = (roi.popup.h * ROI_SCALE).toInt()
+            it[BAR_X] = (roi.bar.x * ROI_SCALE).toInt()
+            it[BAR_Y] = (roi.bar.y * ROI_SCALE).toInt()
+            it[BAR_W] = (roi.bar.w * ROI_SCALE).toInt()
+            it[BAR_H] = (roi.bar.h * ROI_SCALE).toInt()
+            it[CAST_X] = (roi.castBar.x * ROI_SCALE).toInt()
+            it[CAST_Y] = (roi.castBar.y * ROI_SCALE).toInt()
+            it[CAST_W] = (roi.castBar.w * ROI_SCALE).toInt()
+            it[CAST_H] = (roi.castBar.h * ROI_SCALE).toInt()
         }
     }
 
     private companion object {
+        const val ROI_SCALE = 1_000f
+
         val ONBOARDED = booleanPreferencesKey("onboarded")
         val DELAY = intPreferencesKey("delay_ms")
         val BTN_X = intPreferencesKey("btn_x")
@@ -112,5 +138,17 @@ class ReleasePrefs(private val context: Context) {
         val BAG_Y = intPreferencesKey("bag_y")
         val BAG_W = intPreferencesKey("bag_w")
         val BAG_H = intPreferencesKey("bag_h")
+        val POPUP_X = intPreferencesKey("popup_x")
+        val POPUP_Y = intPreferencesKey("popup_y")
+        val POPUP_W = intPreferencesKey("popup_w")
+        val POPUP_H = intPreferencesKey("popup_h")
+        val BAR_X = intPreferencesKey("bar_x")
+        val BAR_Y = intPreferencesKey("bar_y")
+        val BAR_W = intPreferencesKey("bar_w")
+        val BAR_H = intPreferencesKey("bar_h")
+        val CAST_X = intPreferencesKey("cast_x")
+        val CAST_Y = intPreferencesKey("cast_y")
+        val CAST_W = intPreferencesKey("cast_w")
+        val CAST_H = intPreferencesKey("cast_h")
     }
 }

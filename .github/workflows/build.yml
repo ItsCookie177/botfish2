@@ -39,6 +39,7 @@ jobs:
           # perlu masuk APK.
           rm -f ../../app/src/main/jniLibs/arm64-v8a/libframevisionpure_rs.so
           rm -f ../../app/src/main/jniLibs/arm64-v8a/libbigbitepure_rs.so
+          rm -f ../../app/src/main/jniLibs/arm64-v8a/libbardetectpure_rs.so
           ls -la ../../app/src/main/jniLibs/arm64-v8a
 
       - name: Benchmark JNI (host)

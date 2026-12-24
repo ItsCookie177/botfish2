@@ -10,7 +10,7 @@ use bigbitepure_rs::port::Scanner;
 use framevisionpure_rs::port::core_api;
 use jni::JNIEnv;
 use jni::objects::{JByteBuffer, JClass, JDoubleArray, JIntArray, ReleaseMode};
-use jni::sys::{jdoubleArray, jint};
+use jni::sys::{jdouble, jdoubleArray, jint};
 use std::sync::{Mutex, OnceLock};
 
 /// `com.fishbot.vision.FrameVisionNative.analyze(IntArray, Int, Int, DoubleArray, Int, Int, DoubleArray)`.
@@ -43,6 +43,96 @@ pub extern "system" fn Java_com_fishbot_vision_FrameVisionNative_analyze<'local>
             std::ptr::null_mut()
         }
     }
+}
+
+/// `com.fishbot.vision.BarDetectNative.readBarNative(IntArray, Int, Int, Double...)`.
+/// Pengganti `FrameVisionNative.analyze` penuh untuk `readBar` di MINIGAME:
+/// hanya membaca track minigame, tanpa deteksi panel/HUD.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_fishbot_vision_BarDetectNative_readBarNative<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    argb: JIntArray<'local>,
+    width: jint,
+    height: jint,
+    bar_left: jdouble,
+    bar_top: jdouble,
+    bar_right: jdouble,
+    bar_bottom: jdouble,
+    column_inset: jdouble,
+    box_luma_margin: jdouble,
+    box_green_margin: jdouble,
+    fish_luma_margin: jdouble,
+    fish_green_margin: jdouble,
+    min_box_span_ratio: jdouble,
+    min_box_confidence: jdouble,
+) -> jdoubleArray {
+    match read_bar(
+        &mut env,
+        &argb,
+        width,
+        height,
+        bar_left,
+        bar_top,
+        bar_right,
+        bar_bottom,
+        column_inset,
+        box_luma_margin,
+        box_green_margin,
+        fish_luma_margin,
+        fish_green_margin,
+        min_box_span_ratio,
+        min_box_confidence,
+    ) {
+        Ok(values) => to_double_array(&mut env, &values),
+        Err(message) => {
+            throw(&mut env, "java/lang/IllegalArgumentException", &message);
+            std::ptr::null_mut()
+        }
+    }
+}
+
+fn read_bar(
+    env: &mut JNIEnv<'_>,
+    argb: &JIntArray<'_>,
+    width: jint,
+    height: jint,
+    bar_left: jdouble,
+    bar_top: jdouble,
+    bar_right: jdouble,
+    bar_bottom: jdouble,
+    column_inset: jdouble,
+    box_luma_margin: jdouble,
+    box_green_margin: jdouble,
+    fish_luma_margin: jdouble,
+    fish_green_margin: jdouble,
+    min_box_span_ratio: jdouble,
+    min_box_confidence: jdouble,
+) -> Result<Vec<f64>, String> {
+    let len = env
+        .get_array_length(argb)
+        .map_err(|err| format!("JNI: {err}"))? as usize;
+    // SAFETY: guard hidup sampai `read_bar_i32` selesai, slice hanya dibaca,
+    // dan `NoCopyBack` karena hasil analisis tidak menulis ke piksel.
+    let guard = unsafe { env.get_array_elements_critical(argb, ReleaseMode::NoCopyBack) }
+        .map_err(|err| format!("JNI: {err}"))?;
+    let pixels = unsafe { std::slice::from_raw_parts(guard.as_ptr(), len) };
+    bardetectpure_rs::port::core_api::read_bar_i32(
+        pixels,
+        width as i64,
+        height as i64,
+        bar_left,
+        bar_top,
+        bar_right,
+        bar_bottom,
+        column_inset,
+        box_luma_margin,
+        box_green_margin,
+        fish_luma_margin,
+        fish_green_margin,
+        min_box_span_ratio,
+        min_box_confidence,
+    )
 }
 
 /// `com.fishbot.vision.BigBiteNative.scan(ByteBuffer, Int, Int, Int, Int)`.

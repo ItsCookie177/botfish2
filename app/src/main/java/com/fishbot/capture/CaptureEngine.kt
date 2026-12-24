@@ -22,6 +22,7 @@ import com.fishbot.vision.Calibration
 import com.fishbot.vision.CastBarReader
 import com.fishbot.vision.ExcludedBigBite
 import com.fishbot.vision.Frame
+import com.fishbot.vision.NormRect
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -86,9 +87,17 @@ class CaptureEngine(
     @Volatile
     private var castFullRows = 0f
 
+    /** ROI cast bar dari kalibrasi pengguna; default sama dengan [Calibration.Default]. */
+    @Volatile
+    private var castBarRoi: NormRect = Calibration.Default.castBar
+
     /** Learned full track height; 0 = derive from ROI until the first cast. */
     fun setCastFullRows(rows: Float) {
         castFullRows = rows
+    }
+
+    fun setCastBarRoi(roi: NormRect) {
+        castBarRoi = roi
     }
 
     private val projectionCallback = object : MediaProjection.Callback() {
@@ -261,7 +270,7 @@ class CaptureEngine(
         }
         val buffer = plane.buffer
         buffer.rewind()
-        val roi = Calibration.Default.castBar.toPixels(width, height)
+        val roi = castBarRoi.toPixels(width, height)
         val fullRows = castFullRows.takeIf { it > 0f }
             ?: CastTuning.initialFullRows(roi.height)
         val castRatio = runCatching {

@@ -30,6 +30,82 @@ pub fn read_bar(
     min_box_span_ratio: f64,
     min_box_confidence: f64,
 ) -> Result<Vec<f64>, String> {
+    let pixels: Vec<i32> = argb.into_iter().map(|v| v as i32).collect();
+    read_bar_slice(
+        &pixels,
+        width,
+        height,
+        bar_left,
+        bar_top,
+        bar_right,
+        bar_bottom,
+        column_inset,
+        box_luma_margin,
+        box_green_margin,
+        fish_luma_margin,
+        fish_green_margin,
+        min_box_span_ratio,
+        min_box_confidence,
+    )
+}
+
+/// Inti [`read_bar`] di atas slice `i32` asli `IntArray` Kotlin, dipakai jalur
+/// JNI supaya piksel tidak disalin ke `i64`. Modul terpisah agar harness
+/// rust-anything tidak menganggapnya export tambahan.
+pub mod core_api {
+    #[allow(clippy::too_many_arguments)]
+    pub fn read_bar_i32(
+        argb: &[i32],
+        width: i64,
+        height: i64,
+        bar_left: f64,
+        bar_top: f64,
+        bar_right: f64,
+        bar_bottom: f64,
+        column_inset: f64,
+        box_luma_margin: f64,
+        box_green_margin: f64,
+        fish_luma_margin: f64,
+        fish_green_margin: f64,
+        min_box_span_ratio: f64,
+        min_box_confidence: f64,
+    ) -> Result<Vec<f64>, String> {
+        super::read_bar_slice(
+            argb,
+            width,
+            height,
+            bar_left,
+            bar_top,
+            bar_right,
+            bar_bottom,
+            column_inset,
+            box_luma_margin,
+            box_green_margin,
+            fish_luma_margin,
+            fish_green_margin,
+            min_box_span_ratio,
+            min_box_confidence,
+        )
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn read_bar_slice(
+    argb: &[i32],
+    width: i64,
+    height: i64,
+    bar_left: f64,
+    bar_top: f64,
+    bar_right: f64,
+    bar_bottom: f64,
+    column_inset: f64,
+    box_luma_margin: f64,
+    box_green_margin: f64,
+    fish_luma_margin: f64,
+    fish_green_margin: f64,
+    min_box_span_ratio: f64,
+    min_box_confidence: f64,
+) -> Result<Vec<f64>, String> {
     // Frame(width, height, argb) di Kotlin.
     let w = width as i32;
     let h = height as i32;
@@ -49,7 +125,7 @@ pub fn read_bar(
                 argb.len()
             ));
         }
-        Ok(argb[index as usize] as i32)
+        Ok(argb[index as usize])
     };
 
     // NormRect.toPixels(frameWidth, frameHeight).
@@ -226,5 +302,40 @@ mod tests {
     fn empty_frame_has_no_bar() {
         let got = call(vec![0; 120 * 400], 120, 400, default_cal()).unwrap();
         assert!(got.is_empty());
+    }
+
+    #[test]
+    fn i32_core_matches_vec_adapter() {
+        let mut pixels = vec![0i64; 120 * 400];
+        for y in 100..260 {
+            for x in 72..76 {
+                let color: i64 = if (130..175).contains(&y) {
+                    0x468C50
+                } else {
+                    0x284632
+                };
+                pixels[y * 120 + x] = color;
+            }
+        }
+        let expected = call(pixels.clone(), 120, 400, default_cal()).unwrap();
+        let pixels32: Vec<i32> = pixels.into_iter().map(|v| v as i32).collect();
+        let got = core_api::read_bar_i32(
+            &pixels32,
+            120,
+            400,
+            default_cal()[0],
+            default_cal()[1],
+            default_cal()[2],
+            default_cal()[3],
+            default_cal()[4],
+            default_cal()[5],
+            default_cal()[6],
+            default_cal()[7],
+            default_cal()[8],
+            default_cal()[9],
+            default_cal()[10],
+        )
+        .unwrap();
+        assert_eq!(expected, got);
     }
 }

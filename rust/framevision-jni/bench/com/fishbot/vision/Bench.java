@@ -94,6 +94,23 @@ public final class Bench {
             // terkonfirmasi sebelumnya masih MINIGAME.
             time("IDLE-prev", idle, w, h, MINIGAME, cal, 2000);
         }
+        int[] barFrame = minigameFrame(400, 180);
+        for (int i = 0; i < 300; i++) {
+            BarDetectNative.readBarNative(
+                    barFrame, 400, 180, 0.6, 0.31667, 0.6331, 0.81805,
+                    0.25, 2, 15, 8, 10, 0.06, 0.4);
+        }
+        long barStart = System.nanoTime();
+        double[] barOut = null;
+        for (int i = 0; i < 2000; i++) {
+            barOut = BarDetectNative.readBarNative(
+                    barFrame, 400, 180, 0.6, 0.31667, 0.6331, 0.81805,
+                    0.25, 2, 15, 8, 10, 0.06, 0.4);
+        }
+        long barElapsed = System.nanoTime() - barStart;
+        System.out.printf(
+                "  %-9s %4dx%-4d %9.0f ns/call  hasil=%s%n",
+                "readBar", 400, 180, (double) barElapsed / 2000, Arrays.toString(barOut));
         System.out.println("Pembanding: Kotlin asli 229126 ns/call (400x180), JSON 1638764 ns/call.");
     }
 }

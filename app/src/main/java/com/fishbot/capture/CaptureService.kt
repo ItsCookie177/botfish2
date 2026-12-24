@@ -52,6 +52,8 @@ import com.fishbot.control.ProfileAction
 import com.fishbot.control.ProfileRecovery
 import com.fishbot.control.SessionClock
 import com.fishbot.control.Session
+import com.fishbot.control.FrameStamp
+import com.fishbot.control.TapFreshness
 import com.fishbot.input.BackendManager
 import com.fishbot.input.InputBackend
 import com.fishbot.overlay.CaptureHistoryBus
@@ -62,15 +64,15 @@ import com.fishbot.overlay.PillAlertSpecs
 import com.fishbot.overlay.PillAlerts
 import com.fishbot.overlay.PillEvent
 import com.fishbot.ui.release.ReleasePrefs
+import com.fishbot.ui.release.toCalibration
 import com.fishbot.ui.release.toNormRect
+import com.fishbot.vision.BarDetectNative
 import com.fishbot.vision.BarReading
 import com.fishbot.vision.BigBiteCandidate
 import com.fishbot.vision.Calibration
 import com.fishbot.vision.Detector
 import com.fishbot.vision.Frame
 import com.fishbot.vision.FrameMap
-import com.fishbot.vision.FrameVisionNative
-import com.fishbot.vision.FrameVisionPure
 import com.fishbot.vision.GameState
 import com.fishbot.vision.HudButton
 import com.fishbot.vision.NormPoint
@@ -99,10 +101,11 @@ private val captureHistoryScope = CoroutineScope(SupervisorJob() + Dispatchers.I
 class CaptureService : Service(), CaptureEngine.Listener {
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val detector = Detector()
-
-    /** Kalibrasi untuk jalur JNI; nilainya tetap sama dengan `Detector()`. */
-    private val nativeCal = FrameVisionPure.calOf(Calibration.Default)
+    @Volatile private var detector = Detector()
+    @Volatile private var activeCalibration = Calibration.Default
+    @Volatile private var frameStamp: FrameStamp? = null
+    private var frameSeq = 0L
+    @Volatile private var captureGeneration = 0L
     private val fsm = FishingStateMachine()
     private val controller = Controller()
     private val autoFisher = AutoFisher()
@@ -120,8 +123,6 @@ class CaptureService : Service(), CaptureEngine.Listener {
     @Volatile private var historyRecorded = false
     @Volatile private var calibratedHoldPoint: NormPoint? = null
     @Volatile private var calibratedButtonRoi: NormRect? = null
-    /** [calibratedButtonRoi] sebagai `[left, top, right, bottom]` untuk JNI. */
-    @Volatile private var calibratedButtonRoiNative = DoubleArray(0)
     @Volatile private var calibratedBagRoi: NormRect? = null
     private val castSink: CastSink? by lazy { CastSinkFactory.create(this) }
     private val castScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -158,7 +159,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
     private var botWasRunning = false
     private var debugSaver: DebugSaver? = null
     private var notificationText = "Membaca layar + auto"
-    @Volatile private var nativeFailed = false
+    @Volatile private var barNativeFailed = false
     private val popupTapToken = AtomicLong(0L)
     private val popupTapQueuedAt = AtomicLong(0L)
     private val profileTapToken = AtomicLong(0L)
@@ -201,15 +202,18 @@ class CaptureService : Service(), CaptureEngine.Listener {
                     )
                     calibratedHoldPoint = point
                     calibratedButtonRoi = cal.button.toNormRect()
-                    calibratedButtonRoiNative = cal.button.toNormRect().let {
-                        doubleArrayOf(
-                            it.left.toDouble(),
-                            it.top.toDouble(),
-                            it.right.toDouble(),
-                            it.bottom.toDouble(),
+                    calibratedBagRoi = cal.bag.toNormRect()
+                    val nextCal = cal.toCalibration()
+                    if (nextCal != activeCalibration) {
+                        activeCalibration = nextCal
+                        detector = Detector(nextCal)
+                        engine?.setCastBarRoi(nextCal.castBar)
+                        Log.i(
+                            TAG,
+                            "kalibrasi popup=${nextCal.popup} bar=${nextCal.barTrack} " +
+                                "cast=${nextCal.castBar}",
                         )
                     }
-                    calibratedBagRoi = cal.bag.toNormRect()
                     CaptureBus.buttonPoint.value = point
                     Log.i(TAG, "titik tombol lempar -> ${point.x},${point.y}")
                 }
@@ -240,6 +244,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
         CaptureBus.auto.value = "auto: menunggu game"
         engine = CaptureEngine(this, resultCode, resultData, this).also {
             it.setCastFullRows(castLearning.trackRows)
+            it.setCastBarRoi(activeCalibration.castBar)
             it.setAnalysisPaused(CaptureBus.analysisPaused.value)
             it.setAnalysisLowPriority(CaptureBus.analysisLowPriority.value)
             it.start()
@@ -315,38 +320,21 @@ class CaptureService : Service(), CaptureEngine.Listener {
         }
         lastFrameTsMs = tsMs
         // Rangkaian state kini dipegang FishingStateMachine.
-        // Kalau `.so` tidak tersedia (ABI lain), jalur Kotlin di bawah dipakai
-        // apa adanya. `previousState` = state terkonfirmasi frame sebelumnya,
-        // sama seperti `readBar` yang tetap jalan saat state masih MINIGAME.
+        // `previousState` = state terkonfirmasi frame sebelumnya, sama seperti
+        // `readBar` yang tetap jalan saat state masih MINIGAME.
         val previousState = fsm.state
-        val nativeResult = if (
-            FrameVisionNative.loaded && !nativeFailed && previousState == GameState.MINIGAME
-        ) {
-            runCatching {
-                FrameVisionNative.analyze(
-                    frame.argb,
-                    frame.width,
-                    frame.height,
-                    calibratedButtonRoiNative,
-                    lastNonOrange?.ordinal ?: -1,
-                    previousState?.ordinal ?: -1,
-                    nativeCal,
-                )
-            }.onFailure {
-                nativeFailed = true
-                Log.e(TAG, "vision JNI gagal, fallback ke Kotlin: ${it.message}", it)
-            }.getOrNull()
-        } else {
-            null
-        }
-        // Panel modal dan kelas HUD selalu dari detektor Kotlin versi baru
-        // (kartu krem + teks/pil, 5 tampilan tombol HUD). Raw/panel dari JNI
-        // lama diabaikan; JNI hanya dipakai untuk readBar di dalam MINIGAME.
-        val panel = detector.detectPanel(frame)
+        val activeDetector = detector
+        val cal = activeCalibration
+        // Panel modal dan kelas HUD selalu dari detektor Kotlin (kartu krem +
+        // teks/pil, 5 tampilan tombol HUD); hanya readBar minigame yang
+        // memakai JNI bila `.so` tersedia.
+        val panel = activeDetector.detectPanel(frame)
+        frameSeq++
+        frameStamp = FrameStamp(frameSeq, panel, now)
         val profileVisible = panel == PanelKind.PROFILE
-        val profileHit: ProfileHit? = if (profileVisible) detector.detectProfile(frame) else null
+        val profileHit: ProfileHit? = if (profileVisible) activeDetector.detectProfile(frame) else null
         val hud = if (panel == PanelKind.NONE) {
-            detector.classifyHud(frame, calibratedButtonRoi)
+            activeDetector.classifyHud(frame, calibratedButtonRoi)
         } else {
             null
         }
@@ -363,15 +351,16 @@ class CaptureService : Service(), CaptureEngine.Listener {
         if (!orange && panel != PanelKind.PROFILE) lastNonOrange = raw
         val bar = when {
             previousState != GameState.MINIGAME -> null
-            nativeResult != null && nativeResult[2] >= 0.0 -> BarReading(
-                boxTop = nativeResult[2].toInt(),
-                boxBottom = nativeResult[3].toInt(),
-                fishY = nativeResult[4].takeIf { it >= 0.0 }?.toInt(),
-                boxConfidence = nativeResult[5].toFloat(),
-                fishConfidence = nativeResult[6].toFloat(),
-            )
-            nativeResult != null -> null
-            else -> detector.readBar(frame)
+            BarDetectNative.loaded && !barNativeFailed -> {
+                try {
+                    BarDetectNative.readBar(frame, cal)
+                } catch (t: Throwable) {
+                    barNativeFailed = true
+                    Log.e(TAG, "bar JNI gagal, fallback ke Kotlin: ${t.message}", t)
+                    activeDetector.readBar(frame)
+                }
+            }
+            else -> activeDetector.readBar(frame)
         }
         val barValid = bar != null && bar.boxBottom > bar.boxTop && bar.boxConfidence > 0f
         val evidence = FrameEvidence(
@@ -446,8 +435,8 @@ class CaptureService : Service(), CaptureEngine.Listener {
             nowRealtime - lastBagRecheckMs >= BAG_RECHECK_MS
         ) {
             lastBagRecheckMs = nowRealtime
-            val reading = detector.readBag(frame, calibratedBagRoi)
-            if (reading.templateScore > 0f && !detector.isBagFull(reading)) {
+            val reading = activeDetector.readBag(frame, calibratedBagRoi)
+            if (reading.templateScore > 0f && !activeDetector.isBagFull(reading)) {
                 Log.i(TAG, "tas kosong lagi, latch tas penuh dilepas")
                 Session.bagEmptied()
             }
@@ -467,11 +456,11 @@ class CaptureService : Service(), CaptureEngine.Listener {
                     bagChecks.abort()
                 } else {
                     val scanStart = System.nanoTime()
-                    val reading = detector.readBag(frame, calibratedBagRoi)
+                    val reading = activeDetector.readBag(frame, calibratedBagRoi)
                     val scanMs = (System.nanoTime() - scanStart) / 1_000_000f
                     val outcome = bagChecks.onFrame(
                         now = now,
-                        full = detector.isBagFull(reading),
+                        full = activeDetector.isBagFull(reading),
                         readable = reading.templateScore > 0f,
                     )
                     if (features.debug) {
@@ -504,9 +493,9 @@ class CaptureService : Service(), CaptureEngine.Listener {
                     val isClose = decision.action == ProfileAction.TAP_CLOSE
                     val label = if (isClose) "close X" else "scrim"
                     val target = if (isClose) {
-                        detector.profileCloseButtonPoint(frame)
+                        activeDetector.profileCloseButtonPoint(frame)
                     } else {
-                        profileHit?.let { detector.profileClosePoint(frame, it) }
+                        profileHit?.let { activeDetector.profileClosePoint(frame, it) }
                     }
                     val backend = BackendManager.current()
                     val point = target?.let { screenPoint(it) }
@@ -710,6 +699,8 @@ class CaptureService : Service(), CaptureEngine.Listener {
     override fun onCaptureStarted(width: Int, height: Int) {
         val firstStart = !captureSessionStarted
         captureSessionStarted = true
+        captureGeneration++
+        frameStamp = null
         fsm.reset()
         controller.reset()
         lastConfirmedState = null
@@ -847,7 +838,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
                     Log.w(TAG, "auto tap popup tunda: tap sebelumnya belum selesai")
                     return false
                 }
-                val popup = Calibration.Default.popup
+                val popup = activeCalibration.popup
                 val point = screenPoint(
                     NormPoint((popup.left + popup.right) / 2f, (popup.top + popup.bottom) / 2f),
                 )
@@ -856,8 +847,14 @@ class CaptureService : Service(), CaptureEngine.Listener {
                     Log.w(TAG, "auto tap popup gagal: ukuran layar tidak tersedia")
                     return false
                 }
+                val stamp = frameStamp
+                val generation = captureGeneration
+                val fresh = {
+                    generation == captureGeneration &&
+                        TapFreshness.isFresh(stamp, frameStamp, SystemClock.uptimeMillis())
+                }
                 val token = try {
-                    backend.tapTracked(point.first, point.second)
+                    backend.tapTrackedWhen(point.first, point.second, fresh = fresh)
                 } catch (t: Throwable) {
                     autoFisher.onPopupTapFailed(now)
                     Log.e(TAG, "auto tap popup gagal: ${t.message}", t)

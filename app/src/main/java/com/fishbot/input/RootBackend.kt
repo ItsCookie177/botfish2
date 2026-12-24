@@ -78,6 +78,28 @@ class RootBackend private constructor(
         return upSeq
     }
 
+    override fun tapTrackedWhen(
+        x: Float,
+        y: Float,
+        holdMs: Long,
+        fresh: () -> Boolean,
+    ): Long {
+        val (rx, ry) = mapToRaw(x, y)
+        val at = SystemClock.elapsedRealtimeNanos()
+        val gate = GuardedTap(fresh)
+        var upSeq = 0L
+        synchronized(encoder) {
+            writer.enqueue(encoder.down(rx, ry), guard = gate::allow)
+            upSeq = writer.enqueue(encoder.up(), holdMs, guard = gate::allow)
+        }
+        Log.i(
+            TAG,
+            "root TAP screen=$x,$y raw=$rx,$ry token=$upSeq " +
+                "queue=${(SystemClock.elapsedRealtimeNanos() - at) / 1_000_000}ms",
+        )
+        return upSeq
+    }
+
     override fun isTapComplete(token: Long): Boolean =
         token <= 0L || writer.isComplete(token)
 
@@ -149,6 +171,7 @@ private class RootEventWriter(private val device: TouchDeviceInfo) {
         val data: ByteArray,
         val delayMs: Long = 0,
         val stop: Boolean = false,
+        val guard: (() -> Boolean)? = null,
     )
 
     private val queue = LinkedBlockingQueue<Batch>()
@@ -202,9 +225,14 @@ private class RootEventWriter(private val device: TouchDeviceInfo) {
                                 val batch = queue.take()
                                 if (batch.stop) break
                                 try {
-                                    if (batch.delayMs > 0) Thread.sleep(batch.delayMs)
-                                    stdin.write(batch.data)
-                                    stdin.flush()
+                                    val allowed = batch.guard?.invoke() ?: true
+                                    if (!allowed) {
+                                        Log.i("FishBot", "root tap dilewati: frame basi seq=${batch.seq}")
+                                    } else {
+                                        if (batch.delayMs > 0) Thread.sleep(batch.delayMs)
+                                        stdin.write(batch.data)
+                                        stdin.flush()
+                                    }
                                     if (batch.seq > 0L) {
                                         completedSeq.accumulateAndGet(batch.seq) { current, update ->
                                             if (current > update) current else update
@@ -236,9 +264,13 @@ private class RootEventWriter(private val device: TouchDeviceInfo) {
         failure?.let { throw IOException(it) }
     }
 
-    fun enqueue(data: ByteArray, delayMs: Long = 0): Long {
+    fun enqueue(
+        data: ByteArray,
+        delayMs: Long = 0,
+        guard: (() -> Boolean)? = null,
+    ): Long {
         val seq = nextSeq.incrementAndGet()
-        queue.put(Batch(seq, data, delayMs))
+        queue.put(Batch(seq, data, delayMs, guard = guard))
         return seq
     }
 

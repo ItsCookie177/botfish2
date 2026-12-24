@@ -85,14 +85,34 @@ class ShizukuBackend private constructor() : InputBackend {
 
     override fun tap(x: Float, y: Float, holdMs: Long): Long {
         val at = SystemClock.elapsedRealtimeNanos()
-        enqueueTap(x, y, holdMs, at, token = 0L)
+        executor.execute { performTap(x, y, holdMs, at, token = 0L) }
         return at
     }
 
     override fun tapTracked(x: Float, y: Float, holdMs: Long): Long {
         val token = nextToken.incrementAndGet()
         val at = SystemClock.elapsedRealtimeNanos()
-        enqueueTap(x, y, holdMs, at, token)
+        executor.execute { performTap(x, y, holdMs, at, token) }
+        return token
+    }
+
+    override fun tapTrackedWhen(
+        x: Float,
+        y: Float,
+        holdMs: Long,
+        fresh: () -> Boolean,
+    ): Long {
+        val token = nextToken.incrementAndGet()
+        val at = SystemClock.elapsedRealtimeNanos()
+        executor.execute {
+            val allowed = runCatching { fresh() }.getOrDefault(false)
+            if (!allowed) {
+                Log.i(TAG, "shizuku TAP dilewati: frame basi token=$token")
+                markComplete(token)
+            } else {
+                performTap(x, y, holdMs, at, token)
+            }
+        }
         return token
     }
 
@@ -104,24 +124,30 @@ class ShizukuBackend private constructor() : InputBackend {
             Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
 
-    private fun enqueueTap(x: Float, y: Float, holdMs: Long, queuedAt: Long, token: Long) {
-        executor.execute {
-            val start = SystemClock.uptimeMillis()
-            lastDownX = x
-            lastDownY = y
-            downTime = start
-            try {
-                inject(MotionEvent.ACTION_DOWN, x, y, start)
-                Thread.sleep(holdMs)
-                inject(MotionEvent.ACTION_UP, x, y, SystemClock.uptimeMillis())
-                Log.i(
-                    TAG,
-                    "shizuku TAP $x,$y token=$token " +
-                        "send=${(SystemClock.elapsedRealtimeNanos() - queuedAt) / 1_000_000}ms",
-                )
-            } finally {
-                downTime = 0L
-                if (token > 0L) completedToken.accumulateAndGet(token) { current, update -> if (current > update) current else update }
+    private fun performTap(x: Float, y: Float, holdMs: Long, queuedAt: Long, token: Long) {
+        val start = SystemClock.uptimeMillis()
+        lastDownX = x
+        lastDownY = y
+        downTime = start
+        try {
+            inject(MotionEvent.ACTION_DOWN, x, y, start)
+            Thread.sleep(holdMs)
+            inject(MotionEvent.ACTION_UP, x, y, SystemClock.uptimeMillis())
+            Log.i(
+                TAG,
+                "shizuku TAP $x,$y token=$token " +
+                    "send=${(SystemClock.elapsedRealtimeNanos() - queuedAt) / 1_000_000}ms",
+            )
+        } finally {
+            downTime = 0L
+            markComplete(token)
+        }
+    }
+
+    private fun markComplete(token: Long) {
+        if (token > 0L) {
+            completedToken.accumulateAndGet(token) { current, update ->
+                if (current > update) current else update
             }
         }
     }

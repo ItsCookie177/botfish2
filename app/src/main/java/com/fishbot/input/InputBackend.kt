@@ -23,6 +23,17 @@ interface InputBackend : AutoCloseable {
      */
     fun tapTracked(x: Float, y: Float, holdMs: Long = 40L): Long = 0L
 
+    /**
+     * Seperti [tapTracked], tetapi [fresh] dievaluasi di thread injeksi tepat
+     * sebelum DOWN dikirim; bila basi, tap dilewati dan token tetap selesai.
+     */
+    fun tapTrackedWhen(
+        x: Float,
+        y: Float,
+        holdMs: Long = 40L,
+        fresh: () -> Boolean,
+    ): Long = if (runCatching { fresh() }.getOrDefault(false)) tapTracked(x, y, holdMs) else 0L
+
     /** True setelah event UP untuk token ini benar-benar dikirim ke sistem. */
     fun isTapComplete(token: Long): Boolean = true
 
