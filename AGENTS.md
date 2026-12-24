@@ -49,43 +49,43 @@ adb logcat -s FishBot
 ```
 
 ## Status terakhir
+- Tahap 1–4 audit `ANALISIS.md` selesai, ada di branch
+  `fix/tahap1-hapus-ocr-mutasi` lalu di-merge ke `main` (v1.18.5, code 38).
 - Overlay programatik lama diganti UI Compose sesuai
   `docs/ref/FishBot – Overlay Sidebar.html`: floating group + sidebar,
   morph pill/panel, tab Kontrol/Fitur, gesture drag, HUD detection.
 - State UI/gesture ada di `overlay/OverlayMath.kt`, konstanta di
   `OverlayTokens.kt`, preferensi posisi per orientasi di `SidebarPrefs.kt`.
-- `vision/ButtonDetector.kt` dipakai bersama oleh HUD detection dan
-  kalibrasi. Deteksi pakai komponen piksel biru tanpa morphology; hasil
-  disimpan ke `ReleasePrefs` sebagai `Roi.Button`.
-- Runtime action sudah membaca kalibrasi tombol: `CaptureService`
-  mengoleksi `ReleasePrefs.calibrationFlow()` dan memakai titik tengah
-  `Roi.Button` untuk tap/hold (`holdPoint()`), bukan `Calibration.Default`.
-  `ToggleOverlayService` juga langsung mengisi `CaptureBus.buttonPoint`
-  setelah Deteksi HUD supaya service yang sedang jalan ikut ter-update.
-- Unit test: `OverlayMathTest`, `ButtonDetectorTest` (fixture IDLE +
-  sintetis). Total 96 test lulus di CI.
-- Migrasi Rust tahap vision: `FrameVisionPure.analyze` dan
-  `BigBiteDetector.scan` punya port Rust (`rust/framevisionpure-rs`,
-  `rust/bigbitepure-rs`) plus JNI tangan sendiri di
-  `rust/framevision-jni` (`libframevisionjni.so`, arm64-v8a).
-  `CaptureService` / `CaptureEngine` memakai JNI kalau `.so` termuat dan
-  buffer direct, lalu fallback ke Kotlin. Versi 1.11.0 (code 21).
-- `ByteBuffer` tidak bisa lewat wire JSON rust-anything, jadi adapter
-  rekaman `BigBitePure` mengirim base64; jalur produksi tetap JNI tanpa
-  salinan.
-- Masalah tap IDLE sudah ditutup: setelah Deteksi HUD, tap mengikuti
-  `Roi.Button` terverifikasi normal di HP.
+- Kalibrasi: `ReleasePrefs` menyimpan ROI `button`, `bag`, `popup`,
+  `barTrack`, `castBar`; `calibrationFlow()` membangun ulang `Detector`,
+  mengisi `CaptureEngine.setCastBarRoi`, dan dipakai `driveAuto` untuk tap
+  popup. `CalibrationRoi.toCalibration` memetakan default identik
+  `Calibration.Default`.
+- Guard tap popup: `TapFreshness`/`FrameStamp` (seq, panel, umur ≤ 350 ms)
+  dicek di thread injeksi via `tapTrackedWhen`; `ShizukuBackend` cek tepat
+  sebelum inject, `RootBackend` pakai `GuardedTap` untuk pasangan DOWN/UP.
+- Rust/JNI: `libframevisionjni.so` (arm64-v8a) berisi `FrameVisionNative`,
+  `BigBiteNative`, dan `BarDetectNative` (`readBar` saat MINIGAME, fallback
+  Kotlin kalau `.so` tidak ada/gagal). Crate port: `framevisionpure-rs`,
+  `bigbitepure-rs`, `bardetectpure-rs`.
+- Performa: `CaptureEngine` salin RGBA plane langsung ke `IntArray` ARGB
+  tanpa Bitmap perantara; `Detector` memakai scratch buffer per instance
+  (satu instance per thread capture) dan HSV inline tanpa alokasi.
+- Build: `proguard-rules.pro` punya `-keep` eksplisit untuk ketiga kelas
+  JNI; `DebugSaver` me-recycle bitmap sementara.
+- `CastController`, `ResultPopupTracker`, dan `setFeature()` yang tidak
+  terpakai sudah dihapus. `SPEC.md` mode boss battle ditandai belum
+  diimplementasikan (fitur `boss` overlay = Big Bite auto-tap).
+- `ANALISIS.md` tetap untracked, jangan di-commit.
 
 ## Langkah selanjutnya
-1. Cek SPEC.md tahap berikutnya dan pilih unit Rust berikutnya (calon:
-   `CastBarReader.read` atau `BagDetector`), satu unit per putaran dengan
-   pola yang sama: adapter primitif -> record -> port -> diff -> bench ->
-   JNI.
-2. Tes siklus penuh di HP: IDLE -> cast -> WAITING -> bite -> MINIGAME ->
-   RESULT, lalu lanjut tahap berikutnya di SPEC.md.
-3. Kalau ada bug tap/overlay, cek dulu APK terpasang memuat
-   `libframevisionjni.so` (log `libframevisionjni tidak tersedia` = jalur
-   Kotlin).
+1. Tes di HP pakai APK v1.18.5: siklus penuh IDLE -> CASTING -> WAITING ->
+   bite -> MINIGAME -> RESULT, rotasi layar, beberapa rarity kartu hasil,
+   dan debug crop big bite (build debug).
+2. Kandidat unit Rust berikutnya (`CastBarReader.read` atau `BagDetector`)
+   dengan pola adapter primitif -> rekaman -> port -> diff -> bench -> JNI.
+3. Kalau ada bug tap/overlay, cek dulu APK memuat `libframevisionjni.so`
+   (log `libframevisionjni tidak tersedia` = jalur Kotlin).
 
 ## Konteks device
 Isi di SPEC.md bagian "Info device". Kalau RootBackend error, minta
