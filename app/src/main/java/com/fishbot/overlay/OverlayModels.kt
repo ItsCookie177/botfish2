@@ -22,6 +22,8 @@ data class OverlayUi(
     val bagFull: Boolean = false,
     val blurSupported: Boolean = true,
     val blurNote: String? = null,
+    /** True hanya saat blur-behind asli aktif di window panel menu. */
+    val panelBlurActive: Boolean = false,
     val versionName: String = "1.0.0",
     val menuOpen: Boolean = false,
     val detectingHud: Boolean = false,

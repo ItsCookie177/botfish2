@@ -8,6 +8,7 @@ import android.util.Log
 import android.view.Display
 import com.topjohnwu.superuser.Shell
 import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -103,6 +104,9 @@ class RootBackend private constructor(
     override fun isTapComplete(token: Long): Boolean =
         token <= 0L || writer.isComplete(token)
 
+    override fun isTapOk(token: Long): Boolean =
+        token <= 0L || writer.isTapOk(token)
+
     override fun isAlive(): Boolean = writer.isHealthy()
 
     override fun close() {
@@ -178,6 +182,7 @@ private class RootEventWriter(private val device: TouchDeviceInfo) {
     private val ready = CountDownLatch(1)
     private val nextSeq = AtomicLong(0L)
     private val completedSeq = AtomicLong(0L)
+    private val skippedSeq = ConcurrentHashMap.newKeySet<Long>()
 
     @Volatile
     private var failure: String? = null
@@ -228,6 +233,8 @@ private class RootEventWriter(private val device: TouchDeviceInfo) {
                                     val allowed = batch.guard?.invoke() ?: true
                                     if (!allowed) {
                                         Log.i("FishBot", "root tap dilewati: frame basi seq=${batch.seq}")
+                                        if (skippedSeq.size > 64) skippedSeq.clear()
+                                        skippedSeq += batch.seq
                                     } else {
                                         if (batch.delayMs > 0) Thread.sleep(batch.delayMs)
                                         stdin.write(batch.data)
@@ -276,6 +283,12 @@ private class RootEventWriter(private val device: TouchDeviceInfo) {
 
     fun isComplete(token: Long): Boolean =
         failure != null || completedSeq.get() >= token
+
+    fun isTapOk(token: Long): Boolean {
+        if (failure != null) return false
+        if (skippedSeq.remove(token)) return false
+        return completedSeq.get() >= token
+    }
 
     fun isHealthy(): Boolean = active && failure == null
 

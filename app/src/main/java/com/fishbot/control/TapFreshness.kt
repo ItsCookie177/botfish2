@@ -28,4 +28,22 @@ object TapFreshness {
         if (age < 0L || age > maxAgeMs) return false
         return latest.seq == tapped.seq || latest.panel == PanelKind.RESULT
     }
+
+    /**
+     * Freshness tap big bite: frame asal belum basi dan bila sudah ada frame
+     * lebih baru, ikon big bite harus masih terlihat di frame terbaru.
+     */
+    fun isBigBiteFresh(
+        tapped: FrameStamp?,
+        latest: FrameStamp?,
+        latestHasBigBite: Boolean,
+        nowMs: Long,
+        maxAgeMs: Long = POPUP_TAP_MAX_AGE_MS,
+    ): Boolean {
+        if (tapped == null || latest == null) return false
+        val age = nowMs - tapped.atMs
+        if (age < 0L || age > maxAgeMs) return false
+        if (latest.seq == tapped.seq) return true
+        return latest.seq > tapped.seq && latest.atMs >= tapped.atMs && latestHasBigBite
+    }
 }

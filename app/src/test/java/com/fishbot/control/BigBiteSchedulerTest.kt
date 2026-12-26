@@ -175,16 +175,46 @@ class BigBiteSchedulerTest {
     }
 
     @Test
-    fun injectionFailureKeepsAge() {
+    fun injectionFailureRetriesThenFailsAfterMaxAttempts() {
+        val scheduler = BigBiteScheduler()
+        primeScheduler(scheduler)
+        assertEquals(BigBiteAction.PREPARE, scheduler.onFrame(1_000, candidate, false, true))
+        assertEquals(BigBiteAction.TAP, scheduler.onFrame(1_016, candidate, false, true))
+        scheduler.onTapFailed(1_020)
+        // Masih ada jatah percobaan: rantai tetap aktif dan menunggu RETRY_DELAY_MS.
+        assertTrue(scheduler.active)
+        assertEquals(1, scheduler.attempts)
+        assertEquals(null, scheduler.lastEvent)
+        assertEquals(BigBiteAction.NONE, scheduler.onFrame(1_500, candidate, false, true))
+
+        assertEquals(BigBiteAction.TAP, scheduler.onFrame(1_520, candidate, false, true))
+        assertEquals(2, scheduler.attempts)
+        scheduler.onTapFailed(1_530)
+        assertTrue(scheduler.active)
+        assertEquals(BigBiteAction.NONE, scheduler.onFrame(2_020, candidate, false, true))
+
+        assertEquals(BigBiteAction.TAP, scheduler.onFrame(2_030, candidate, false, true))
+        assertEquals(3, scheduler.attempts)
+        scheduler.onTapFailed(2_040)
+        assertFalse(scheduler.active)
+        assertEquals("inject", scheduler.lastEvent?.reason)
+        assertEquals(1_040L, scheduler.lastEvent?.ageMs)
+        assertEquals(3, scheduler.lastEvent?.attempts)
+    }
+
+    @Test
+    fun tapFailureAfterLastAttemptStopsImmediately() {
         val scheduler = BigBiteScheduler()
         primeScheduler(scheduler)
         scheduler.onFrame(1_000, candidate, false, true)
-        scheduler.onFrame(1_016, candidate, false, true)
-        scheduler.onTapFailed(1_020)
+        assertEquals(BigBiteAction.TAP, scheduler.onFrame(1_016, candidate, false, true))
+        assertEquals(BigBiteAction.TAP, scheduler.onFrame(1_516, candidate, false, true))
+        assertEquals(BigBiteAction.TAP, scheduler.onFrame(2_016, candidate, false, true))
+        scheduler.onTapFailed(2_020)
         assertFalse(scheduler.active)
         assertEquals("inject", scheduler.lastEvent?.reason)
-        assertEquals(20L, scheduler.lastEvent?.ageMs)
-        assertEquals(1, scheduler.lastEvent?.attempts)
+        assertEquals(3, scheduler.lastEvent?.attempts)
+        assertEquals(1_020L, scheduler.lastEvent?.ageMs)
     }
 
     @Test

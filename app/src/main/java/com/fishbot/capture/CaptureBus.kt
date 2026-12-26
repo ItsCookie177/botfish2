@@ -38,6 +38,8 @@ object CaptureBus {
     val analysisLowPriority = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** Rantai tap big bite aktif: overlay harus tidak menutupi/menelan tap. */
     val bigBiteTapping = kotlinx.coroutines.flow.MutableStateFlow(false)
+    /** True setelah overlay benar-benar melepas pil/menu (pass-through siap). */
+    val bigBitePassThroughReady = kotlinx.coroutines.flow.MutableStateFlow(false)
     /** True selama ToggleOverlayService hidup (pil/panel bisa ditampilkan). */
     val overlayRunning = kotlinx.coroutines.flow.MutableStateFlow(false)
 }

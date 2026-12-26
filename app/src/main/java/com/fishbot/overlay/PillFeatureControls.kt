@@ -111,6 +111,34 @@ internal fun PillAlertControls(
         letterSpacing = 0.8.sp,
         modifier = Modifier.padding(start = 4.dp, top = 2.dp),
     )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp))
+            .background(palette.surface2, RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp))
+            .border(
+                OverlayTokens.TILE_BORDER_DP.dp,
+                palette.outline,
+                RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp),
+            )
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "Tes getar",
+            color = palette.onSurface,
+            fontSize = OverlayTokens.SETTING_LABEL_SP.sp,
+            fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.weight(1f),
+        )
+        FishButton(
+            label = "Getar sekarang",
+            variant = FishButtonVariant.SECONDARY,
+            compact = true,
+            onClick = { PillAlerts.vibrateTest(context) },
+        )
+    }
     PillEvent.entries.forEach { event ->
         val alert = config.event(event)
         val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)

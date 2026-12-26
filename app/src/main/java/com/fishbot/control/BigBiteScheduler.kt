@@ -102,10 +102,18 @@ class BigBiteScheduler {
         return BigBiteAction.NONE
     }
 
+    /**
+     * Tap gagal dikirim/di-ACK. Selama masih ada jatah percobaan, rantai tetap
+     * aktif dan mencoba lagi setelah [BigBiteTuning.RETRY_DELAY_MS]; setelah
+     * percobaan habis baru berakhir FAILED dengan alasan "inject".
+     */
     fun onTapFailed(now: Long) {
-        if (active) {
+        if (!active) return
+        if (attempts >= BigBiteTuning.MAX_ATTEMPTS) {
             active = false
             lastEvent = BigBiteEvent(attempts, now - firstSeenAt, "inject")
+        } else {
+            tapAt = now
         }
     }
 

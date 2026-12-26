@@ -281,6 +281,28 @@ fun OverlayMenu(
             CompositionLocalProvider(
                 LocalOverlayPalette provides OverlayTheme.panelPalette(panel.color),
             ) {
+                val menuPalette = LocalOverlayPalette.current
+                val panelSurface = if (ui.panelBlurActive) {
+                    // Blur-behind asli aktif di window panel; isi semi-transparan
+                    // membiarkan latar yang benar-benar terblur terlihat.
+                    Modifier
+                        .clip(shape)
+                        .background(menuPalette.surface.copy(alpha = alpha), shape)
+                        .border(
+                            OverlayTokens.PANEL_BORDER_DP.dp,
+                            menuPalette.outline,
+                            shape,
+                        )
+                } else {
+                    // Fallback tanpa blur API: faux glass prosedural.
+                    Modifier.fauxGlass(
+                        shape = shape,
+                        base = menuPalette.surface,
+                        surfaceAlpha = alpha,
+                        borderColor = menuPalette.outline,
+                        borderWidth = OverlayTokens.PANEL_BORDER_DP.dp,
+                    )
+                }
                 Box(
                     Modifier
                         .width(panelWidth)
@@ -294,9 +316,7 @@ fun OverlayMenu(
                             transformOrigin = TransformOrigin.Center
                         }
                         .shadow(if (resizing) 0.dp else 10.dp, shape)
-                        .clip(shape)
-                        .background(LocalOverlayPalette.current.surface.copy(alpha = alpha), shape)
-                        .border(OverlayTokens.PANEL_BORDER_DP.dp, LocalOverlayPalette.current.outline, shape)
+                        .then(panelSurface)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,

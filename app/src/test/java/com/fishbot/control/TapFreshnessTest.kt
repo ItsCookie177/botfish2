@@ -40,4 +40,29 @@ class TapFreshnessTest {
         assertFalse(TapFreshness.isFresh(null, result, nowMs = 1_200))
         assertFalse(TapFreshness.isFresh(result, null, nowMs = 1_200))
     }
+
+    @Test
+    fun bigBiteSameFrameFreshAndStaleRejected() {
+        val tap = FrameStamp(seq = 20, panel = PanelKind.NONE, atMs = 1_000)
+        assertTrue(TapFreshness.isBigBiteFresh(tap, tap, true, nowMs = 1_200))
+        assertFalse(TapFreshness.isBigBiteFresh(tap, tap, true, nowMs = 1_351))
+    }
+
+    @Test
+    fun bigBiteNewerFrameMustStillShowIcon() {
+        val tap = FrameStamp(seq = 20, panel = PanelKind.NONE, atMs = 1_000)
+        val newer = FrameStamp(seq = 21, panel = PanelKind.NONE, atMs = 1_050)
+        assertTrue(TapFreshness.isBigBiteFresh(tap, newer, true, nowMs = 1_200))
+        assertFalse(TapFreshness.isBigBiteFresh(tap, newer, false, nowMs = 1_200))
+    }
+
+    @Test
+    fun bigBiteMissingOrOlderStampsRejectTap() {
+        val tap = FrameStamp(seq = 20, panel = PanelKind.NONE, atMs = 1_000)
+        val older = FrameStamp(seq = 19, panel = PanelKind.NONE, atMs = 990)
+        assertFalse(TapFreshness.isBigBiteFresh(null, tap, true, nowMs = 1_200))
+        assertFalse(TapFreshness.isBigBiteFresh(tap, null, true, nowMs = 1_200))
+        assertFalse(TapFreshness.isBigBiteFresh(tap, older, true, nowMs = 1_200))
+        assertFalse(TapFreshness.isBigBiteFresh(tap, tap, true, nowMs = 999))
+    }
 }

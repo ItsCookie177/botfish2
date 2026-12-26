@@ -15,8 +15,6 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
-import android.os.VibrationEffect
-import android.os.Vibrator
 import android.util.Log
 import android.view.Display
 import android.widget.Toast
@@ -60,6 +58,7 @@ import com.fishbot.overlay.CaptureHistoryBus
 import com.fishbot.overlay.CaptureHistoryEntry
 import com.fishbot.overlay.OverlayPrefs
 import com.fishbot.overlay.PillAlertRuntime
+import com.fishbot.overlay.PillConfig
 import com.fishbot.overlay.PillAlertSpecs
 import com.fishbot.overlay.PillAlerts
 import com.fishbot.overlay.PillEvent
@@ -87,6 +86,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.random.Random
 
@@ -114,6 +114,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
     private val bigBiteScheduler = BigBiteScheduler()
     private val bigBiteStopGate = BigBiteStopGate()
     private var bigBiteAlerted = false
+    @Volatile private var bigBiteFramePresent = false
     private var lastBigBiteFramePoint: Pair<Float, Float>? = null
     private var lastBigBiteScreenPoint: Pair<Float, Float>? = null
     private val castPlanner = CastPlanner()
@@ -313,6 +314,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
     ) {
         val now = SystemClock.uptimeMillis()
         val nowRealtime = SystemClock.elapsedRealtime()
+        bigBiteFramePresent = bigBite != null
         val tsMs = timestampNanos / 1_000_000L
         if (lastFrameTsMs > 0L && tsMs > lastFrameTsMs) {
             castFrameGaps.addLast(tsMs - lastFrameTsMs)
@@ -556,6 +558,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
         var bigBiteStopped = false
         if (!bigBiteEnabled) {
             if (bigBiteScheduler.active) bigBiteScheduler.reset()
+            bigBiteFramePresent = false
             setBigBiteTapping(false)
         } else if (BigBiteTuning.BIG_BITE_ACTION == BigBiteResponse.STOP_AND_ALERT) {
             if (!bigBiteStopGate.handled && bigBite != null && state == GameState.WAITING) {
@@ -564,7 +567,13 @@ class CaptureService : Service(), CaptureEngine.Listener {
                 bigBiteStopped = true
             }
         } else {
-            when (bigBiteScheduler.onFrame(now, bigBite, bar != null, state == GameState.WAITING)) {
+            val action = bigBiteScheduler.onFrame(
+                now,
+                bigBite,
+                bar != null,
+                state == GameState.WAITING,
+            )
+            when (action) {
                 BigBiteAction.PREPARE -> {
                     // Ikon terlihat: getar sekali per kemunculan, lalu hentikan
                     // aksi lain dan lepas sentuhan sebelum tap di frame berikutnya.
@@ -574,6 +583,13 @@ class CaptureService : Service(), CaptureEngine.Listener {
                     releaseHold()
                     releaseCast(BackendManager.current(), now, tapIfNeeded = false)
                     logBigBitePrepare(bigBiteScheduler.tapCandidate)
+                    Log.i(
+                        TAG,
+                        "big_bite_switch autoTap=${features.bigBiteAutoTap} " +
+                            "vibrate=${features.bigBiteVibrate} " +
+                            "vibrateMs=${BigBiteTuning.snapVibrateMs(features.bigBiteVibrateMs)} " +
+                            "mode=${features.mode.name}",
+                    )
                     if (features.bigBiteAutoTap) {
                         setBigBiteTapping(true)
                     } else {
@@ -584,9 +600,11 @@ class CaptureService : Service(), CaptureEngine.Listener {
                 }
                 BigBiteAction.TAP -> {
                     if (!tapBigBite(bigBiteScheduler.tapCandidate, now, features)) {
-                        logBigBiteResult("failed", now)
-                        stopForBigBite(now, nowRealtime)
-                        bigBiteStopped = true
+                        logBigBiteResult("tap_failed", now)
+                        if (!bigBiteScheduler.active) {
+                            stopForBigBite(now, nowRealtime, "tap_failed")
+                            bigBiteStopped = true
+                        }
                     }
                 }
                 BigBiteAction.SUCCESS -> {
@@ -601,6 +619,8 @@ class CaptureService : Service(), CaptureEngine.Listener {
                 }
                 BigBiteAction.FAILED -> {
                     logBigBiteResult("failed", now)
+                    // Getar tetap dipastikan sekali walau rantai gagal sebelum PREPARE.
+                    alertBigBiteOnce(features)
                     stopForBigBite(now, nowRealtime)
                     bigBiteStopped = true
                 }
@@ -611,6 +631,13 @@ class CaptureService : Service(), CaptureEngine.Listener {
             running = false
             bigBiteEnabled = false
         }
+        val bigBiteScanWanted = bigBiteEnabled &&
+            (state == GameState.WAITING || bigBiteScheduler.active)
+        if (BuildConfig.DEBUG && (bigBiteScanWanted || bigBiteScheduler.active ||
+                bigBite != null || state == GameState.WAITING)
+        ) {
+            logBigBiteFrame(state, bigBite, bigBiteScanWanted, features)
+        }
         if (BuildConfig.DEBUG && bigBiteExcluded.isNotEmpty() && now - lastExcludedLogMs > 500) {
             lastExcludedLogMs = now
             val e = bigBiteExcluded.first()
@@ -620,9 +647,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
                     .format(e.centerXFrac * 100f, e.centerYFrac * 100f),
             )
         }
-        engine?.setBigBiteScan(
-            bigBiteEnabled && (state == GameState.WAITING || bigBiteScheduler.active),
-        )
+        engine?.setBigBiteScan(bigBiteScanWanted)
         engine?.setBigBiteDebug(BuildConfig.DEBUG && features.debug)
 
         val bite = orange && state == GameState.WAITING && panel == PanelKind.NONE
@@ -1271,7 +1296,42 @@ class CaptureService : Service(), CaptureEngine.Listener {
     }
 
     private fun setBigBiteTapping(active: Boolean) {
-        if (CaptureBus.bigBiteTapping.value != active) CaptureBus.bigBiteTapping.value = active
+        val changed = CaptureBus.bigBiteTapping.value != active
+        if (changed) {
+            // Reset sinyal hanya saat status berubah; collector overlay yang
+            // menaikkannya lagi setelah pil benar-benar pass-through.
+            CaptureBus.bigBitePassThroughReady.value = false
+            CaptureBus.bigBiteTapping.value = active
+        }
+        Log.i(TAG, "big_bite_tapping active=$active changed=$changed")
+    }
+
+    private fun logBigBiteFrame(
+        state: GameState?,
+        candidate: BigBiteCandidate?,
+        scanWanted: Boolean,
+        features: AutoFeatures,
+    ) {
+        val detail = candidate?.let {
+            "cand=%.1f,%.1f size=%dx%d area=%d hue=%d frame=%dx%d roi=%.3f,%.3f".format(
+                Locale.US,
+                it.centerX,
+                it.centerY,
+                it.widthPx,
+                it.heightPx,
+                it.areaPx,
+                it.medianHue,
+                it.frameWidth,
+                it.frameHeight,
+                it.centerXFrac,
+                it.centerYFrac,
+            )
+        } ?: "cand=-"
+        Log.d(
+            TAG,
+            "big_bite_frame state=$state scan=$scanWanted active=${bigBiteScheduler.active} " +
+                "attempts=${bigBiteScheduler.attempts} autoTap=${features.bigBiteAutoTap} $detail",
+        )
     }
 
     private fun logBigBitePrepare(candidate: BigBiteCandidate?) {
@@ -1329,9 +1389,42 @@ class CaptureService : Service(), CaptureEngine.Listener {
         val x = map.toScreenX(candidate.centerX + jitterX)
         val y = map.toScreenY(candidate.centerY + jitterY)
         val hold = Random.nextLong(BigBiteTuning.TAP_HOLD_MIN_MS, BigBiteTuning.TAP_HOLD_MAX_MS + 1)
-        val at = SystemClock.elapsedRealtimeNanos()
-        try {
-            backend.tap(x, y, hold)
+
+        // Overlay harus sudah tidak menutupi area tap sebelum event DOWN dikirim.
+        if (!waitForBigBitePassThrough()) {
+            bigBiteScheduler.onTapFailed(now)
+            Log.w(
+                TAG,
+                "big_bite_tap attempt=${bigBiteScheduler.attempts} tunda: " +
+                    "overlay belum pass-through dalam ${PASS_THROUGH_WAIT_MS}ms",
+            )
+            return false
+        }
+
+        val generation = captureGeneration
+        val tapStamp = frameStamp
+        val taskStartedAt = SystemClock.uptimeMillis()
+        val fresh = {
+            generation == captureGeneration &&
+                bigBiteFramePresent &&
+                TapFreshness.isBigBiteFresh(
+                    tapped = tapStamp,
+                    latest = frameStamp,
+                    latestHasBigBite = bigBiteFramePresent,
+                    nowMs = SystemClock.uptimeMillis(),
+                )
+        }
+        val freshCalled = AtomicBoolean(false)
+        val freshAllowed = AtomicBoolean(false)
+        val guardedFresh = {
+            val ok = fresh()
+            freshCalled.set(true)
+            freshAllowed.set(ok)
+            ok
+        }
+        val queuedAt = SystemClock.elapsedRealtime()
+        val token = try {
+            backend.tapTrackedWhen(x, y, hold, guardedFresh)
         } catch (t: Throwable) {
             bigBiteScheduler.onTapFailed(now)
             Log.e(
@@ -1341,12 +1434,66 @@ class CaptureService : Service(), CaptureEngine.Listener {
             )
             return false
         }
+        if (token <= 0L && freshCalled.get() && !freshAllowed.get()) {
+            bigBiteScheduler.onTapFailed(now)
+            Log.w(
+                TAG,
+                "big_bite_tap attempt=${bigBiteScheduler.attempts} dilewati: frame basi " +
+                    "seq=${tapStamp?.seq} nowSeq=${frameStamp?.seq}",
+            )
+            return false
+        }
+        if (token > 0L) {
+            val deadline = queuedAt + TAP_ACK_TIMEOUT_MS
+            while (!backend.isTapComplete(token) && SystemClock.elapsedRealtime() < deadline) {
+                try {
+                    Thread.sleep(2L)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+            }
+            val complete = backend.isTapComplete(token)
+            if (!complete) {
+                bigBiteScheduler.onTapFailed(now)
+                Log.w(
+                    TAG,
+                    "big_bite_tap attempt=${bigBiteScheduler.attempts} timeout ACK token=$token " +
+                        "menunggu=${SystemClock.elapsedRealtime() - queuedAt}ms",
+                )
+                return false
+            }
+            val ok = backend.isTapOk(token)
+            val ackMs = SystemClock.elapsedRealtime() - queuedAt
+            Log.i(
+                TAG,
+                "big_bite_tap ACK attempt=${bigBiteScheduler.attempts} token=$token ok=$ok " +
+                    "latency=${ackMs}ms backend=${backend.name}",
+            )
+            if (!ok) {
+                bigBiteScheduler.onTapFailed(now)
+                Log.w(
+                    TAG,
+                    "big_bite_tap attempt=${bigBiteScheduler.attempts} gagal: backend menolak/basi " +
+                        "token=$token",
+                )
+                return false
+            }
+        } else {
+            Log.i(
+                TAG,
+                "big_bite_tap attempt=${bigBiteScheduler.attempts} backend=${backend.name} " +
+                    "tanpa token ACK (dianggap terkirim)",
+            )
+        }
         lastBigBiteFramePoint = candidate.centerX to candidate.centerY
         lastBigBiteScreenPoint = x to y
         Log.i(
             TAG,
             "big_bite_tap attempt=${bigBiteScheduler.attempts} " +
-                "frame=%.1f,%.1f screen=%.1f,%.1f scale=%.3f,%.3f hold=${hold}ms".format(
+                "frame=%.1f,%.1f screen=%.1f,%.1f scale=%.3f,%.3f hold=${hold}ms " +
+                "screenSize=${size.x}x${size.y} task=${SystemClock.uptimeMillis() - taskStartedAt}ms".format(
+                    Locale.US,
                     candidate.centerX,
                     candidate.centerY,
                     x,
@@ -1359,9 +1506,28 @@ class CaptureService : Service(), CaptureEngine.Listener {
             Log.d(
                 TAG,
                 "big_bite_tap detail center=%.1f%%,%.1f%% size=%.1f%% hue=${candidate.medianHue} " +
-                    "rgb=${candidate.avgR}/${candidate.avgG}/${candidate.avgB} " +
-                    "inject=${(SystemClock.elapsedRealtimeNanos() - at) / 1_000_000f}ms",
+                    "rgb=${candidate.avgR}/${candidate.avgG}/${candidate.avgB}".format(
+                        Locale.US,
+                        candidate.centerXFrac * 100f,
+                        candidate.centerYFrac * 100f,
+                        candidate.widthFraction * 100f,
+                    ),
             )
+        }
+        return true
+    }
+
+    private fun waitForBigBitePassThrough(): Boolean {
+        if (!CaptureBus.overlayRunning.value) return true
+        val deadline = SystemClock.uptimeMillis() + PASS_THROUGH_WAIT_MS
+        while (!CaptureBus.bigBitePassThroughReady.value) {
+            if (SystemClock.uptimeMillis() >= deadline) return false
+            try {
+                Thread.sleep(2L)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
         }
         return true
     }
@@ -1418,31 +1584,26 @@ class CaptureService : Service(), CaptureEngine.Listener {
     private fun alertBigBiteOnce(features: AutoFeatures) {
         if (bigBiteAlerted) return
         bigBiteAlerted = true
-        val config = PillAlertRuntime.config
-        if (config != null) {
-            val alert = config.event(PillEvent.BIG_BITE)
-            val spec = PillAlertSpecs.of(PillEvent.BIG_BITE)
-            if (alert.vibrate && features.bigBiteVibrate) {
-                PillAlerts.vibrate(this, spec.vibratePattern)
-            }
-            if (alert.sound) PillAlerts.tone(spec.toneHz)
-            return
-        }
-        if (!features.bigBiteVibrate) return
-        vibrateBigBite(features.bigBiteVibrateMs)
-    }
-
-    private fun vibrateBigBite(durationMs: Int) {
-        val vibrator = getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator ?: return
-        if (!vibrator.hasVibrator()) return
-        runCatching {
-            vibrator.vibrate(
-                VibrationEffect.createOneShot(
-                    BigBiteTuning.snapVibrateMs(durationMs).toLong(),
-                    VibrationEffect.DEFAULT_AMPLITUDE,
-                ),
+        val config = PillAlertRuntime.config ?: PillConfig()
+        val alert = config.event(PillEvent.BIG_BITE)
+        val spec = PillAlertSpecs.of(PillEvent.BIG_BITE)
+        val vibrate = alert.vibrate && features.bigBiteVibrate
+        Log.i(
+            TAG,
+            "big_bite_alert vibrate=$vibrate alertVibrate=${alert.vibrate} " +
+                "featureVibrate=${features.bigBiteVibrate} " +
+                "durationMs=${BigBiteTuning.snapVibrateMs(features.bigBiteVibrateMs)} " +
+                "sound=${alert.sound}",
+        )
+        if (vibrate) {
+            // Lama getar Big bite memakai pengaturan Fitur, bukan pola pendek event.
+            PillAlerts.vibrateDuration(
+                this,
+                BigBiteTuning.snapVibrateMs(features.bigBiteVibrateMs).toLong(),
+                "big_bite",
             )
         }
+        if (alert.sound) PillAlerts.tone(spec.toneHz)
     }
 
     private fun logBigBiteResult(kind: String, now: Long) {
@@ -1564,6 +1725,8 @@ class CaptureService : Service(), CaptureEngine.Listener {
         private const val NOTIFICATION_ID = 2
         private const val ALERT_NOTIFICATION_ID = 4
         private const val BIG_BITE_NOTIFICATION_ID = 5
+        private const val PASS_THROUGH_WAIT_MS = 120L
+        private const val TAP_ACK_TIMEOUT_MS = 300L
         private const val PUBLISH_INTERVAL_MS = 150L
         private const val BAG_RECHECK_MS = 3_000L
         private const val CAST_NO_BAR_TIMEOUT_MS = 2_500L

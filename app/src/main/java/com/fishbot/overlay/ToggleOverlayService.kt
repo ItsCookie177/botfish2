@@ -97,6 +97,11 @@ class ToggleOverlayService : Service() {
             handler.post { updateEditorBlurAvailability(enabled) }
         }
     }
+    private val menuBlurListener = object : java.util.function.Consumer<Boolean> {
+        override fun accept(@Suppress("UNUSED_PARAMETER") enabled: Boolean) {
+            handler.post { refreshUi() }
+        }
+    }
     private var settings = OverlaySettings()
     private var pillConfig = PillConfig()
     private var captureHistory: List<CaptureHistoryEntry> = emptyList()
@@ -112,6 +117,10 @@ class ToggleOverlayService : Service() {
     private var pillView: ComposeView? = null
     private var pillParams: WindowManager.LayoutParams? = null
     private var menuView: ComposeView? = null
+    private var menuParams: WindowManager.LayoutParams? = null
+    private var panelBlurActive = false
+    private var panelBlurRadius = -1
+    private var menuBlurListenerRegistered = false
     private var editorView: ComposeView? = null
     private var editorParams: WindowManager.LayoutParams? = null
     private var editorTransitionAnimator: ValueAnimator? = null
@@ -239,19 +248,30 @@ class ToggleOverlayService : Service() {
      * dan dibuat tidak bisa menerima sentuhan, supaya ketukan jatuh ke game.
      */
     private fun applyBigBitePassThrough(active: Boolean) {
-        if (bigBitePassThrough == active) return
+        if (bigBitePassThrough == active) {
+            // Pertahankan sinyal siap bila collector memancarkan ulang state aktif.
+            if (active) CaptureBus.bigBitePassThroughReady.value = true
+            return
+        }
         bigBitePassThrough = active
         if (active) {
             if (phase.value != MenuPhase.Closed) finishMenuImmediately()
             removeFade()
-            val host = pillHost ?: return
-            val params = pillParams ?: return
-            host.visibility = View.GONE
-            params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-            runCatching { windowManager.updateViewLayout(host, params) }
+            val host = pillHost
+            val params = pillParams
+            if (host != null && params != null) {
+                host.visibility = View.GONE
+                params.flags = params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                runCatching { windowManager.updateViewLayout(host, params) }
+            }
+            // Sinyalkan ke thread capture bahwa overlay sudah tidak menutupi
+            // area tap. Jangan diset sebelum visibilitas + NOT_TOUCHABLE dikirim.
+            CaptureBus.bigBitePassThroughReady.value = true
         } else {
-            val host = pillHost ?: return
-            val params = pillParams ?: return
+            CaptureBus.bigBitePassThroughReady.value = false
+            val host = pillHost
+            val params = pillParams
+            if (host == null || params == null) return
             host.visibility = View.VISIBLE
             params.flags = params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
             runCatching { windowManager.updateViewLayout(host, params) }
@@ -799,8 +819,18 @@ class ToggleOverlayService : Service() {
         }
         windowManager.addView(view, params)
         menuView = view
+        menuParams = params
+        if (Build.VERSION.SDK_INT >= OverlayTokens.BLUR_API) {
+            runCatching {
+                windowManager.addCrossWindowBlurEnabledListener(menuBlurListener)
+                menuBlurListenerRegistered = true
+            }
+        }
+        panelBlurActive = false
+        panelBlurRadius = -1
+        val panelBlur = applyPanelBlur()
         phase.value = MenuPhase.Opening
-        ui.value = ui.value.copy(menuOpen = true)
+        ui.value = ui.value.copy(menuOpen = true, panelBlurActive = panelBlur)
         updateAnalysisPause()
         view.requestFocus()
     }
@@ -820,7 +850,11 @@ class ToggleOverlayService : Service() {
         removeFade()
         editorClosing = false
         editorTransitionProgress = 0f
-        val blurAvailable = blurSupported()
+        val blurSafe = OverlayBackdropPolicy.safeWithoutCapture(
+            BotSettings.running,
+            CaptureBus.running.value,
+        )
+        val blurAvailable = OverlayBackdropPolicy.editorBlurActive(blurSupported(), blurSafe)
         editorBlurActive.value = blurAvailable
 
         // Sembunyikan penuh, bukan ditimpa, agar panel/pil asli tidak terlihat.
@@ -962,9 +996,20 @@ class ToggleOverlayService : Service() {
         runCatching { windowManager.updateViewLayout(view, params) }
     }
 
-    private fun updateEditorBlurAvailability(enabled: Boolean) {
+    private fun refreshEditorBlur() {
         if (editorView == null) return
-        val active = Build.VERSION.SDK_INT >= OverlayTokens.BLUR_API && enabled
+        updateEditorBlurAvailability(blurSupported())
+    }
+
+    private fun updateEditorBlurAvailability(available: Boolean) {
+        if (editorView == null) return
+        val active = OverlayBackdropPolicy.editorBlurActive(
+            OverlayBackdropPolicy.blurAvailable(Build.VERSION.SDK_INT, available),
+            OverlayBackdropPolicy.safeWithoutCapture(
+                BotSettings.running,
+                CaptureBus.running.value,
+            ),
+        )
         if (editorBlurActive.value == active) return
         editorBlurActive.value = active
         val view = editorView ?: return
@@ -978,6 +1023,41 @@ class ToggleOverlayService : Service() {
             if (wasBlur) params.setBlurBehindRadius(0)
         }
         applyEditorBlurRadius(view, params, editorTransitionProgress)
+        Log.i("FishBot", "editor_blur active=$active")
+    }
+
+    /**
+     * Blur panel hanya untuk window menu, terpisah dari state blur editor.
+     * Saat bot/capture aktif, blur asli dimatikan agar tidak ikut terekam
+     * MediaProjection; panel memakai faux glass.
+     */
+    private fun applyPanelBlur(): Boolean {
+        val view = menuView ?: return false
+        val params = menuParams ?: return false
+        if (Build.VERSION.SDK_INT < OverlayTokens.BLUR_API) return false
+        val available = blurSupported()
+        val safe = OverlayBackdropPolicy.safeWithoutCapture(
+            BotSettings.running,
+            CaptureBus.running.value,
+        )
+        val radiusDp = OverlayBackdropPolicy.panelBlurDp(settings.blurDp, available, safe)
+        val radiusPx = if (radiusDp > 0) dp(radiusDp) else 0
+        val active = radiusPx > 0
+        if (active == panelBlurActive && radiusPx == panelBlurRadius) return active
+        panelBlurActive = active
+        panelBlurRadius = radiusPx
+        if (active) {
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+        } else {
+            params.flags = params.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
+        }
+        params.setBlurBehindRadius(radiusPx)
+        runCatching { windowManager.updateViewLayout(view, params) }
+        Log.i(
+            "FishBot",
+            "panel_blur active=$active radiusDp=$radiusDp safe=$safe blurDp=${settings.blurDp}",
+        )
+        return active
     }
 
     private fun cancelEditorTransition() {
@@ -1040,9 +1120,16 @@ class ToggleOverlayService : Service() {
     }
 
     private fun removeMenu() {
+        if (menuBlurListenerRegistered && Build.VERSION.SDK_INT >= OverlayTokens.BLUR_API) {
+            runCatching { windowManager.removeCrossWindowBlurEnabledListener(menuBlurListener) }
+        }
+        menuBlurListenerRegistered = false
+        panelBlurActive = false
+        panelBlurRadius = -1
+        menuParams = null
         val view = menuView ?: return
-        runCatching { windowManager.removeView(view) }
         menuView = null
+        runCatching { windowManager.removeView(view) }
     }
 
     private fun updateSettings(transform: (OverlaySettings) -> OverlaySettings) {
@@ -1200,6 +1287,8 @@ class ToggleOverlayService : Service() {
     }
 
     private fun refreshUi() {
+        val panelBlur = applyPanelBlur()
+        refreshEditorBlur()
         val preview = CaptureBus.preview.value
         val features: AutoFeatures = FeatureSettings.snapshot()
         val bagFull = Session.bagFull
@@ -1247,6 +1336,7 @@ class ToggleOverlayService : Service() {
             bagFull = bagFull,
             blurSupported = blurSupported(),
             blurNote = blurNote(),
+            panelBlurActive = panelBlur,
             versionName = BuildConfig.VERSION_NAME,
             menuOpen = phase.value != MenuPhase.Closed,
             detectingHud = detectingHud,
@@ -1543,12 +1633,12 @@ class ToggleOverlayService : Service() {
             false
         }
 
-    private fun blurNote(): String? = when {
-        Build.VERSION.SDK_INT < OverlayTokens.BLUR_API ->
-            "Blur memerlukan Android 12 atau lebih baru"
-        !windowManager.isCrossWindowBlurEnabled -> "Blur tidak aktif di perangkat ini"
-        else -> null
-    }
+    private fun blurNote(): String? = OverlayBackdropPolicy.blurNote(
+        api = Build.VERSION.SDK_INT,
+        crossWindowBlurEnabled = blurSupported(),
+        botRunning = BotSettings.running,
+        captureRunning = CaptureBus.running.value,
+    )
 
     private fun systemMotionEnabled(): Boolean = try {
         Settings.Global.getFloat(

@@ -36,6 +36,20 @@ class BigBiteDetectorTest {
     }
 
     @Test
+    fun normalGameplayAndLepasHudAreNotBigBite() {
+        // Frame nyata non-big-bite: tombol "Lepas"/lempar, waiting, cast, bite.
+        for (name in listOf(
+            "HUD_LEMPAR.argb.gz",
+            "WAITING.argb.gz",
+            "CASTING.argb.gz",
+            "BITE.argb.gz",
+        )) {
+            val (buffer, w, h) = load(name)
+            assertNull(name, detector.scan(buffer, 4, w * 4, w, h))
+        }
+    }
+
+    @Test
     fun centerIsResolutionIndependent() {
         val small = scanSynthetic(1600, 720, 0.55f, 0.60f, 12f, 1f)
         val large = scanSynthetic(2400, 1080, 0.55f, 0.60f, 12f, 1f)

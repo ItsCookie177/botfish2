@@ -38,6 +38,12 @@ interface InputBackend : AutoCloseable {
     fun isTapComplete(token: Long): Boolean = true
 
     /**
+     * True bila event DOWN dan UP untuk token ini terkirim tanpa error dan
+     * tidak dilewati guard freshness. Panggil setelah [isTapComplete].
+     */
+    fun isTapOk(token: Long): Boolean = true
+
+    /**
      * False kalau jalur injeksi sudah mati (mis. writer root putus).
      * Default true untuk backend yang tidak punya kanal persisten.
      */

@@ -12,6 +12,7 @@ import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuBinderWrapper
 import rikka.shizuku.SystemServiceHelper
 import java.lang.reflect.Method
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
@@ -44,6 +45,7 @@ class ShizukuBackend private constructor() : InputBackend {
 
     private val nextToken = AtomicLong(0L)
     private val completedToken = AtomicLong(0L)
+    private val tapResults = ConcurrentHashMap<Long, Boolean>()
 
     init {
         HiddenApiBypass.addHiddenApiExemptions("")
@@ -92,7 +94,7 @@ class ShizukuBackend private constructor() : InputBackend {
     override fun tapTracked(x: Float, y: Float, holdMs: Long): Long {
         val token = nextToken.incrementAndGet()
         val at = SystemClock.elapsedRealtimeNanos()
-        executor.execute { performTap(x, y, holdMs, at, token) }
+        executor.execute { performTap(x, y, holdMs, at, token, recordResult = false) }
         return token
     }
 
@@ -108,9 +110,10 @@ class ShizukuBackend private constructor() : InputBackend {
             val allowed = runCatching { fresh() }.getOrDefault(false)
             if (!allowed) {
                 Log.i(TAG, "shizuku TAP dilewati: frame basi token=$token")
+                tapResults[token] = false
                 markComplete(token)
             } else {
-                performTap(x, y, holdMs, at, token)
+                performTap(x, y, holdMs, at, token, recordResult = true)
             }
         }
         return token
@@ -119,28 +122,44 @@ class ShizukuBackend private constructor() : InputBackend {
     override fun isTapComplete(token: Long): Boolean =
         token <= 0L || completedToken.get() >= token
 
+    override fun isTapOk(token: Long): Boolean =
+        if (token <= 0L) true else tapResults.remove(token) ?: true
+
     override fun isAlive(): Boolean = runCatching {
         Shizuku.pingBinder() &&
             Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
 
-    private fun performTap(x: Float, y: Float, holdMs: Long, queuedAt: Long, token: Long) {
+    private fun performTap(
+        x: Float,
+        y: Float,
+        holdMs: Long,
+        queuedAt: Long,
+        token: Long,
+        recordResult: Boolean = false,
+    ) {
         val start = SystemClock.uptimeMillis()
         lastDownX = x
         lastDownY = y
         downTime = start
+        var ok = false
         try {
-            inject(MotionEvent.ACTION_DOWN, x, y, start)
-            Thread.sleep(holdMs)
-            inject(MotionEvent.ACTION_UP, x, y, SystemClock.uptimeMillis())
-            Log.i(
-                TAG,
-                "shizuku TAP $x,$y token=$token " +
-                    "send=${(SystemClock.elapsedRealtimeNanos() - queuedAt) / 1_000_000}ms",
-            )
+            val downOk = inject(MotionEvent.ACTION_DOWN, x, y, start)
+            if (downOk) {
+                Thread.sleep(holdMs)
+                ok = inject(MotionEvent.ACTION_UP, x, y, SystemClock.uptimeMillis())
+            }
+        } catch (t: Throwable) {
+            Log.e(TAG, "shizuku TAP error: ${t.message}", t)
         } finally {
             downTime = 0L
+            if (recordResult && token > 0L) tapResults[token] = ok
             markComplete(token)
+            Log.i(
+                TAG,
+                "shizuku TAP $x,$y token=$token ok=$ok hold=${holdMs}ms " +
+                    "send=${(SystemClock.elapsedRealtimeNanos() - queuedAt) / 1_000_000}ms",
+            )
         }
     }
 
@@ -156,13 +175,15 @@ class ShizukuBackend private constructor() : InputBackend {
         executor.shutdownNow()
     }
 
-    private fun inject(action: Int, x: Float, y: Float, eventTime: Long) {
+    private fun inject(action: Int, x: Float, y: Float, eventTime: Long): Boolean {
         val event = MotionEvent.obtain(downTime, eventTime, action, x, y, 0)
-        try {
+        return try {
             event.source = InputDevice.SOURCE_TOUCHSCREEN
             injectMethod.invoke(inputManager, event, INJECT_MODE_ASYNC)
+            true
         } catch (t: Throwable) {
-            Log.e(TAG, "inject gagal: ${t.message}", t)
+            Log.e(TAG, "inject gagal action=$action: ${t.message}", t)
+            false
         } finally {
             event.recycle()
         }

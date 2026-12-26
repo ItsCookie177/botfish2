@@ -160,12 +160,8 @@ fun PillView(
     val shape = RoundedCornerShape(pillRadiusDp.dp)
     val buttonShape = RoundedCornerShape(buttonRadiusDp.dp)
     val glassSurfaceAlpha = PillFormatting.glassSurfaceAlpha(config.blurDp)
-    val background: Brush = when {
-        full -> OverlayTheme.DangerBrush
-        else -> SolidColor(palette.surface.copy(alpha = glassSurfaceAlpha))
-    }
-    val glassBorderColor = palette.outline.copy(alpha = OverlayTokens.GLASS_BORDER_ALPHA)
-    val borderColor = if (full) style.border else glassBorderColor
+    val background: Brush = OverlayTheme.DangerBrush
+    val borderColor = if (full) style.border else palette.outline
     val borderWidthDp = config.borderDp ?: OverlayTokens.PILL_BORDER_DP
     val contentColor = if (full) Color.White else palette.onSurface
     val secondaryColor = if (full) Color.White else palette.onSurface2
@@ -255,22 +251,13 @@ fun PillView(
                         ),
                 )
             }
-            val containerModifier = if (vertical) {
-                Modifier
-                    .widthIn(min = outerHeight.dp)
-                    .clip(shape)
-                    .background(background, shape)
-                    .then(
-                        if (borderWidthDp > 0) {
-                            Modifier.border(borderWidthDp.dp, borderColor, shape)
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .semantics { contentDescription = "Kontrol FishBot" }
+            val sizeModifier = if (vertical) {
+                Modifier.widthIn(min = outerHeight.dp)
             } else {
+                Modifier.height(outerHeight.dp)
+            }
+            val surfaceModifier = if (full) {
                 Modifier
-                    .height(outerHeight.dp)
                     .clip(shape)
                     .background(background, shape)
                     .then(
@@ -280,32 +267,46 @@ fun PillView(
                             Modifier
                         },
                     )
-                    .semantics { contentDescription = "Kontrol FishBot" }
+            } else {
+                // Kaca faux: semi-opak + gradien + grain + border highlight,
+                // tanpa blur API apa pun.
+                Modifier.fauxGlass(
+                    shape = shape,
+                    base = palette.surface,
+                    surfaceAlpha = glassSurfaceAlpha,
+                    borderColor = palette.outline.copy(alpha = OverlayTokens.GLASS_BORDER_ALPHA),
+                    borderWidth = borderWidthDp.dp,
+                )
             }
+            val containerModifier = sizeModifier
+                .then(surfaceModifier)
+                .semantics { contentDescription = "Kontrol FishBot" }
             Box(
                 containerModifier,
                 contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    Modifier
-                        .matchParentSize()
-                        .drawBehind {
-                            val highlightPx = OverlayTokens.GLASS_HIGHLIGHT_DP.dp.toPx()
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    colors = listOf(
-                                        Color.White.copy(
-                                            alpha = OverlayTokens.GLASS_HIGHLIGHT_ALPHA,
+                if (full) {
+                    Box(
+                        Modifier
+                            .matchParentSize()
+                            .drawBehind {
+                                val highlightPx = OverlayTokens.GLASS_HIGHLIGHT_DP.dp.toPx()
+                                drawRect(
+                                    brush = Brush.verticalGradient(
+                                        colors = listOf(
+                                            Color.White.copy(
+                                                alpha = OverlayTokens.GLASS_HIGHLIGHT_ALPHA,
+                                            ),
+                                            Color.Transparent,
                                         ),
-                                        Color.Transparent,
+                                        startY = 0f,
+                                        endY = highlightPx,
                                     ),
-                                    startY = 0f,
-                                    endY = highlightPx,
-                                ),
-                                size = Size(size.width, highlightPx),
-                            )
-                        },
-                )
+                                    size = Size(size.width, highlightPx),
+                                )
+                            },
+                    )
+                }
                 val contentModifier = if (vertical) {
                     Modifier.padding(OverlayTokens.PILL_PADDING_DP.dp)
                 } else {
