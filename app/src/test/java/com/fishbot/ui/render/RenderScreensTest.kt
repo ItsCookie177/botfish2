@@ -256,8 +256,10 @@ class RenderScreensTest {
             return cal.timeInMillis
         }
         // Nilai sengaja bervariasi supaya grafik 7 hari punya bentuk jelas.
-        val fishes = listOf(8, 14, 11, 19, 22, 17, 26) // 6 hari lalu .. hari ini
-        val bigBites = listOf(0, 1, 1, 2, 1, 2, 3)
+        // Sesi hari ini sama dengan SampleData: 46 ikan, 3 big bite, 1:09:00,
+        // 50 percobaan minigame / 46 menang (92%), 54 lemparan.
+        val fishes = listOf(8, 14, 11, 19, 22, 17, SampleData.FISH) // 6 hari lalu .. hari ini
+        val bigBites = listOf(0, 1, 1, 2, 1, 2, SampleData.BIG_BITE)
         val statuses = listOf(
             SessionStatus.SELESAI,
             SessionStatus.SELESAI,
@@ -278,10 +280,10 @@ class RenderScreensTest {
         )
         return fishes.indices.map { i ->
             val started = dayAt(6 - i, 19)
-            val duration = 1_500L + i * 240L
+            val duration = if (i == 6) SampleData.DURATION_SEC else 1_500L + i * 240L
             val fish = fishes[i]
-            val attempts = fish + 2
-            val wins = fish - 1
+            val attempts = if (i == 6) SampleData.MINIGAME_ATTEMPTS else fish + 2
+            val wins = if (i == 6) SampleData.MINIGAME_WINS else fish - 1
             SessionRecord(
                 id = (i + 1).toLong(),
                 startedAt = started,

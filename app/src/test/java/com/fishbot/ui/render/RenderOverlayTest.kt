@@ -371,6 +371,11 @@ class RenderOverlayTest {
         versionName = SampleData.VERSION_NAME,
         menuOpen = menuOpen,
         detectingHud = false,
-        panel = PanelState(heightDp = OverlayTokens.PANEL_HEIGHT_MAX_DP),
+        // Skala UI 90% masih rentang pengguna (80-130%) supaya seluruh isi
+        // panel Kontrol + baris statistik sesi muat tanpa terpotong.
+        panel = PanelState(
+            heightDp = OverlayTokens.PANEL_HEIGHT_MAX_DP,
+            uiScale = 90,
+        ),
     )
 }
