@@ -292,8 +292,8 @@ class RenderOverlayTest {
                 val keep = insideRoundedRect(cx, cy, left, top, right, bottom, radius) ||
                     extraRegions.any { region ->
                         insideRoundedRect(
-                            cx = cx,
-                            cy = cy,
+                            x = cx,
+                            y = cy,
                             left = region.left,
                             top = region.top,
                             right = region.right,
