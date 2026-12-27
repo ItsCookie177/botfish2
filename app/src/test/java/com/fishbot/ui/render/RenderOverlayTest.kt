@@ -1,6 +1,8 @@
 package com.fishbot.ui.render
 
 import android.app.Application
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color as AndroidColor
 import android.graphics.drawable.ColorDrawable
 import android.os.Looper
@@ -27,10 +29,8 @@ import com.fishbot.overlay.OverlayUi
 import com.fishbot.overlay.PanelState
 import com.fishbot.overlay.PillConfig
 import com.fishbot.overlay.PillSize
-import java.awt.image.BufferedImage
 import java.io.File
 import java.time.Duration
-import javax.imageio.ImageIO
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -227,7 +227,8 @@ class RenderOverlayTest {
      * adalah piksel asli hasil render, tidak diubah.
      */
     private fun maskOutsidePanel(raw: File, out: File) {
-        val src = ImageIO.read(raw)
+        val src = BitmapFactory.decodeFile(raw.absolutePath)
+            ?: error("Gagal membaca ${raw.absolutePath}")
         val w = src.width
         val h = src.height
         val density = 3f // xxhdpi
@@ -240,21 +241,24 @@ class RenderOverlayTest {
         val bottom = top + panelH
         val radius = panel.radiusDp * density
 
-        val dst = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
         for (y in 0 until h) {
             for (x in 0 until w) {
                 val cx = x + 0.5
                 val cy = y + 0.5
                 val keep = insideRoundedRect(cx, cy, left, top, right, bottom, radius)
-                if (keep) {
-                    dst.setRGB(x, y, src.getRGB(x, y))
-                } else {
-                    dst.setRGB(x, y, 0)
-                }
+                if (!keep) pixels[y * w + x] = 0
             }
         }
+        val dst = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        dst.setPixels(pixels, 0, w, 0, 0, w, h)
         out.parentFile?.mkdirs()
-        ImageIO.write(dst, "png", out)
+        out.outputStream().use { stream ->
+            check(dst.compress(Bitmap.CompressFormat.PNG, 100, stream)) { "Gagal menulis PNG" }
+        }
+        dst.recycle()
+        src.recycle()
     }
 
     private fun insideRoundedRect(

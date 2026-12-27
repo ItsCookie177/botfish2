@@ -171,10 +171,10 @@ class RenderScreensTest {
 
     @Test
     fun statistik() {
-        val sessions = sampleSessions()
+        val sample = sampleSessions()
         val vm = baseVm().apply {
             every { sessionsReady } returns MutableStateFlow(true)
-            every { sessions } returns MutableStateFlow(sessions)
+            every { sessions } returns MutableStateFlow(sample)
             every { homeState } returns MutableStateFlow<UiState<HomeData>>(UiState.Loading)
             every { backend } returns MutableStateFlow(connectedBackend())
         }
@@ -192,7 +192,8 @@ class RenderScreensTest {
     fun riwayat() {
         val vm = baseVm().apply {
             every { sessionsReady } returns MutableStateFlow(true)
-            every { sessions } returns MutableStateFlow(sampleSessions())
+            val sample = sampleSessions()
+            every { sessions } returns MutableStateFlow(sample)
             every { homeState } returns MutableStateFlow<UiState<HomeData>>(UiState.Loading)
             every { backend } returns MutableStateFlow(connectedBackend())
         }
