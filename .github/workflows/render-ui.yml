@@ -1,0 +1,61 @@
+name: Render UI PNG
+
+on:
+  push:
+    branches: [main, draft/motion-ui]
+    paths:
+      - "app/src/main/java/com/fishbot/ui/**"
+      - "app/src/main/java/com/fishbot/overlay/**"
+      - "app/src/main/java/com/fishbot/design/**"
+      - "app/src/test/java/com/fishbot/ui/render/**"
+      - "app/src/main/res/**"
+      - "app/build.gradle.kts"
+      - ".github/workflows/render-ui.yml"
+  workflow_dispatch:
+
+jobs:
+  render-ui:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Render UI asli ke PNG (Roborazzi + Robolectric)
+        run: ./gradlew testDebugUnitTest --tests "com.fishbot.ui.render.*" --stacktrace
+
+      - name: Kumpulkan PNG
+        if: always()
+        run: |
+          mkdir -p render-out
+          if [ -d app/build/outputs/roborazzi ]; then
+            cp app/build/outputs/roborazzi/*.png render-out/ 2>/dev/null || true
+          fi
+          ls -la render-out
+
+      - name: Upload PNG
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fishbot-ui-png
+          path: render-out/*.png
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload laporan test
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fishbot-ui-test-report
+          path: |
+            app/build/reports/tests/testDebugUnitTest/**
+            app/build/test-results/testDebugUnitTest/**
+          if-no-files-found: ignore
+          retention-days: 7
