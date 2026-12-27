@@ -20,7 +20,6 @@ import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.fishbot.data.SessionRecord
 import com.fishbot.data.SessionStatus
-import com.fishbot.ui.release.AboutScreen
 import com.fishbot.ui.release.BackendUi
 import com.fishbot.ui.release.BottomNav
 import com.fishbot.ui.release.FishColors
@@ -36,6 +35,7 @@ import com.fishbot.ui.release.UiState
 import io.mockk.clearAllMocks
 import io.mockk.every
 import io.mockk.mockk
+import java.io.File
 import java.time.Duration
 import java.util.Calendar
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,6 +83,7 @@ class RenderScreensTest {
 
     @After
     fun tearDown() {
+        RENDER_RAW_DIR.deleteRecursively()
         clearAllMocks()
     }
 
@@ -97,10 +98,11 @@ class RenderScreensTest {
         composeRule.waitForIdle()
     }
 
+    /** Satu kilasan "Shizuku atau root" dari langkah metode tap onboarding. */
     @Test
-    fun onboarding() {
-        val overlay = MutableStateFlow(false)
-        val capture = MutableStateFlow(false)
+    fun metodeTap() {
+        val overlay = MutableStateFlow(true)
+        val capture = MutableStateFlow(true)
         val vm = baseVm().apply {
             every { onboarded } returns MutableStateFlow<Boolean?>(false)
             every { overlayPermission } returns overlay
@@ -123,35 +125,27 @@ class RenderScreensTest {
             }
         }
         settle()
-        composeRule.onRoot().recordPng("01a_onboarding_izin.png")
-
-        overlay.value = true
-        capture.value = true
-
         composeRule.onNodeWithText("Lanjut").performClick()
         settle()
-        composeRule.onRoot().recordPng("01b_onboarding_metode_tap.png")
-
-        composeRule.onNodeWithText("Lanjut").performClick()
-        settle()
-        composeRule.onRoot().recordPng("01c_onboarding_siap.png")
+        composeRule.onRoot().recordPng("01_metode_tap.png")
     }
 
+    /** Home state awal dengan tombol Mulai; teks nama package diganti di PNG. */
     @Test
-    fun home() {
+    fun homeMulai() {
         val vm = baseVm().apply {
             every { homeState } returns MutableStateFlow<UiState<HomeData>>(
                 UiState.Content(
                     HomeData(
-                        overlayShown = true,
-                        botRunning = true,
+                        overlayShown = false,
+                        botRunning = false,
                         paused = false,
-                        durationSec = 3_725,
-                        fishCount = 42,
-                        minigameRate = 0.92f,
-                        bigBiteCaught = 3,
-                        fishPerHour = 40,
-                        stageLabel = "Minigame",
+                        durationSec = 0,
+                        fishCount = 0,
+                        minigameRate = null,
+                        bigBiteCaught = 0,
+                        fishPerHour = null,
+                        stageLabel = "Idle",
                         tapMethodName = "Shizuku",
                         tapMethodAlive = true,
                         captureRunning = true,
@@ -166,7 +160,21 @@ class RenderScreensTest {
             }
         }
         settle()
-        composeRule.onRoot().recordPng("02_home.png")
+        RENDER_RAW_DIR.mkdirs()
+        val rawName = "02_home_mulai_raw.png"
+        composeRule.onRoot().recordPng(rawName, RENDER_RAW_DIR)
+        val footer = composeRule
+            .onNodeWithText("wibuku", substring = true)
+            .fetchSemanticsNode()
+            .boundsInRoot
+        patchHomePackageFooter(
+            raw = File(RENDER_RAW_DIR, rawName),
+            out = File(RENDER_OUTPUT_DIR, "02_home_mulai.png"),
+            left = footer.left,
+            top = footer.top,
+            right = footer.right,
+            bottom = footer.bottom,
+        )
     }
 
     @Test
@@ -204,27 +212,6 @@ class RenderScreensTest {
         }
         settle()
         composeRule.onRoot().recordPng("04_riwayat.png")
-    }
-
-    @Test
-    fun tentang() {
-        val vm = baseVm().apply {
-            every { loaded } returns MutableStateFlow(true)
-            every { loadError } returns MutableStateFlow<String?>(null)
-            every { overlayPermission } returns MutableStateFlow(true)
-            every { captureGranted } returns MutableStateFlow(true)
-            every { captureRunning } returns MutableStateFlow(true)
-            every { overlayShown } returns MutableStateFlow(true)
-            every { backend } returns MutableStateFlow(connectedBackend())
-            every { homeState } returns MutableStateFlow<UiState<HomeData>>(UiState.Loading)
-        }
-        composeRule.setContent {
-            AppFrame(FishTab.Tentang) {
-                AboutScreen(vm = vm)
-            }
-        }
-        settle()
-        composeRule.onRoot().recordPng("05_tentang.png")
     }
 
     @Composable

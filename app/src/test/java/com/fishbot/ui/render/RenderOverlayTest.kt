@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
 import com.fishbot.control.AutoFeatures
+import com.fishbot.control.FishingMode
 import com.fishbot.overlay.FloatingPill
 import com.fishbot.overlay.MenuPhase
 import com.fishbot.overlay.OverlayMenu
@@ -25,6 +26,7 @@ import com.fishbot.overlay.OverlayMetrics
 import com.fishbot.overlay.OverlaySettings
 import com.fishbot.overlay.OverlayThemeName
 import com.fishbot.overlay.OverlayThemeProvider
+import com.fishbot.overlay.OverlayTokens
 import com.fishbot.overlay.OverlayUi
 import com.fishbot.overlay.PanelState
 import com.fishbot.overlay.PillConfig
@@ -44,9 +46,9 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Render pil dan panel overlay asli di latar transparan (1179 x 2556 px).
  *
- * Panel memakai faux glass karena blur asli dimatikan saat capture. OverlayMenu
- * menggambar scrim penuh layar; test ini memotong area di luar rounded-rect
- * panel supaya latar luar panel benar-benar transparan.
+ * Panel memakai tinggi maksimum (420 dp) supaya isi Kontrol tidak terpotong.
+ * OverlayMenu menggambar scrim penuh layar; test ini memotong area di luar
+ * rounded-rect panel + dropdown supaya latar luar benar-benar transparan.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -153,7 +155,11 @@ class RenderOverlayTest {
         }
         clearWindowBackground()
         settle()
-        capturePanel("07a_panel_kontrol_raw.png", "07_panel_overlay_kontrol.png")
+        capturePanel(
+            rawName = "07a_panel_kontrol_raw.png",
+            finalName = "07_panel_overlay_kontrol.png",
+            panel = ui.panel,
+        )
     }
 
     @Test
@@ -203,7 +209,26 @@ class RenderOverlayTest {
         settle()
         composeRule.onNodeWithContentDescription("Mode").performClick()
         settle(ms = 400)
-        capturePanel("08a_panel_mode_menu_raw.png", "08_panel_overlay_mode_menu.png")
+        val density = 3f
+        val itemBounds = FishingMode.entries.map { mode ->
+            composeRule.onNodeWithContentDescription(mode.label)
+                .fetchSemanticsNode()
+                .boundsInRoot
+        }
+        val pad = OverlayTokens.MODE_MENU_PADDING_DP * density
+        val dropdown = MaskRegion(
+            left = itemBounds.minOf { it.left } - pad,
+            top = itemBounds.minOf { it.top } - pad,
+            right = itemBounds.maxOf { it.right } + pad,
+            bottom = itemBounds.maxOf { it.bottom } + pad,
+            radius = ui.panel.radiusDp * density,
+        )
+        capturePanel(
+            rawName = "08a_panel_mode_menu_raw.png",
+            finalName = "08_panel_overlay_mode_menu.png",
+            panel = ui.panel,
+            extraRegions = listOf(dropdown),
+        )
     }
 
     private fun clearWindowBackground() {
@@ -214,25 +239,42 @@ class RenderOverlayTest {
         settle(ms = 50)
     }
 
-    private fun capturePanel(rawName: String, finalName: String) {
+    private data class MaskRegion(
+        val left: Float,
+        val top: Float,
+        val right: Float,
+        val bottom: Float,
+        val radius: Float,
+    )
+
+    private fun capturePanel(
+        rawName: String,
+        finalName: String,
+        panel: PanelState,
+        extraRegions: List<MaskRegion> = emptyList(),
+    ) {
         composeRule.onRoot().recordPng(rawName, RENDER_RAW_DIR)
         val raw = File(RENDER_RAW_DIR, rawName)
         val out = File(RENDER_OUTPUT_DIR, finalName)
-        maskOutsidePanel(raw, out)
+        maskOutsidePanel(raw, out, panel, extraRegions)
     }
 
     /**
      * OverlayMenu menggambar scrim penuh layar. Untuk aset storyboard, area
-     * di luar panel (termasuk sudut rounded) dibuat transparan; isi panel
+     * di luar panel + region tambahan (dropdown) dibuat transparan; isi panel
      * adalah piksel asli hasil render, tidak diubah.
      */
-    private fun maskOutsidePanel(raw: File, out: File) {
+    private fun maskOutsidePanel(
+        raw: File,
+        out: File,
+        panel: PanelState,
+        extraRegions: List<MaskRegion>,
+    ) {
         val src = BitmapFactory.decodeFile(raw.absolutePath)
             ?: error("Gagal membaca ${raw.absolutePath}")
         val w = src.width
         val h = src.height
         val density = 3f // xxhdpi
-        val panel = PanelState()
         val panelW = OverlayMetrics.panelWidthDp(w / density, panel.widthDp.toFloat()) * density
         val panelH = OverlayMetrics.panelHeightDp(h / density, panel.heightDp.toFloat()) * density
         val left = (w - panelW) / 2f
@@ -247,7 +289,18 @@ class RenderOverlayTest {
             for (x in 0 until w) {
                 val cx = x + 0.5
                 val cy = y + 0.5
-                val keep = insideRoundedRect(cx, cy, left, top, right, bottom, radius)
+                val keep = insideRoundedRect(cx, cy, left, top, right, bottom, radius) ||
+                    extraRegions.any { region ->
+                        insideRoundedRect(
+                            cx = cx,
+                            cy = cy,
+                            left = region.left,
+                            top = region.top,
+                            right = region.right,
+                            bottom = region.bottom,
+                            radius = region.radius,
+                        )
+                    }
                 if (!keep) pixels[y * w + x] = 0
             }
         }
@@ -291,13 +344,13 @@ class RenderOverlayTest {
         return dx * dx + dy * dy <= r * r
     }
 
-    /** DATA CONTOH untuk tangkapan layar overlay. */
+    /** DATA CONTOH untuk tangkapan layar overlay; sesuai SampleData. */
     private fun sampleUi(menuOpen: Boolean): OverlayUi = OverlayUi(
         botRunning = true,
         captureRunning = true,
         backend = "Shizuku",
-        elapsedMs = 3_725_000L,
-        onOffElapsedMs = 1_845_000L,
+        elapsedMs = SampleData.DURATION_MS,
+        onOffElapsedMs = SampleData.DURATION_MS,
         features = AutoFeatures(),
         delayMs = 1_400,
         settings = OverlaySettings(
@@ -306,18 +359,18 @@ class RenderOverlayTest {
             pillSize = PillSize.SEDANG,
         ),
         stageLabel = "Menunggu",
-        fishCount = 42,
-        casts = 18,
-        bigBiteCount = 3,
+        fishCount = SampleData.FISH,
+        casts = SampleData.CASTS,
+        bigBiteCount = SampleData.BIG_BITE,
         pillConfig = PillConfig(),
         captureHistory = emptyList(),
         countdownRemainingMs = null,
         bagFull = false,
         blurSupported = true,
         panelBlurActive = false,
-        versionName = "1.18.6",
+        versionName = SampleData.VERSION_NAME,
         menuOpen = menuOpen,
         detectingHud = false,
-        panel = PanelState(),
+        panel = PanelState(heightDp = OverlayTokens.PANEL_HEIGHT_MAX_DP),
     )
 }
