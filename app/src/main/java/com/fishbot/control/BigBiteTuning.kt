@@ -10,30 +10,40 @@ object BigBiteTuning {
      */
     val BIG_BITE_ACTION: BigBiteResponse = BigBiteResponse.TAP_THEN_STOP
 
-    // Detector: 4x downscale on both axes, one pass over the RGBA buffer.
-    const val SAMPLE_STEP = 4
-    const val MIN_RED = 190
-    const val MIN_SATURATION = 0.45f
-    const val MAX_SATURATION = 0.80f
-    const val MIN_HUE_Q_NUM = 83
-    const val MAX_HUE_Q_NUM = 367
-    const val HUE_Q_DEN = 1_000
-    const val CLOSE_ITERATIONS = 2
-    const val MAX_MEDIAN_HUE = 20
+    // Detector: 2x downscale on both axes, one pass over the RGBA buffer.
+    const val SAMPLE_STEP = 2
 
-    // Component shape filters, relative to the capture frame.
-    const val MIN_WIDTH_FRAC_OF_HEIGHT = 0.11f
-    const val MAX_WIDTH_FRAC_OF_HEIGHT = 0.21f
-    const val MIN_ASPECT = 0.85f
-    const val MAX_ASPECT = 1.18f
-    const val MIN_EXTENT = 0.40f
-    // Content check: template ikon ikan di tengah tombol (rasio terhadap bbox
-    // kandidat + NCC), supaya blob oranye non-tombol tidak ikut lolos.
-    const val FISH_TEMPLATE_WIDTH_FRAC = 0.759f
-    const val FISH_TEMPLATE_HEIGHT_FRAC = 0.50f
-    const val TEMPLATE_SEARCH_FRAC = 0.10f
-    const val TEMPLATE_SAMPLE_MIN_WIDTH = 24
-    const val MIN_TEMPLATE_SCORE = 0.55f
+    // Isi belah ketupat biru dongker, sekitar RGB(12, 27, 63).
+    const val NAVY_MAX_R = 60
+    const val NAVY_MAX_G = 75
+    const val NAVY_MIN_B = 30
+    const val NAVY_MAX_B = 125
+    const val NAVY_MIN_B_MINUS_R = 15
+    const val NAVY_MIN_B_MINUS_G = 10
+
+    // Bingkai emas, sekitar RGB(250, 207, 98).
+    const val GOLD_MIN_R = 150
+    const val GOLD_MIN_G = 90
+    const val GOLD_MAX_G = 245
+    const val GOLD_MIN_B = 20
+    const val GOLD_MAX_B = 165
+    const val GOLD_MIN_R_MINUS_G = 10
+    const val GOLD_MIN_G_MINUS_B = 20
+    const val GOLD_MIN_R_MINUS_B = 55
+    const val GOLD_MAX_OUT_FRAC = 0.20f
+    const val GOLD_INWARD_FRAC = 0.03f
+    const val GOLD_MIN_SIDE_HITS = 4
+
+    val GOLD_SAMPLE_T = floatArrayOf(0.25f, 0.375f, 0.5f, 0.625f, 0.75f)
+
+    // Bentuk belah ketupat, relatif terhadap tinggi frame (ikon ~0.24*h).
+    const val MIN_DIAMOND_FRAC_OF_HEIGHT = 0.15f
+    const val MAX_DIAMOND_FRAC_OF_HEIGHT = 0.34f
+    const val MIN_ASPECT = 0.82f
+    const val MAX_ASPECT = 1.22f
+    // Setelah lubang ikan ditutup, belah ketupat mengisi ~50% bbox.
+    const val MIN_DIAMOND_EXTENT = 0.38f
+    const val MAX_DIAMOND_EXTENT = 0.62f
     const val FRAME_ASPECT_WARN = 16f / 9f
     const val FRAME_ASPECT_TOLERANCE = 0.02f
 
