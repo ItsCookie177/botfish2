@@ -86,6 +86,14 @@ android {
     }
 }
 
+androidComponents {
+    // Unit test release itu duplikat debug, dan render test butuh
+    // ui-test-manifest yang memang debug-only. `test` cukup jalankan debug.
+    beforeVariants(selector().withBuildType("release")) { variantBuilder ->
+        variantBuilder.enableUnitTest = false
+    }
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.02.00"))
     implementation("androidx.core:core-ktx:1.15.0")
