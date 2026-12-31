@@ -24,11 +24,13 @@ data class PillAlertSpec(
 )
 
 object PillAlertSpecs {
+    // VibrationEffect.createWaveform membaca array sebagai [off, on, off, on, ...].
+    // Selalu mulai dari 0 (langsung getar) dan akhiri dengan segmen on.
     fun of(event: PillEvent): PillAlertSpec = when (event) {
-        PillEvent.BIG_BITE -> PillAlertSpec(longArrayOf(40, 60, 40), 880)
-        PillEvent.BAG_FULL -> PillAlertSpec(longArrayOf(120), 440)
-        PillEvent.CAPTURE_ERROR -> PillAlertSpec(longArrayOf(80, 50, 80, 50, 80), 220)
-        PillEvent.FINISHED -> PillAlertSpec(longArrayOf(200, 80, 200), 660)
+        PillEvent.BIG_BITE -> PillAlertSpec(longArrayOf(0, 250, 120, 250), 880)
+        PillEvent.BAG_FULL -> PillAlertSpec(longArrayOf(0, 400, 150, 400, 150, 400), 440)
+        PillEvent.CAPTURE_ERROR -> PillAlertSpec(longArrayOf(0, 150, 100, 150, 100, 150), 220)
+        PillEvent.FINISHED -> PillAlertSpec(longArrayOf(0, 350, 150, 350, 150, 500), 660)
     }
 }
 
@@ -36,6 +38,10 @@ object PillAlertSpecs {
 object PillAlertRuntime {
     @Volatile
     var config: PillConfig? = null
+
+    /** Master switch "Getar" di Pengaturan; berlaku untuk semua alert. */
+    @Volatile
+    var vibrationEnabled: Boolean = true
 }
 
 object PillAlerts {
@@ -47,7 +53,15 @@ object PillAlerts {
     fun fire(context: Context, config: PillConfig, event: PillEvent) {
         val alert = config.event(event)
         val spec = PillAlertSpecs.of(event)
-        if (alert.vibrate) vibrate(context, spec.vibratePattern, event.name.lowercase())
+        val master = PillAlertRuntime.vibrationEnabled
+        val vibrate = alert.vibrate && master
+        val label = event.name.lowercase()
+        Log.w(
+            TAG,
+            "alert $label vibrate=$vibrate eventVibrate=${alert.vibrate} master=$master " +
+                "sound=${alert.sound} pattern=${spec.vibratePattern.joinToString(",")}",
+        )
+        if (vibrate) vibrate(context, spec.vibratePattern, label)
         if (alert.sound) tone(spec.toneHz)
     }
 
@@ -61,7 +75,8 @@ object PillAlerts {
 
     fun preview(context: Context, event: PillEvent, alert: PillEventAlert) {
         val spec = PillAlertSpecs.of(event)
-        if (alert.vibrate) vibrate(context, spec.vibratePattern, "preview_${event.name.lowercase()}")
+        val vibrate = alert.vibrate && PillAlertRuntime.vibrationEnabled
+        if (vibrate) vibrate(context, spec.vibratePattern, "preview_${event.name.lowercase()}")
         if (alert.sound) tone(spec.toneHz)
     }
 
@@ -120,7 +135,7 @@ object PillAlerts {
         val started = android.os.SystemClock.elapsedRealtime()
         try {
             sendVibration(vibrator, effect)
-            Log.i(
+            Log.w(
                 TAG,
                 "getar $label ok $detail api=${Build.VERSION.SDK_INT} " +
                     "durasiPanggil=${android.os.SystemClock.elapsedRealtime() - started}ms",

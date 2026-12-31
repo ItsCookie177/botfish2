@@ -38,6 +38,9 @@ data class AutoFeatures(
 
 /** In-memory copy, updated instantly by the overlay, persisted by FeaturePrefs. */
 object FeatureSettings {
+    /** True setelah nilai dari disk atau UI pernah diterapkan ke proses ini. */
+    @Volatile private var hydrated = false
+
     @Volatile var lempar = true
     @Volatile var minigame = true
     @Volatile var boss = true
@@ -66,7 +69,14 @@ object FeatureSettings {
         bigBiteVibrateMs = bigBiteVibrateMs,
     )
 
+    /** Terapkan nilai disk hanya bila belum ada sumber lain yang mengisi. */
+    fun hydrate(f: AutoFeatures) {
+        if (hydrated) return
+        apply(f)
+    }
+
     fun apply(f: AutoFeatures) {
+        hydrated = true
         lempar = f.lempar
         minigame = f.minigame
         // Tas penuh dan deteksi Big bite selalu aktif; auto tap/getar punya

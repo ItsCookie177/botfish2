@@ -1169,7 +1169,13 @@ private fun FeaturePage(
             fishCount = fishCount,
             onChange = onPillConfig,
         )
-        PillAlertControls(config = pillConfig, onChange = onPillConfig)
+        PillAlertControls(
+            config = pillConfig,
+            bigBiteVibrate = bigBiteVibrate,
+            bigBiteVibrateMs = bigBiteVibrateMs,
+            onBigBiteVibrate = onBigBiteVibrate,
+            onChange = onPillConfig,
+        )
     }
 }
 
@@ -1899,7 +1905,7 @@ private fun PanelSettings(
     SettingRow("Animasi", "Gerak saat buka dan tutup") {
         FishSwitch(ui.settings.animations, onAnimations, description = "Animasi")
     }
-    SettingRow("Getar", "Umpan getar saat menempel dan menekan") {
+    SettingRow("Getar", "Getar saat menekan pil dan semua peringatan") {
         FishSwitch(ui.settings.vibration, onVibration, description = "Getar")
     }
     SettingRow("Atur ulang panel", "Kembali ke ukuran dan warna awal") {

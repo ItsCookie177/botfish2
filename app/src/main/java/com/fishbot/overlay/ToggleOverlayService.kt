@@ -21,7 +21,6 @@ import android.provider.Settings
 import android.util.Log
 import android.view.Choreographer
 import android.view.Gravity
-import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -172,6 +171,7 @@ class ToggleOverlayService : Service() {
             val features = featurePrefs.load()
             FeatureSettings.apply(features)
             settings = overlayPrefs.loadSettings(defaultBlurDp())
+            PillAlertRuntime.vibrationEnabled = settings.vibration
             pillConfig = overlayPrefs.loadPillConfig(settings)
             PillAlertRuntime.config = pillConfig
             captureHistory = runCatching { overlayPrefs.loadCaptureHistory() }
@@ -289,6 +289,7 @@ class ToggleOverlayService : Service() {
             if (phase.value != MenuPhase.Closed) finishMenuImmediately()
             stopPillSnap()
             settings = overlayPrefs.loadSettings(defaultBlurDp())
+            PillAlertRuntime.vibrationEnabled = settings.vibration
             pillConfig = overlayPrefs.loadPillConfig(settings)
             PillAlertRuntime.config = pillConfig
             placement = overlayPrefs.loadPlacement(
@@ -736,7 +737,7 @@ class ToggleOverlayService : Service() {
 
     private fun vibratePill() {
         if (!settings.vibration) return
-        pillHost?.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        PillAlerts.vibrateDuration(this, durationMs = 25L, label = "pill_touch")
     }
 
     private fun openMenu() {
@@ -1134,6 +1135,7 @@ class ToggleOverlayService : Service() {
 
     private fun updateSettings(transform: (OverlaySettings) -> OverlaySettings) {
         settings = transform(settings)
+        PillAlertRuntime.vibrationEnabled = settings.vibration
         refreshUi()
         scope.launch { runCatching { overlayPrefs.saveSettings(settings) } }
         if (settings.fadeIdle) scheduleFade() else {
@@ -1184,6 +1186,13 @@ class ToggleOverlayService : Service() {
         val targetUp = config.targetEnabled &&
             PillAutoStop.targetReached(previousFish, fish, target)
         if (!timeUp && !targetUp) return
+        val trigger = if (timeUp) "timer" else "target"
+        Log.w(
+            TAG,
+            "auto_stop trigger=$trigger fish=$fish target=$target " +
+                "vibrate=${config.event(PillEvent.FINISHED).vibrate} " +
+                "master=${PillAlertRuntime.vibrationEnabled}",
+        )
         BotSettings.running = false
         BotSettings.error = null
         SessionClock.stop(now)
@@ -1689,6 +1698,7 @@ class ToggleOverlayService : Service() {
     }
 
     private companion object {
+        private const val TAG = "FishBot"
         private const val CHANNEL_ID = "fishbot_toggle"
         private const val NOTIFICATION_ID = 3
     }

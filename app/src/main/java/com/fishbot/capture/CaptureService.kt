@@ -35,6 +35,7 @@ import com.fishbot.control.BigBiteScheduler
 import com.fishbot.control.BigBiteStopGate
 import com.fishbot.control.BigBiteTuning
 import com.fishbot.control.BotSettings
+import com.fishbot.control.FeaturePrefs
 import com.fishbot.control.FeatureSettings
 import com.fishbot.control.CastLearning
 import com.fishbot.control.CastLearningStore
@@ -121,6 +122,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
     private val castLearningStore by lazy { CastLearningStore(this) }
     private val releasePrefs by lazy { ReleasePrefs(this) }
     private val overlayPrefs by lazy { OverlayPrefs(this) }
+    private val featurePrefs by lazy { FeaturePrefs(this) }
     @Volatile private var historyRecorded = false
     @Volatile private var calibratedHoldPoint: NormPoint? = null
     @Volatile private var calibratedButtonRoi: NormRect? = null
@@ -183,6 +185,17 @@ class CaptureService : Service(), CaptureEngine.Listener {
                 castLearning = castLearningStore.load()
                 engine?.setCastFullRows(castLearning.trackRows)
             }
+        }
+        castScope.launch {
+            runCatching {
+                val features = featurePrefs.load()
+                FeatureSettings.hydrate(features)
+                Log.w(
+                    TAG,
+                    "feature prefs loaded bigBiteVibrate=${features.bigBiteVibrate} " +
+                        "bigBiteVibrateMs=${features.bigBiteVibrateMs}",
+                )
+            }.onFailure { Log.e(TAG, "feature prefs gagal dibaca", it) }
         }
         castScope.launch {
             CaptureBus.analysisPaused.collect { paused ->
@@ -1587,12 +1600,13 @@ class CaptureService : Service(), CaptureEngine.Listener {
         val config = PillAlertRuntime.config ?: PillConfig()
         val alert = config.event(PillEvent.BIG_BITE)
         val spec = PillAlertSpecs.of(PillEvent.BIG_BITE)
-        val vibrate = alert.vibrate && features.bigBiteVibrate
-        Log.i(
+        val master = PillAlertRuntime.vibrationEnabled
+        // Satu sumber kebenaran getar big bite: saklar + slider di bagian Big Bite.
+        val vibrate = features.bigBiteVibrate && master
+        Log.w(
             TAG,
-            "big_bite_alert vibrate=$vibrate alertVibrate=${alert.vibrate} " +
-                "featureVibrate=${features.bigBiteVibrate} " +
-                "durationMs=${BigBiteTuning.snapVibrateMs(features.bigBiteVibrateMs)} " +
+            "big_bite_alert vibrate=$vibrate featureVibrate=${features.bigBiteVibrate} " +
+                "master=$master durationMs=${BigBiteTuning.snapVibrateMs(features.bigBiteVibrateMs)} " +
                 "sound=${alert.sound}",
         )
         if (vibrate) {

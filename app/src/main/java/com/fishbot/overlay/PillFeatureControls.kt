@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.fishbot.control.BigBiteTuning
 
 /** Pengaturan otomatis pil di halaman Fitur: hitung mundur dan target ikan. */
 @Composable
@@ -99,6 +100,9 @@ internal fun PillAutoControls(
 @Composable
 internal fun PillAlertControls(
     config: PillConfig,
+    bigBiteVibrate: Boolean,
+    bigBiteVibrateMs: Int,
+    onBigBiteVibrate: (Boolean) -> Unit,
     onChange: (PillConfig) -> Unit,
 ) {
     val palette = LocalOverlayPalette.current
@@ -163,11 +167,23 @@ internal fun PillAlertControls(
             ) {
                 ToggleChip(
                     label = "Getar",
-                    checked = alert.vibrate,
+                    checked = if (event == PillEvent.BIG_BITE) bigBiteVibrate else alert.vibrate,
                     onCheckedChange = { value ->
-                        val next = alert.copy(vibrate = value)
-                        onChange(config.withEvent(event, next))
-                        if (value) PillAlerts.preview(context, event, next.copy(sound = false))
+                        if (event == PillEvent.BIG_BITE) {
+                            // Alias dari saklar "Getar big bite": satu sumber kebenaran.
+                            onBigBiteVibrate(value)
+                            if (value && PillAlertRuntime.vibrationEnabled) {
+                                PillAlerts.vibrateDuration(
+                                    context,
+                                    BigBiteTuning.snapVibrateMs(bigBiteVibrateMs).toLong(),
+                                    "preview_big_bite",
+                                )
+                            }
+                        } else {
+                            val next = alert.copy(vibrate = value)
+                            onChange(config.withEvent(event, next))
+                            if (value) PillAlerts.preview(context, event, next.copy(sound = false))
+                        }
                     },
                     modifier = Modifier.weight(1f),
                 )
@@ -185,7 +201,7 @@ internal fun PillAlertControls(
         }
     }
     Text(
-        "Pola getar dan nada berbeda untuk tiap kejadian.",
+        "Pola getar dan nada berbeda untuk tiap kejadian. Lama getar big bite diatur di bagian Big Bite.",
         color = palette.onSurface2,
         fontSize = 11.sp,
         lineHeight = 15.sp,
