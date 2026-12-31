@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fishbot.BuildConfig
 import com.fishbot.R
+import com.fishbot.design.FishTokens
 
 @Composable
 fun AboutScreen(
@@ -99,7 +100,7 @@ fun AboutScreen(
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = FishDims.Edge)
-                            .padding(top = 14.dp, bottom = 24.dp),
+                            .padding(top = 14.dp, bottom = FishTokens.NAV_CLEARANCE_DP.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         ProfileCard()

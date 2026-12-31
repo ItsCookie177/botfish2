@@ -25,8 +25,11 @@ import com.kyant.backdrop.shadow.Shadow
 
 /** Backdrop root + sakelar efektif glass untuk seluruh layar aplikasi. */
 data class GlassHost(
+    /** Latar ambient (aman dipakai permukaan kaca di dalam konten). */
     val backdrop: LayerBackdrop,
     val active: Boolean,
+    /** Ambient + konten layar; dipakai navbar mengambang sesuai docs. */
+    val navBackdrop: LayerBackdrop = backdrop,
 )
 
 val LocalGlass = staticCompositionLocalOf<GlassHost?> { null }
@@ -48,12 +51,15 @@ fun Modifier.glassSurface(
     lensRefractionDp: Float = 8f,
     lensAmountDp: Float = 16f,
     highlightAlpha: Float = 0.55f,
+    sheenAlpha: Float = 0f,
+    useNavBackdrop: Boolean = false,
+    shadowRadiusDp: Float = 18f,
 ): Modifier {
     val host = LocalGlass.current
     if (host != null && host.active) {
         val glass = this
             .drawBackdrop(
-                backdrop = host.backdrop,
+                backdrop = if (useNavBackdrop) host.navBackdrop else host.backdrop,
                 shape = { shape },
                 effects = {
                     vibrancy()
@@ -69,13 +75,32 @@ fun Modifier.glassSurface(
                         null
                     }
                 },
-                shadow = {
-                    Shadow(
-                        radius = 18.dp,
-                        color = Color.Black.copy(alpha = 0.28f),
-                    )
+                shadow = if (shadowRadiusDp > 0f) {
+                    val radius = shadowRadiusDp.dp
+                    val shadowLambda: () -> Shadow? = {
+                        Shadow(
+                            radius = radius,
+                            color = Color.Black.copy(alpha = 0.28f),
+                        )
+                    }
+                    shadowLambda
+                } else {
+                    null
                 },
-                onDrawSurface = { drawRect(tint) },
+                onDrawSurface = {
+                    drawRect(tint)
+                    if (sheenAlpha > 0f) {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.White.copy(alpha = sheenAlpha),
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = sheenAlpha * 0.35f),
+                                ),
+                            ),
+                        )
+                    }
+                },
             )
         return if (borderWidth > 0.dp) {
             glass.border(borderWidth, FishTokens.GlassBorder, shape)
@@ -144,5 +169,9 @@ fun AmbientBackdrop(modifier: Modifier = Modifier) {
         orb(FishTokens.GlassOrbTeal, 0.20f, 0.85f, 0.60f)
         orb(FishTokens.GlassOrbWarm, 0.85f, 0.95f, 0.45f)
         orb(FishTokens.GlassOrbBlue, 0.55f, 0.55f, 0.38f)
+        // Aksen terang di area bawah supaya navbar punya warna untuk dibiaskan.
+        orb(FishTokens.GlassOrbTeal, 0.12f, 0.94f, 0.34f)
+        orb(FishTokens.GlassOrbViolet, 0.72f, 0.92f, 0.32f)
+        orb(FishTokens.GlassOrbBlue, 0.42f, 0.98f, 0.28f)
     }
 }

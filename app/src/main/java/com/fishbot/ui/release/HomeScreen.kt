@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fishbot.R
 import kotlin.math.roundToInt
+import com.fishbot.design.FishTokens
 
 @Composable
 fun HomeScreen(
@@ -161,7 +162,7 @@ private fun HomeContent(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = FishDims.Edge)
-            .padding(top = 14.dp, bottom = 20.dp),
+            .padding(top = 14.dp, bottom = FishTokens.NAV_CLEARANCE_DP.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (!tapMethodAlive) {

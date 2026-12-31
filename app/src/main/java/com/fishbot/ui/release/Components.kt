@@ -902,28 +902,44 @@ fun BottomNav(
                 fallback = FishColors.Surface,
                 borderColor = FishColors.Line,
                 blurDp = 4f,
-                lensRefractionDp = 14f,
-                lensAmountDp = 28f,
+                lensRefractionDp = 16f,
+                lensAmountDp = 32f,
+                highlightAlpha = 0.85f,
+                sheenAlpha = 0.12f,
+                useNavBackdrop = true,
             )
             .padding(6.dp),
     ) {
         tabs.forEach { tab ->
             val on = tab.route == currentRoute
             val interaction = remember { MutableInteractionSource() }
+            val tabModifier = Modifier
+                .weight(1f)
+                .heightIn(min = 52.dp)
+                .then(
+                    if (on) {
+                        Modifier.glassSurface(
+                            shape = FishShapes.Card,
+                            tint = Color(0x2EFFFFFF),
+                            fallback = Color(0x1AFFFFFF),
+                            borderColor = Color.Transparent,
+                            borderWidth = 0.dp,
+                            blurDp = 4f,
+                            lensRefractionDp = 8f,
+                            lensAmountDp = 16f,
+                            highlightAlpha = 0.7f,
+                            sheenAlpha = 0.1f,
+                            useNavBackdrop = true,
+                            shadowRadiusDp = 0f,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 52.dp)
-                    .clip(FishShapes.Card)
-                    .then(
-                        if (on) {
-                            Modifier.background(Color(0x1AFFFFFF))
-                        } else {
-                            Modifier
-                        },
-                    )
+                modifier = tabModifier
                     .clickable(
                         interactionSource = interaction,
                         indication = null,

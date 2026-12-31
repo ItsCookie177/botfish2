@@ -48,6 +48,8 @@ object FishTokens {
     const val RADIUS_PANEL_MIN = 8
     const val RADIUS_PANEL_MAX = 28
     const val RADIUS_NAV = 22
+    // Ruang bawah konten supaya item terakhir bisa digulir di atas navbar kaca.
+    const val NAV_CLEARANCE_DP = 108
     // Radius khusus aplikasi (launcher). Overlay punya token sendiri.
     const val APP_RADIUS_CARD = 12
     const val APP_RADIUS_DIALOG = 18
@@ -60,15 +62,15 @@ object FishTokens {
     const val GLASS_BATTERY_CUTOFF = 20
 
     // Warna liquid glass aplikasi.
-    val GlassAmbientTop = Color(0xFF101827)
-    val GlassAmbientMid = Color(0xFF100F1A)
-    val GlassOrbBlue = Color(0x9E3E6FA8)
-    val GlassOrbViolet = Color(0x994D358A)
-    val GlassOrbTeal = Color(0x88306E6C)
-    val GlassOrbWarm = Color(0x806B4A2E)
+    val GlassAmbientTop = Color(0xFF0C1626)
+    val GlassAmbientMid = Color(0xFF141026)
+    val GlassOrbBlue = Color(0xCC4C8DFF)
+    val GlassOrbViolet = Color(0xC78B5CF6)
+    val GlassOrbTeal = Color(0xB02DD4BF)
+    val GlassOrbWarm = Color(0xBFB4703A)
     val GlassTintCard = Color(0x8018181C)
     val GlassTintTile = Color(0x6618181C)
-    val GlassTintNav = Color(0x73121214)
+    val GlassTintNav = Color(0x3310141C)
     val GlassTintToast = Color(0xB326262C)
     val GlassTintDialog = Color(0xDB18181C)
     val GlassTintButton = Color(0x992B2B31)

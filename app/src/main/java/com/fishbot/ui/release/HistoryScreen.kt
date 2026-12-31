@@ -45,6 +45,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.fishbot.design.FishTokens
 
 private val FILTERS = listOf("Semua", "Selesai", "Dihentikan", "Error")
 
@@ -99,7 +100,7 @@ fun HistoryScreen(
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
                             .padding(horizontal = FishDims.Edge)
-                            .padding(top = 14.dp, bottom = 20.dp),
+                            .padding(top = 14.dp, bottom = FishTokens.NAV_CLEARANCE_DP.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         AppSegmented(
@@ -243,7 +244,7 @@ private fun SessionDetail(
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = FishDims.Edge)
-                        .padding(top = 14.dp, bottom = 24.dp),
+                        .padding(top = 14.dp, bottom = FishTokens.NAV_CLEARANCE_DP.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

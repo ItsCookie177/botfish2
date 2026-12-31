@@ -184,6 +184,8 @@ private fun ReleaseApp(
     val glassUi by vm.glass.collectAsState()
     val glassActive = glassUi.active && glassUi.supported
     val glassBackdrop = rememberLayerBackdrop()
+    // Backdrop untuk navbar mengambang: ambient + konten layar di belakangnya.
+    val navBackdrop = rememberLayerBackdrop()
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
@@ -203,94 +205,107 @@ private fun ReleaseApp(
     }
 
     CompositionLocalProvider(
-        LocalGlass provides GlassHost(backdrop = glassBackdrop, active = glassActive),
+        LocalGlass provides GlassHost(
+            backdrop = glassBackdrop,
+            active = glassActive,
+            navBackdrop = navBackdrop,
+        ),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(FishColors.Bg),
         ) {
-            if (glassActive) {
-                AmbientBackdrop(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .layerBackdrop(glassBackdrop),
-                )
-            }
-            Column(
+            // Konten mengisi layar sampai bawah dan direkam ke navBackdrop,
+            // supaya navbar kaca mengambang di atas konten (bukan kotak terpisah).
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .statusBarsPadding(),
+                    .then(if (glassActive) Modifier.layerBackdrop(navBackdrop) else Modifier),
             ) {
-                val start = when (onboarded) {
-                    null -> null
-                    true -> "home"
-                    false -> "onboarding"
+                if (glassActive) {
+                    AmbientBackdrop(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .layerBackdrop(glassBackdrop),
+                    )
                 }
-                if (start == null) {
-                    Box(Modifier.fillMaxSize())
-                } else {
-                    androidx.compose.runtime.key(start) {
-                        NavHost(
-                            navController = nav,
-                            startDestination = start,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            composable("onboarding") {
-                                OnboardingScreen(
-                                    vm = vm,
-                                    onRequestOverlay = requestOverlay,
-                                    onRequestCapture = { requestCapture(null, false) },
-                                    onFinished = {
-                                        vm.completeOnboarding()
-                                        nav.navigate("home") {
-                                            popUpTo("onboarding") { inclusive = true }
-                                            launchSingleTop = true
-                                        }
-                                    },
-                                )
-                            }
-                            composable(FishTab.Home.route) {
-                                HomeScreen(
-                                    vm = vm,
-                                    onRequestStart = {
-                                        if (captureRunning) {
-                                            vm.startOverlayAndGame()
-                                        } else {
-                                            requestCapture({ vm.startOverlayAndGame() }, true)
-                                        }
-                                    },
-                                )
-                            }
-                            composable(FishTab.Statistik.route) {
-                                StatsScreen(vm)
-                            }
-                            composable(FishTab.Riwayat.route) {
-                                LaunchedEffect(Unit) { vm.refreshSessions() }
-                                HistoryScreen(vm)
-                            }
-                            composable(FishTab.Tentang.route) {
-                                AboutScreen(vm)
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding(),
+                ) {
+                    val start = when (onboarded) {
+                        null -> null
+                        true -> "home"
+                        false -> "onboarding"
+                    }
+                    if (start == null) {
+                        Box(Modifier.fillMaxSize())
+                    } else {
+                        androidx.compose.runtime.key(start) {
+                            NavHost(
+                                navController = nav,
+                                startDestination = start,
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                composable("onboarding") {
+                                    OnboardingScreen(
+                                        vm = vm,
+                                        onRequestOverlay = requestOverlay,
+                                        onRequestCapture = { requestCapture(null, false) },
+                                        onFinished = {
+                                            vm.completeOnboarding()
+                                            nav.navigate("home") {
+                                                popUpTo("onboarding") { inclusive = true }
+                                                launchSingleTop = true
+                                            }
+                                        },
+                                    )
+                                }
+                                composable(FishTab.Home.route) {
+                                    HomeScreen(
+                                        vm = vm,
+                                        onRequestStart = {
+                                            if (captureRunning) {
+                                                vm.startOverlayAndGame()
+                                            } else {
+                                                requestCapture({ vm.startOverlayAndGame() }, true)
+                                            }
+                                        },
+                                    )
+                                }
+                                composable(FishTab.Statistik.route) {
+                                    StatsScreen(vm)
+                                }
+                                composable(FishTab.Riwayat.route) {
+                                    LaunchedEffect(Unit) { vm.refreshSessions() }
+                                    HistoryScreen(vm)
+                                }
+                                composable(FishTab.Tentang.route) {
+                                    AboutScreen(vm)
+                                }
                             }
                         }
                     }
                 }
-                if (showNav) {
-                    BottomNav(
-                        currentRoute = selectedRoute.orEmpty(),
-                        onSelect = navigateTab,
-                        modifier = Modifier
-                            .navigationBarsPadding()
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                    )
-                }
+            }
+            if (showNav) {
+                BottomNav(
+                    currentRoute = selectedRoute.orEmpty(),
+                    onSelect = navigateTab,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                )
             }
             ToastHost(
                 message = toast,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = if (showNav) 96.dp else 24.dp),
+                    .padding(bottom = if (showNav) 104.dp else 24.dp),
             )
         }
     }

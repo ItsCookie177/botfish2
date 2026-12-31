@@ -29,6 +29,7 @@ import com.fishbot.data.StatsData
 import com.fishbot.data.StatsRange
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import com.fishbot.design.FishTokens
 
 @Composable
 fun StatsScreen(
@@ -67,7 +68,7 @@ fun StatsScreen(
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = FishDims.Edge)
-                        .padding(top = 14.dp, bottom = 20.dp),
+                        .padding(top = 14.dp, bottom = FishTokens.NAV_CLEARANCE_DP.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     AppSegmented(
