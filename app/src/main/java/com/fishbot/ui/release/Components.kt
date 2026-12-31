@@ -975,18 +975,22 @@ fun BottomNav(
                             press.animateTo(1f, spring(0.5f, 300f, 0.001f))
                         }
                         val localSlot = size.width.toFloat() / tabs.size
-                        indicator.snapTo(
-                            ((down.position.x / localSlot) - 0.5f)
-                                .coerceIn(0f, (tabs.size - 1).toFloat()),
-                        )
+                        scope.launch {
+                            indicator.snapTo(
+                                ((down.position.x / localSlot) - 0.5f)
+                                    .coerceIn(0f, (tabs.size - 1).toFloat()),
+                            )
+                        }
                         while (true) {
                             val event = awaitPointerEvent()
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             if (!change.pressed) break
-                            indicator.snapTo(
-                                ((change.position.x / localSlot) - 0.5f)
-                                    .coerceIn(0f, (tabs.size - 1).toFloat()),
-                            )
+                            scope.launch {
+                                indicator.snapTo(
+                                    ((change.position.x / localSlot) - 0.5f)
+                                        .coerceIn(0f, (tabs.size - 1).toFloat()),
+                                )
+                            }
                         }
                         val target = indicator.value.roundToInt().coerceIn(0, tabs.size - 1)
                         dragging = false
