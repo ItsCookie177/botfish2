@@ -189,9 +189,7 @@ object OverlayTokens {
     const val GLASS_GRADIENT_TOP_TINT = 0.14f
     const val GLASS_GRADIENT_BOTTOM_TINT = 0.10f
     const val GLASS_GRADIENT_BOTTOM_ALPHA = 0.90f
-    const val GLASS_NOISE_CELL_DP = 8
-    const val GLASS_NOISE_MAX_ALPHA = 0.035f
-    const val GLASS_NOISE_GRID_MAX = 96
+    const val GLASS_SHEEN_ALPHA = 0.075f
     const val CONTROL_SURFACE_INK_ALPHA = 0.10f
     const val CONTROL_SURFACE_PRESSED_INK_ALPHA = 0.18f
     const val CONTROL_ICON_DISABLED_ALPHA = 0.35f

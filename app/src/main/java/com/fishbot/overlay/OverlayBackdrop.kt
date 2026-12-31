@@ -54,17 +54,8 @@ object OverlayBackdropPolicy {
     }
 }
 
-/** Grain deterministik per sel untuk faux glass; tanpa Math.random/allocasi per frame. */
+/** Warna dan kilau faux glass; semuanya gradien halus (tanpa sel/grid). */
 object FauxGlass {
-    fun noiseAlpha(cellX: Int, cellY: Int): Float {
-        var h = (cellX * 73856093) xor (cellY * 19349663)
-        h = h xor (h ushr 13)
-        h *= 1274126177
-        val n = ((h xor (h ushr 16)) ushr 8) and 0xFF
-        if (n < 96) return 0f
-        return ((n - 96) / 159f) * OverlayTokens.GLASS_NOISE_MAX_ALPHA
-    }
-
     fun topColor(base: Color, surfaceAlpha: Float): Color =
         lerp(base, Color.White, OverlayTokens.GLASS_GRADIENT_TOP_TINT)
             .copy(alpha = surfaceAlpha.coerceIn(0f, 1f))
@@ -86,9 +77,10 @@ object FauxGlass {
 }
 
 /**
- * Kaca prosedural: isi semi-opak bergradien tipis, grain halus deterministik,
- * kilau atas tipis, dan border highlight. Tidak memakai FLAG_BLUR_BEHIND
- * maupun API tersembunyi; aman di semua perangkat.
+ * Kaca prosedural: isi semi-opak bergradien vertikal, kilau diagonal halus,
+ * sheen tipis di tepi atas, dan border highlight. Sengaja tanpa grain per-sel
+ * supaya tidak muncul kotak-kotak saat blur kaca dinaikkan; tidak memakai
+ * FLAG_BLUR_BEHIND maupun API tersembunyi sehingga aman di semua perangkat.
  */
 internal fun Modifier.fauxGlass(
     shape: Shape,
@@ -107,25 +99,19 @@ internal fun Modifier.fauxGlass(
             shape = shape,
         )
         .drawBehind {
-            val baseCell = OverlayTokens.GLASS_NOISE_CELL_DP.dp.toPx().coerceAtLeast(1f)
-            val step = maxOf(
-                baseCell,
-                size.width / OverlayTokens.GLASS_NOISE_GRID_MAX,
-                size.height / OverlayTokens.GLASS_NOISE_GRID_MAX,
+            // Kilau diagonal lembut pengganti grain: gradien kontinu, bukan grid.
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = OverlayTokens.GLASS_SHEEN_ALPHA),
+                        Color.Transparent,
+                        Color.White.copy(alpha = OverlayTokens.GLASS_SHEEN_ALPHA * 0.35f),
+                    ),
+                    start = Offset.Zero,
+                    end = Offset(size.width, size.height),
+                ),
+                size = size,
             )
-            val cols = (size.width / step).toInt().coerceAtMost(OverlayTokens.GLASS_NOISE_GRID_MAX)
-            val rows = (size.height / step).toInt().coerceAtMost(OverlayTokens.GLASS_NOISE_GRID_MAX)
-            for (ry in 0 until rows) {
-                for (rx in 0 until cols) {
-                    val grain = FauxGlass.noiseAlpha(rx, ry)
-                    if (grain <= 0f) continue
-                    drawRect(
-                        color = Color.White.copy(alpha = grain),
-                        topLeft = Offset(rx * step, ry * step),
-                        size = Size(step, step),
-                    )
-                }
-            }
             val sheen = OverlayTokens.GLASS_HIGHLIGHT_DP.dp.toPx()
             drawRect(
                 brush = Brush.verticalGradient(

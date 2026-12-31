@@ -42,9 +42,11 @@ fun Modifier.glassSurface(
     fallback: Color,
     borderColor: Color,
     borderWidth: Dp = FishDims.Border,
-    blurDp: Float = 10f,
-    lensRefractionDp: Float = 14f,
-    lensAmountDp: Float = 18f,
+    // Urutan efek mengikuti dokumentasi Backdrop: vibrancy -> blur -> lens.
+    // blur 4 dp dan refractionHeight harus <= corner radius shape.
+    blurDp: Float = 4f,
+    lensRefractionDp: Float = 8f,
+    lensAmountDp: Float = 16f,
     highlightAlpha: Float = 0.55f,
 ): Modifier {
     val host = LocalGlass.current
@@ -105,12 +107,31 @@ fun AmbientBackdrop(modifier: Modifier = Modifier) {
                 ),
             ),
         )
+        // Pita diagonal tipis: memberi tepi warna yang jelas supaya blur/lens
+        // kaca terlihat (gradien polos terlalu halus untuk dibedakan).
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color(0x14FFFFFF),
+                    Color.Transparent,
+                    Color(0x10FFFFFF),
+                    Color.Transparent,
+                ),
+                start = Offset(0f, h * 0.15f),
+                end = Offset(w, h * 0.85f),
+            ),
+        )
         fun orb(color: Color, cx: Float, cy: Float, fraction: Float) {
             val radius = span * fraction
             val center = Offset(w * cx, h * cy)
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(color, color.copy(alpha = 0f)),
+                    colorStops = arrayOf(
+                        0f to color,
+                        0.55f to color.copy(alpha = color.alpha * 0.7f),
+                        1f to color.copy(alpha = 0f),
+                    ),
                     center = center,
                     radius = radius,
                 ),
@@ -122,5 +143,6 @@ fun AmbientBackdrop(modifier: Modifier = Modifier) {
         orb(FishTokens.GlassOrbViolet, 0.90f, 0.30f, 0.55f)
         orb(FishTokens.GlassOrbTeal, 0.20f, 0.85f, 0.60f)
         orb(FishTokens.GlassOrbWarm, 0.85f, 0.95f, 0.45f)
+        orb(FishTokens.GlassOrbBlue, 0.55f, 0.55f, 0.38f)
     }
 }

@@ -141,8 +141,8 @@ fun FishButton(
             tint = FishTokens.GlassTintButton,
             fallback = FishColors.Secondary,
             borderColor = FishColors.Line,
-            blurDp = 8f,
-            lensRefractionDp = 8f,
+            blurDp = 4f,
+            lensRefractionDp = 6f,
             lensAmountDp = 12f,
         )
     } else {
@@ -300,9 +300,9 @@ fun AppSegmented(
                 tint = FishTokens.GlassTintTrack,
                 fallback = FishColors.Bg,
                 borderColor = FishColors.Line,
-                blurDp = 8f,
+                blurDp = 4f,
                 lensRefractionDp = 8f,
-                lensAmountDp = 12f,
+                lensAmountDp = 16f,
             )
             .padding(3.dp),
     ) {
@@ -393,8 +393,8 @@ fun AppToggle(
                     fallback = track,
                     borderColor = FishColors.Line,
                     borderWidth = 0.dp,
-                    blurDp = 6f,
-                    lensRefractionDp = 4f,
+                    blurDp = 4f,
+                    lensRefractionDp = 3f,
                     lensAmountDp = 6f,
                     highlightAlpha = 0.35f,
                 ),
@@ -409,9 +409,9 @@ fun AppToggle(
                     fallback = knobColor,
                     borderColor = FishColors.Line,
                     borderWidth = 0.dp,
-                    blurDp = 5f,
-                    lensRefractionDp = 3f,
-                    lensAmountDp = 5f,
+                    blurDp = 3f,
+                    lensRefractionDp = 2f,
+                    lensAmountDp = 4f,
                     highlightAlpha = 0.5f,
                 ),
         )
@@ -867,8 +867,8 @@ fun ToastHost(message: String?, modifier: Modifier = Modifier) {
                     tint = FishTokens.GlassTintToast,
                     fallback = Color(0xFF26262C),
                     borderColor = FishColors.Line,
-                    blurDp = 8f,
-                    lensRefractionDp = 6f,
+                    blurDp = 4f,
+                    lensRefractionDp = 4f,
                     lensAmountDp = 8f,
                 )
                 .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -901,9 +901,9 @@ fun BottomNav(
                 tint = FishTokens.GlassTintNav,
                 fallback = FishColors.Surface,
                 borderColor = FishColors.Line,
-                blurDp = 12f,
-                lensRefractionDp = 16f,
-                lensAmountDp = 20f,
+                blurDp = 4f,
+                lensRefractionDp = 14f,
+                lensAmountDp = 28f,
             )
             .padding(6.dp),
     ) {
@@ -987,9 +987,9 @@ fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
                 tint = FishTokens.GlassTintTile,
                 fallback = FishColors.Surface,
                 borderColor = FishColors.Line,
-                blurDp = 8f,
-                lensRefractionDp = 10f,
-                lensAmountDp = 14f,
+                blurDp = 4f,
+                lensRefractionDp = 8f,
+                lensAmountDp = 16f,
             )
             .padding(12.dp),
     ) {

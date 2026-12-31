@@ -1,5 +1,6 @@
 package com.fishbot.overlay
 
+import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -48,32 +49,22 @@ class OverlayBackdropTest {
     }
 
     @Test
-    fun fauxGlassNoiseIsDeterministicBoundedAndVaried() {
-        val first = FauxGlass.noiseAlpha(3, 7)
-        assertEquals(first, FauxGlass.noiseAlpha(3, 7), 0f)
-        var nonZero = 0
-        var zero = 0
-        val values = HashSet<Float>()
-        for (y in 0 until 32) {
-            for (x in 0 until 32) {
-                val a = FauxGlass.noiseAlpha(x, y)
-                assertTrue("noise=$a", a >= 0f)
-                assertTrue("noise=$a", a <= OverlayTokens.GLASS_NOISE_MAX_ALPHA)
-                if (a == 0f) zero++ else nonZero++
-                values += a
-            }
-        }
-        assertTrue(nonZero > zero)
-        assertTrue(zero > 0)
-        assertTrue(values.size > 20)
+    fun fauxGlassGradientColorsStayBounded() {
+        val base = Color(0xFF18181C)
+        val top = FauxGlass.topColor(base, 0.85f)
+        val bottom = FauxGlass.bottomColor(base, 0.85f)
+        assertEquals(0.85f, top.alpha, 0.001f)
+        assertEquals(0.85f * OverlayTokens.GLASS_GRADIENT_BOTTOM_ALPHA, bottom.alpha, 0.001f)
+        assertTrue(top.red >= base.red)
+        assertTrue(bottom.red <= base.red)
+        assertEquals(1f, FauxGlass.topColor(base, 2f).alpha, 0.001f)
     }
 
     @Test
     fun fauxGlassTokensStaySubtle() {
-        assertTrue(OverlayTokens.GLASS_NOISE_MAX_ALPHA in 0.01f..0.06f)
+        assertTrue(OverlayTokens.GLASS_SHEEN_ALPHA in 0.04f..0.12f)
         assertTrue(OverlayTokens.GLASS_BORDER_HIGHLIGHT_ALPHA in 0.25f..0.65f)
         assertTrue(OverlayTokens.GLASS_GRADIENT_TOP_TINT in 0.05f..0.25f)
         assertTrue(OverlayTokens.GLASS_GRADIENT_BOTTOM_ALPHA in 0.75f..1f)
-        assertTrue(OverlayTokens.GLASS_NOISE_GRID_MAX in 64..160)
     }
 }
