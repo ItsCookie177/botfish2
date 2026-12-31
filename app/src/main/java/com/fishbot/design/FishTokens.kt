@@ -56,6 +56,9 @@ object FishTokens {
     const val TOUCH_DP = 44
     const val BORDER_DP = 1
 
+    // Liquid glass: mati otomatis saat baterai di bawah ambang ini.
+    const val GLASS_BATTERY_CUTOFF = 20
+
     // Panel overlay.
     const val PANEL_WIDTH_DEFAULT = 580
     const val PANEL_HEIGHT_DEFAULT = 330
