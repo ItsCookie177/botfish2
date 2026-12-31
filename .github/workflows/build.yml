@@ -19,6 +19,14 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Install Android SDK 37
+        run: |
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "$SDK/platforms/android-37.2" ] || [ ! -d "$SDK/build-tools/37.0.0" ]; then
+            yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" \
+              "platforms;android-37.2" "build-tools;37.0.0" >/dev/null
+          fi
+
       - uses: gradle/actions/setup-gradle@v6
 
       - uses: dtolnay/rust-toolchain@stable
