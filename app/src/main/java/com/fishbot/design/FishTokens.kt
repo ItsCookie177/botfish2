@@ -62,13 +62,7 @@ object FishTokens {
     const val GLASS_BATTERY_CUTOFF = 20
 
     // Warna liquid glass aplikasi.
-    val GlassAmbientTop = Color(0xFF0C1626)
-    val GlassAmbientMid = Color(0xFF141026)
-    val GlassOrbBlue = Color(0xCC4C8DFF)
-    val GlassOrbViolet = Color(0xC78B5CF6)
-    val GlassOrbTeal = Color(0xB02DD4BF)
-    val GlassOrbWarm = Color(0xBFB4703A)
-    val GlassTintCard = Color(0x8018181C)
+    val GlassTintCard = Color(0x8C18181C)
     val GlassTintTile = Color(0x6618181C)
     val GlassTintNav = Color(0x3310141C)
     val GlassTintToast = Color(0xB326262C)

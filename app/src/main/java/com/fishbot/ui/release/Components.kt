@@ -12,6 +12,7 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -21,6 +22,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -60,6 +64,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
@@ -891,7 +896,7 @@ fun BottomNav(
     modifier: Modifier = Modifier,
 ) {
     val tabs = FishTab.entries
-    val shape = RoundedCornerShape(FishTokens.RADIUS_NAV.dp)
+    val shape = RoundedCornerShape(percent = 50)
     Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier
@@ -913,13 +918,15 @@ fun BottomNav(
         tabs.forEach { tab ->
             val on = tab.route == currentRoute
             val interaction = remember { MutableInteractionSource() }
+            val scope = rememberCoroutineScope()
+            val press = remember { Animatable(0f) }
             val tabModifier = Modifier
                 .weight(1f)
                 .heightIn(min = 52.dp)
                 .then(
                     if (on) {
                         Modifier.glassSurface(
-                            shape = FishShapes.Card,
+                            shape = FishShapes.Pill,
                             tint = Color(0x2EFFFFFF),
                             fallback = Color(0x1AFFFFFF),
                             borderColor = Color.Transparent,
@@ -931,6 +938,15 @@ fun BottomNav(
                             sheenAlpha = 0.1f,
                             useNavBackdrop = true,
                             shadowRadiusDp = 0f,
+                            layerBlock = {
+                                val progress = press.value
+                                if (size.width > 0) {
+                                    val maxScale = (size.width + 16.dp.toPx()) / size.width
+                                    val scale = 1f + (maxScale - 1f) * progress
+                                    scaleX = scale
+                                    scaleY = scale
+                                }
+                            },
                         )
                     } else {
                         Modifier
@@ -946,6 +962,18 @@ fun BottomNav(
                         role = Role.Tab,
                         onClick = { onSelect(tab) },
                     )
+                    .pointerInput(scope) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            scope.launch {
+                                press.animateTo(1f, spring(0.5f, 300f, 0.001f))
+                            }
+                            waitForUpOrCancellation()
+                            scope.launch {
+                                press.animateTo(0f, spring(0.5f, 300f, 0.001f))
+                            }
+                        }
+                    }
                     .semantics {
                         role = Role.Tab
                         selected = on
