@@ -29,11 +29,13 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -51,8 +53,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -76,6 +80,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
@@ -896,13 +901,25 @@ fun BottomNav(
     modifier: Modifier = Modifier,
 ) {
     val tabs = FishTab.entries
-    val shape = RoundedCornerShape(percent = 50)
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    val selectedIndex = tabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    val scope = rememberCoroutineScope()
+    val indicator = remember { Animatable(selectedIndex.toFloat()) }
+    val press = remember { Animatable(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    LaunchedEffect(selectedIndex, dragging) {
+        if (!dragging) {
+            indicator.animateTo(
+                selectedIndex.toFloat(),
+                spring(0.75f, 350f, 0.001f),
+            )
+        }
+    }
+    BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
+            .height(64.dp)
             .glassSurface(
-                shape = shape,
+                shape = RoundedCornerShape(percent = 50),
                 tint = FishTokens.GlassTintNav,
                 fallback = FishColors.Surface,
                 borderColor = FishColors.Line,
@@ -915,86 +932,109 @@ fun BottomNav(
             )
             .padding(6.dp),
     ) {
-        tabs.forEach { tab ->
-            val on = tab.route == currentRoute
-            val interaction = remember { MutableInteractionSource() }
-            val scope = rememberCoroutineScope()
-            val press = remember { Animatable(0f) }
-            val tabModifier = Modifier
-                .weight(1f)
-                .heightIn(min = 52.dp)
-                .then(
-                    if (on) {
-                        Modifier.glassSurface(
-                            shape = FishShapes.Pill,
-                            tint = Color(0x2EFFFFFF),
-                            fallback = Color(0x1AFFFFFF),
-                            borderColor = Color.Transparent,
-                            borderWidth = 0.dp,
-                            blurDp = 4f,
-                            lensRefractionDp = 8f,
-                            lensAmountDp = 16f,
-                            highlightAlpha = 0.7f,
-                            sheenAlpha = 0.1f,
-                            useNavBackdrop = true,
-                            shadowRadiusDp = 0f,
-                            layerBlock = {
-                                val progress = press.value
-                                if (size.width > 0) {
-                                    val maxScale = (size.width + 16.dp.toPx()) / size.width
-                                    val scale = 1f + (maxScale - 1f) * progress
-                                    scaleX = scale
-                                    scaleY = scale
-                                }
-                            },
-                        )
-                    } else {
-                        Modifier
-                    },
-                )
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-                modifier = tabModifier
-                    .clickable(
-                        interactionSource = interaction,
-                        indication = null,
-                        role = Role.Tab,
-                        onClick = { onSelect(tab) },
-                    )
-                    .pointerInput(scope) {
-                        awaitEachGesture {
-                            awaitFirstDown(requireUnconsumed = false)
-                            scope.launch {
-                                press.animateTo(1f, spring(0.5f, 300f, 0.001f))
-                            }
-                            waitForUpOrCancellation()
-                            scope.launch {
-                                press.animateTo(0f, spring(0.5f, 300f, 0.001f))
-                            }
+        val slot = maxWidth / tabs.size
+        val slotPx = constraints.maxWidth.toFloat() / tabs.size
+        // Kapsul mini yang menggeser mengikuti tab terpilih atau jari.
+        Box(
+            modifier = Modifier
+                .offset { IntOffset((slotPx * indicator.value).roundToInt(), 0) }
+                .width(slot)
+                .fillMaxHeight()
+                .glassSurface(
+                    shape = FishShapes.Pill,
+                    tint = Color(0x2EFFFFFF),
+                    fallback = Color(0x1AFFFFFF),
+                    borderColor = Color.Transparent,
+                    borderWidth = 0.dp,
+                    blurDp = 4f,
+                    lensRefractionDp = 8f,
+                    lensAmountDp = 16f,
+                    highlightAlpha = 0.7f,
+                    sheenAlpha = 0.1f,
+                    useNavBackdrop = true,
+                    shadowRadiusDp = 0f,
+                    layerBlock = {
+                        val progress = press.value
+                        if (size.width > 0) {
+                            val maxScale = (size.width + 16.dp.toPx()) / size.width
+                            val scale = 1f + (maxScale - 1f) * progress
+                            scaleX = scale
+                            scaleY = scale
                         }
-                    }
-                    .semantics {
-                        role = Role.Tab
-                        selected = on
-                        contentDescription = tab.label
-                        stateDescription = if (on) "Dipilih" else "Tidak dipilih"
                     },
-            ) {
-                Icon(
-                    painter = painterResource(tab.icon),
-                    contentDescription = null,
-                    tint = if (on) FishColors.Text else FishColors.TextDim,
-                    modifier = Modifier.size(22.dp),
-                )
-                Text(
-                    text = tab.label,
-                    color = if (on) FishColors.Text else FishColors.TextDim,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                ),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(tabs.size) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        dragging = true
+                        scope.launch {
+                            press.animateTo(1f, spring(0.5f, 300f, 0.001f))
+                        }
+                        val localSlot = size.width.toFloat() / tabs.size
+                        indicator.snapTo(
+                            ((down.position.x / localSlot) - 0.5f)
+                                .coerceIn(0f, (tabs.size - 1).toFloat()),
+                        )
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) break
+                            indicator.snapTo(
+                                ((change.position.x / localSlot) - 0.5f)
+                                    .coerceIn(0f, (tabs.size - 1).toFloat()),
+                            )
+                        }
+                        val target = indicator.value.roundToInt().coerceIn(0, tabs.size - 1)
+                        dragging = false
+                        scope.launch {
+                            indicator.animateTo(target.toFloat(), spring(0.75f, 350f, 0.001f))
+                            press.animateTo(0f, spring(0.5f, 300f, 0.001f))
+                        }
+                        onSelect(tabs[target])
+                    }
+                },
+        ) {
+            tabs.forEachIndexed { index, tab ->
+                val on = index == selectedIndex
+                val interaction = remember { MutableInteractionSource() }
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .clickable(
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.Tab,
+                            onClick = { onSelect(tab) },
+                        )
+                        .semantics {
+                            role = Role.Tab
+                            selected = on
+                            contentDescription = tab.label
+                            stateDescription = if (on) "Dipilih" else "Tidak dipilih"
+                        },
+                ) {
+                    Icon(
+                        painter = painterResource(tab.icon),
+                        contentDescription = null,
+                        tint = if (on) FishColors.Text else FishColors.TextDim,
+                        modifier = Modifier.size(22.dp),
+                    )
+                    Text(
+                        text = tab.label,
+                        color = if (on) FishColors.Text else FishColors.TextDim,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
         }
     }
