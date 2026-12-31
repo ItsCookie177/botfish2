@@ -32,7 +32,7 @@ val RENDER_RAW_DIR: File = File(APP_DIR, "build/tmp/roborazzi-raw")
  * menampilkan sesi aktif (Home, pil, panel) memakai angka ini.
  */
 object SampleData {
-    const val VERSION_NAME = "1.18.6"
+    const val VERSION_NAME = "1.18.7"
     const val DURATION_SEC = 4_140L
     const val DURATION_MS = DURATION_SEC * 1000L
     const val FISH = 46

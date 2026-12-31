@@ -566,6 +566,8 @@ class CaptureService : Service(), CaptureEngine.Listener {
             hudBaseline = hudSignature(frame)
         }
 
+        val bigBiteCheckState = state == GameState.WAITING ||
+            state == GameState.STRIKE || state == GameState.MINIGAME
         var bigBiteEnabled = running && !bagStopped && !profileVisible &&
             features.boss && features.minigame && features.mode.reel
         var bigBiteStopped = false
@@ -574,7 +576,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
             bigBiteFramePresent = false
             setBigBiteTapping(false)
         } else if (BigBiteTuning.BIG_BITE_ACTION == BigBiteResponse.STOP_AND_ALERT) {
-            if (!bigBiteStopGate.handled && bigBite != null && state == GameState.WAITING) {
+            if (!bigBiteStopGate.handled && bigBite != null && bigBiteCheckState) {
                 alertBigBiteOnce(features)
                 stopForBigBite(now, nowRealtime)
                 bigBiteStopped = true
@@ -584,7 +586,8 @@ class CaptureService : Service(), CaptureEngine.Listener {
                 now,
                 bigBite,
                 bar != null,
-                state == GameState.WAITING,
+                bigBiteCheckState,
+                state == GameState.MINIGAME,
             )
             when (action) {
                 BigBiteAction.PREPARE -> {
@@ -645,9 +648,9 @@ class CaptureService : Service(), CaptureEngine.Listener {
             bigBiteEnabled = false
         }
         val bigBiteScanWanted = bigBiteEnabled &&
-            (state == GameState.WAITING || bigBiteScheduler.active)
+            (bigBiteCheckState || bigBiteScheduler.active)
         if (BuildConfig.DEBUG && (bigBiteScanWanted || bigBiteScheduler.active ||
-                bigBite != null || state == GameState.WAITING)
+                bigBite != null || bigBiteCheckState)
         ) {
             logBigBiteFrame(state, bigBite, bigBiteScanWanted, features)
         }
@@ -722,7 +725,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
                 fps = fps,
                 timestampMs = now,
                 bigBiteActive = bigBiteStopped ||
-                    (bigBiteScheduler.active && state == GameState.WAITING),
+                    (bigBiteScheduler.active && bigBiteCheckState),
                 bigBite = if (bigBiteStopped || bigBiteScheduler.active) {
                     bigBiteScheduler.tapCandidate ?: bigBite
                 } else {

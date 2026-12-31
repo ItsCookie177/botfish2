@@ -21,6 +21,11 @@ data class BigBiteEvent(
  * [BigBiteAction.SUCCESS] saat ikon hilang atau [BigBiteAction.FAILED] saat
  * 3 percobaan habis. Jika ikon hilang sebelum pernah di-tap (attempts == 0),
  * rantai dibatalkan tanpa SUCCESS.
+ *
+ * Scheduler boleh mulai saat WAITING/STRIKE maupun MINIGAME ("Tarik").
+ * Di MINIGAME bar minigame memang selalu terlihat, jadi bar tidak boleh
+ * membatalkan deteksi sebelum tap; konfirmasi ikon tetap 2 frame berurutan
+ * sambil controller minigame jalan seperti biasa.
  */
 class BigBiteScheduler {
     var active = false
@@ -43,10 +48,11 @@ class BigBiteScheduler {
         now: Long,
         candidate: BigBiteCandidate?,
         barDetected: Boolean,
-        waiting: Boolean,
+        eligible: Boolean,
+        minigame: Boolean = false,
     ): BigBiteAction {
         if (!active) {
-            if (candidate == null || !waiting) {
+            if (candidate == null || !eligible) {
                 detectStreak = 0
                 return BigBiteAction.NONE
             }
@@ -65,7 +71,9 @@ class BigBiteScheduler {
             return BigBiteAction.PREPARE
         }
 
-        if (barDetected) {
+        // Di WAITING, bar yang muncul menandai minigame sudah mulai. Di
+        // MINIGAME bar selalu ada; abaikan supaya ikon tetap di-tap dulu.
+        if (barDetected && !minigame) {
             return finish(now, "bar")
         }
 

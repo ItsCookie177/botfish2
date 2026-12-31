@@ -218,6 +218,90 @@ class BigBiteSchedulerTest {
     }
 
     @Test
+    fun minigameChecksBigBiteWhileBarIsVisibleThenTapsAndSucceeds() {
+        val scheduler = BigBiteScheduler()
+        // Di MINIGAME bar selalu terlihat; frame pertama hanya menghitung streak.
+        assertEquals(
+            BigBiteAction.NONE,
+            scheduler.onFrame(1_000, candidate, barDetected = true, eligible = true, minigame = true),
+        )
+        assertFalse(scheduler.active)
+
+        // Frame kedua berurutan: siapkan (lepas hold Tarik) lalu tap frame berikutnya.
+        assertEquals(
+            BigBiteAction.PREPARE,
+            scheduler.onFrame(1_016, candidate, barDetected = true, eligible = true, minigame = true),
+        )
+        assertTrue(scheduler.active)
+        assertEquals(0, scheduler.attempts)
+
+        // Bar yang tetap ada tidak boleh membatalkan tap di MINIGAME.
+        assertEquals(
+            BigBiteAction.TAP,
+            scheduler.onFrame(1_032, candidate, barDetected = true, eligible = true, minigame = true),
+        )
+        assertEquals(1, scheduler.attempts)
+
+        // Ikon hilang 2 frame -> sukses, bukan batal karena bar.
+        assertEquals(
+            BigBiteAction.NONE,
+            scheduler.onFrame(1_048, null, barDetected = true, eligible = true, minigame = true),
+        )
+        assertEquals(
+            BigBiteAction.SUCCESS,
+            scheduler.onFrame(1_064, null, barDetected = true, eligible = true, minigame = true),
+        )
+        assertEquals("gone", scheduler.lastEvent?.reason)
+        assertEquals(1, scheduler.lastEvent?.attempts)
+    }
+
+    @Test
+    fun minigameIconGoneBeforeConfirmDoesNotInterruptMinigame() {
+        val scheduler = BigBiteScheduler()
+        assertEquals(
+            BigBiteAction.NONE,
+            scheduler.onFrame(1_000, candidate, barDetected = true, eligible = true, minigame = true),
+        )
+        assertEquals(
+            BigBiteAction.NONE,
+            scheduler.onFrame(1_016, null, barDetected = true, eligible = true, minigame = true),
+        )
+        assertFalse(scheduler.active)
+        assertEquals(0, scheduler.attempts)
+        assertEquals(null, scheduler.lastEvent)
+        assertEquals(null, scheduler.tapCandidate)
+    }
+
+    @Test
+    fun minigameRetriesAtLatestPositionWithoutBarCancelling() {
+        val scheduler = BigBiteScheduler()
+        scheduler.onFrame(1_000, candidate, true, true, minigame = true)
+        assertEquals(
+            BigBiteAction.PREPARE,
+            scheduler.onFrame(1_016, candidate, true, true, minigame = true),
+        )
+        assertEquals(
+            BigBiteAction.TAP,
+            scheduler.onFrame(1_032, candidate, true, true, minigame = true),
+        )
+        val moved = candidate.copy(centerX = 900f, centerY = 400f)
+        assertEquals(
+            BigBiteAction.NONE,
+            scheduler.onFrame(1_100, moved, true, true, minigame = true),
+        )
+        assertEquals(
+            BigBiteAction.NONE,
+            scheduler.onFrame(1_516, moved, true, true, minigame = true),
+        )
+        assertSame(moved, scheduler.tapCandidate)
+        assertEquals(
+            BigBiteAction.TAP,
+            scheduler.onFrame(1_532, moved, true, true, minigame = true),
+        )
+        assertEquals(2, scheduler.attempts)
+    }
+
+    @Test
     fun resetClearsState() {
         val scheduler = BigBiteScheduler()
         primeScheduler(scheduler)
