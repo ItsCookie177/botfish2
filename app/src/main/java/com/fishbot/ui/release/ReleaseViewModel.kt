@@ -3,6 +3,7 @@ package com.fishbot.ui.release
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.core.content.ContextCompat
@@ -17,6 +18,10 @@ import com.fishbot.control.FeatureSettings
 import com.fishbot.control.SessionClock
 import com.fishbot.data.SessionRecorder
 import com.fishbot.data.SessionRecord
+import com.fishbot.glass.BatteryMonitor
+import com.fishbot.glass.GlassBatteryPolicy
+import com.fishbot.glass.GlassPrefs
+import com.fishbot.glass.GlassUi
 import com.fishbot.input.BackendManager
 import com.fishbot.input.BackendPreference
 import com.fishbot.input.BackendPrefs
@@ -30,6 +35,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -80,6 +86,13 @@ data class HomeData(
 class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
 
     private val prefs = ReleasePrefs(app)
+    private val glassPrefs = GlassPrefs(app)
+    private val batteryMonitor = BatteryMonitor(app)
+
+    private val _glass = MutableStateFlow(
+        GlassUi(supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S),
+    )
+    val glass: StateFlow<GlassUi> = _glass.asStateFlow()
 
     private val _loaded = MutableStateFlow(false)
     private val _loadError = MutableStateFlow<String?>(null)
@@ -142,6 +155,28 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         viewModelScope.launch { trackRuntime() }
+        batteryMonitor.start()
+        viewModelScope.launch {
+            combine(glassPrefs.enabled, batteryMonitor.state) { user, battery ->
+                GlassUi(
+                    userEnabled = user,
+                    active = GlassBatteryPolicy.isEffective(user, battery),
+                    batteryPercent = battery.percent,
+                    charging = battery.charging,
+                    autoOffReason = GlassBatteryPolicy.autoOffReason(battery),
+                    supported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
+                )
+            }.collect { _glass.value = it }
+        }
+    }
+
+    override fun onCleared() {
+        batteryMonitor.stop()
+        super.onCleared()
+    }
+
+    fun setLiquidGlass(enabled: Boolean) {
+        viewModelScope.launch { runCatching { glassPrefs.setEnabled(enabled) } }
     }
 
     fun refreshPermissions() {

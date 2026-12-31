@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,6 +48,7 @@ fun AboutScreen(
     val captureRunning by vm.captureRunning.collectAsState()
     val overlayShown by vm.overlayShown.collectAsState()
     val backend by vm.backend.collectAsState()
+    val glass by vm.glass.collectAsState()
     var confirmReset by remember { mutableStateOf(false) }
     var helpOpen by remember { mutableStateOf(false) }
 
@@ -133,6 +135,41 @@ fun AboutScreen(
                             KvRow("Layar", "${dm.widthPixels} \u00D7 ${dm.heightPixels}")
                             Divider()
                             KvRow("Overlay", if (overlayShown) "Aktif" else "Mati")
+                        }
+                        SectionCaption("Tampilan")
+                        AppCard {
+                            val glassDetail = when {
+                                glass.autoOffReason != null -> glass.autoOffReason.orEmpty()
+                                !glass.supported -> "Butuh Android 12 atau lebih baru"
+                                else -> "Efek kaca pada aplikasi dan overlay"
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp),
+                                ) {
+                                    Text(
+                                        text = "Liquid glass",
+                                        color = FishColors.Text,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                    Text(
+                                        text = glassDetail,
+                                        color = FishColors.TextDim,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                AppToggle(
+                                    checked = glass.userEnabled,
+                                    onCheckedChange = { vm.setLiquidGlass(it) },
+                                )
+                            }
                         }
                         Spacer(Modifier.height(2.dp))
                         FishButton(

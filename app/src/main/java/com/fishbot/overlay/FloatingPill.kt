@@ -70,6 +70,7 @@ data class PillRenderState(
     val menuOpen: Boolean = false,
     val config: PillConfig = PillConfig(),
     val size: PillSize = PillSize.SEDANG,
+    val liquidGlass: Boolean = true,
 )
 
 @Composable
@@ -98,6 +99,7 @@ fun FloatingPill(
             menuOpen = ui.menuOpen,
             config = config,
             size = ui.settings.pillSize,
+            liquidGlass = ui.liquidGlassActive,
         ),
         onToggleBot = onToggleBot,
         onOpenMenu = onOpenMenu,
@@ -267,7 +269,7 @@ fun PillView(
                             Modifier
                         },
                     )
-            } else {
+            } else if (state.liquidGlass) {
                 // Kaca faux: semi-opak + gradien + grain + border highlight,
                 // tanpa blur API apa pun.
                 Modifier.fauxGlass(
@@ -277,6 +279,17 @@ fun PillView(
                     borderColor = palette.outline.copy(alpha = OverlayTokens.GLASS_BORDER_ALPHA),
                     borderWidth = borderWidthDp.dp,
                 )
+            } else {
+                Modifier
+                    .clip(shape)
+                    .background(palette.surface, shape)
+                    .then(
+                        if (borderWidthDp > 0) {
+                            Modifier.border(borderWidthDp.dp, borderColor, shape)
+                        } else {
+                            Modifier
+                        },
+                    )
             }
             val containerModifier = sizeModifier
                 .then(surfaceModifier)

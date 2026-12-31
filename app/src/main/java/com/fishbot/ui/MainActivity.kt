@@ -22,12 +22,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
@@ -40,16 +40,21 @@ import androidx.navigation.compose.rememberNavController
 import com.fishbot.capture.CaptureService
 import com.fishbot.input.BackendPreference
 import com.fishbot.ui.release.AboutScreen
+import com.fishbot.ui.release.AmbientBackdrop
 import com.fishbot.ui.release.BottomNav
 import com.fishbot.ui.release.FishColors
 import com.fishbot.ui.release.FishTab
 import com.fishbot.ui.release.FishTheme
+import com.fishbot.ui.release.GlassHost
 import com.fishbot.ui.release.HistoryScreen
 import com.fishbot.ui.release.HomeScreen
+import com.fishbot.ui.release.LocalGlass
 import com.fishbot.ui.release.OnboardingScreen
 import com.fishbot.ui.release.ReleaseViewModel
 import com.fishbot.ui.release.StatsScreen
 import com.fishbot.ui.release.ToastHost
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import rikka.shizuku.Shizuku
 
 class MainActivity : ComponentActivity() {
@@ -176,6 +181,9 @@ private fun ReleaseApp(
     val onboarded by vm.onboarded.collectAsState()
     val toast by vm.toast.collectAsState()
     val captureRunning by vm.captureRunning.collectAsState()
+    val glassUi by vm.glass.collectAsState()
+    val glassActive = glassUi.active && glassUi.supported
+    val glassBackdrop = rememberLayerBackdrop()
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
@@ -194,91 +202,96 @@ private fun ReleaseApp(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(FishColors.Bg),
+    CompositionLocalProvider(
+        LocalGlass provides GlassHost(backdrop = glassBackdrop, active = glassActive),
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding(),
+                .background(FishColors.Bg),
         ) {
-            val start = when (onboarded) {
-                null -> null
-                true -> "home"
-                false -> "onboarding"
+            if (glassActive) {
+                AmbientBackdrop(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .layerBackdrop(glassBackdrop),
+                )
             }
-            if (start == null) {
-                Box(Modifier.fillMaxSize())
-            } else {
-                androidx.compose.runtime.key(start) {
-                    NavHost(
-                        navController = nav,
-                        startDestination = start,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        composable("onboarding") {
-                            OnboardingScreen(
-                                vm = vm,
-                                onRequestOverlay = requestOverlay,
-                                onRequestCapture = { requestCapture(null, false) },
-                                onFinished = {
-                                    vm.completeOnboarding()
-                                    nav.navigate("home") {
-                                        popUpTo("onboarding") { inclusive = true }
-                                        launchSingleTop = true
-                                    }
-                                },
-                            )
-                        }
-                        composable(FishTab.Home.route) {
-                            HomeScreen(
-                                vm = vm,
-                                onRequestStart = {
-                                    if (captureRunning) {
-                                        vm.startOverlayAndGame()
-                                    } else {
-                                        requestCapture({ vm.startOverlayAndGame() }, true)
-                                    }
-                                },
-                            )
-                        }
-                        composable(FishTab.Statistik.route) {
-                            StatsScreen(vm)
-                        }
-                        composable(FishTab.Riwayat.route) {
-                            LaunchedEffect(Unit) { vm.refreshSessions() }
-                            HistoryScreen(vm)
-                        }
-                        composable(FishTab.Tentang.route) {
-                            AboutScreen(vm)
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding(),
+            ) {
+                val start = when (onboarded) {
+                    null -> null
+                    true -> "home"
+                    false -> "onboarding"
+                }
+                if (start == null) {
+                    Box(Modifier.fillMaxSize())
+                } else {
+                    androidx.compose.runtime.key(start) {
+                        NavHost(
+                            navController = nav,
+                            startDestination = start,
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            composable("onboarding") {
+                                OnboardingScreen(
+                                    vm = vm,
+                                    onRequestOverlay = requestOverlay,
+                                    onRequestCapture = { requestCapture(null, false) },
+                                    onFinished = {
+                                        vm.completeOnboarding()
+                                        nav.navigate("home") {
+                                            popUpTo("onboarding") { inclusive = true }
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                )
+                            }
+                            composable(FishTab.Home.route) {
+                                HomeScreen(
+                                    vm = vm,
+                                    onRequestStart = {
+                                        if (captureRunning) {
+                                            vm.startOverlayAndGame()
+                                        } else {
+                                            requestCapture({ vm.startOverlayAndGame() }, true)
+                                        }
+                                    },
+                                )
+                            }
+                            composable(FishTab.Statistik.route) {
+                                StatsScreen(vm)
+                            }
+                            composable(FishTab.Riwayat.route) {
+                                LaunchedEffect(Unit) { vm.refreshSessions() }
+                                HistoryScreen(vm)
+                            }
+                            composable(FishTab.Tentang.route) {
+                                AboutScreen(vm)
+                            }
                         }
                     }
                 }
-            }
-            if (showNav) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(Color(0xFF121214)),
-                ) {
+                if (showNav) {
                     BottomNav(
                         currentRoute = selectedRoute.orEmpty(),
                         onSelect = navigateTab,
                         modifier = Modifier
                             .navigationBarsPadding()
-                            .padding(top = 0.dp),
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
                     )
                 }
             }
+            ToastHost(
+                message = toast,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = if (showNav) 96.dp else 24.dp),
+            )
         }
-        ToastHost(
-            message = toast,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = if (showNav) 84.dp else 24.dp),
-        )
     }
 }

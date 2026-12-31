@@ -59,6 +59,22 @@ object FishTokens {
     // Liquid glass: mati otomatis saat baterai di bawah ambang ini.
     const val GLASS_BATTERY_CUTOFF = 20
 
+    // Warna liquid glass aplikasi.
+    val GlassAmbientTop = Color(0xFF101827)
+    val GlassAmbientMid = Color(0xFF100F1A)
+    val GlassOrbBlue = Color(0x703E6FA8)
+    val GlassOrbViolet = Color(0x664D358A)
+    val GlassOrbTeal = Color(0x55306E6C)
+    val GlassOrbWarm = Color(0x4D6B4A2E)
+    val GlassTintCard = Color(0x9918181C)
+    val GlassTintTile = Color(0x8018181C)
+    val GlassTintNav = Color(0x8C121214)
+    val GlassTintToast = Color(0xB326262C)
+    val GlassTintDialog = Color(0xDB18181C)
+    val GlassTintButton = Color(0xA62B2B31)
+    val GlassTintTrack = Color(0x7A0B0B0D)
+    val GlassBorder = Color(0x24FFFFFF)
+
     // Panel overlay.
     const val PANEL_WIDTH_DEFAULT = 580
     const val PANEL_HEIGHT_DEFAULT = 330

@@ -1,0 +1,126 @@
+package com.fishbot.ui.release
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CornerBasedShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.fishbot.design.FishTokens
+import com.kyant.backdrop.backdrops.LayerBackdrop
+import com.kyant.backdrop.drawBackdrop
+import com.kyant.backdrop.effects.blur
+import com.kyant.backdrop.effects.lens
+import com.kyant.backdrop.effects.vibrancy
+import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.shadow.Shadow
+
+/** Backdrop root + sakelar efektif glass untuk seluruh layar aplikasi. */
+data class GlassHost(
+    val backdrop: LayerBackdrop,
+    val active: Boolean,
+)
+
+val LocalGlass = staticCompositionLocalOf<GlassHost?> { null }
+
+/**
+ * Permukaan kaca: Backdrop asli (vibrancy + blur + lensa + highlight) saat
+ * glass aktif di Android 12+; kalau tidak, jatuh ke tampilan solid lama.
+ */
+@Composable
+fun Modifier.glassSurface(
+    shape: Shape,
+    tint: Color,
+    fallback: Color,
+    borderColor: Color,
+    borderWidth: Dp = FishDims.Border,
+    blurDp: Float = 10f,
+    lensRefractionDp: Float = 14f,
+    lensAmountDp: Float = 18f,
+    highlightAlpha: Float = 0.55f,
+): Modifier {
+    val host = LocalGlass.current
+    if (host != null && host.active) {
+        val glass = this
+            .drawBackdrop(
+                backdrop = host.backdrop,
+                shape = { shape },
+                effects = {
+                    vibrancy()
+                    blur(blurDp.dp.toPx())
+                    if (shape is CornerBasedShape) {
+                        lens(lensRefractionDp.dp.toPx(), lensAmountDp.dp.toPx())
+                    }
+                },
+                highlight = {
+                    if (highlightAlpha > 0f) {
+                        Highlight.Default.copy(alpha = highlightAlpha)
+                    } else {
+                        null
+                    }
+                },
+                shadow = {
+                    Shadow(
+                        radius = 18.dp,
+                        color = Color.Black.copy(alpha = 0.28f),
+                    )
+                },
+                onDrawSurface = { drawRect(tint) },
+            )
+        return if (borderWidth > 0.dp) {
+            glass.border(borderWidth, FishTokens.GlassBorder, shape)
+        } else {
+            glass
+        }
+    }
+    val solid = this.clip(shape).background(fallback, shape)
+    return if (borderWidth > 0.dp) {
+        solid.border(borderWidth, borderColor, shape)
+    } else {
+        solid
+    }
+}
+
+/** Latar ambient bergradasi supaya efek kaca punya warna untuk dibiaskan. */
+@Composable
+fun AmbientBackdrop(modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val span = maxOf(w, h)
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    FishTokens.GlassAmbientTop,
+                    FishTokens.GlassAmbientMid,
+                    FishTokens.Bg,
+                ),
+            ),
+        )
+        fun orb(color: Color, cx: Float, cy: Float, fraction: Float) {
+            val radius = span * fraction
+            val center = Offset(w * cx, h * cy)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(color, color.copy(alpha = 0f)),
+                    center = center,
+                    radius = radius,
+                ),
+                radius = radius,
+                center = center,
+            )
+        }
+        orb(FishTokens.GlassOrbBlue, 0.15f, 0.12f, 0.65f)
+        orb(FishTokens.GlassOrbViolet, 0.90f, 0.30f, 0.55f)
+        orb(FishTokens.GlassOrbTeal, 0.20f, 0.85f, 0.60f)
+        orb(FishTokens.GlassOrbWarm, 0.85f, 0.95f, 0.45f)
+    }
+}

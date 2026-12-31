@@ -28,6 +28,11 @@ data class OverlayUi(
     val menuOpen: Boolean = false,
     val detectingHud: Boolean = false,
     val panel: PanelState = PanelState(),
+    /** Preferensi pengguna liquid glass (tersimpan, dibagi dengan aplikasi). */
+    val liquidGlassUserEnabled: Boolean = true,
+    /** Efektif: preferensi pengguna dan baterai di atas ambang. */
+    val liquidGlassActive: Boolean = true,
+    val liquidGlassNote: String? = null,
 )
 
 enum class MenuPhase { Closed, Opening, Open, Closing }

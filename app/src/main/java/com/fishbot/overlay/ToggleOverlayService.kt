@@ -57,6 +57,9 @@ import com.fishbot.control.FeatureSettings
 import com.fishbot.control.FishingMode
 import com.fishbot.control.SessionClock
 import com.fishbot.control.Session
+import com.fishbot.glass.BatteryMonitor
+import com.fishbot.glass.GlassBatteryPolicy
+import com.fishbot.glass.GlassPrefs
 import com.fishbot.input.BackendManager
 import com.fishbot.ui.CaptureRequestActivity
 import com.fishbot.ui.release.ReleasePrefs
@@ -73,6 +76,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.hypot
@@ -88,6 +92,11 @@ class ToggleOverlayService : Service() {
     private val featurePrefs by lazy { FeaturePrefs(this) }
     private val releasePrefs by lazy { ReleasePrefs(this) }
     private val panelPrefs by lazy { PanelPrefs(this) }
+    private val glassPrefs by lazy { GlassPrefs(this) }
+    private val batteryMonitor by lazy { BatteryMonitor(this) }
+    private var glassUserEnabled = true
+    private var glassActive = true
+    private var glassNote: String? = null
 
     private val ui = kotlinx.coroutines.flow.MutableStateFlow(OverlayUi())
     private val phase = kotlinx.coroutines.flow.MutableStateFlow(MenuPhase.Closed)
@@ -168,6 +177,21 @@ class ToggleOverlayService : Service() {
         owner.start()
         createChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
+        batteryMonitor.start()
+        scope.launch {
+            combine(glassPrefs.enabled, batteryMonitor.state) { user, battery ->
+                Triple(
+                    user,
+                    GlassBatteryPolicy.isEffective(user, battery),
+                    GlassBatteryPolicy.autoOffReason(battery),
+                )
+            }.collect { (user, active, note) ->
+                glassUserEnabled = user
+                glassActive = active
+                glassNote = note
+                refreshUi()
+            }
+        }
         scope.launch {
             val features = featurePrefs.load()
             FeatureSettings.apply(features)
@@ -305,6 +329,7 @@ class ToggleOverlayService : Service() {
     override fun onDestroy() {
         handler.removeCallbacksAndMessages(null)
         scope.cancel()
+        batteryMonitor.stop()
         stopPillSnap()
         removeFade()
         ringAnimator?.cancel()
@@ -768,6 +793,7 @@ class ToggleOverlayService : Service() {
                     onTheme = { theme -> updateSettings { it.copy(theme = theme) } },
                     onAnimations = { value -> updateSettings { it.copy(animations = value) } },
                     onVibration = { value -> updateSettings { it.copy(vibration = value) } },
+                    onLiquidGlass = { value -> setLiquidGlass(value) },
                     onBlur = { value -> updateSettings { it.copy(blurDp = value) } },
                     onPillSize = { value -> updateSettings { it.copy(pillSize = value) } },
                     onShowTimer = { value -> updatePillConfig { it.copy(showTimer = value) } },
@@ -854,7 +880,8 @@ class ToggleOverlayService : Service() {
             BotSettings.running,
             CaptureBus.running.value,
         )
-        val blurAvailable = OverlayBackdropPolicy.editorBlurActive(blurSupported(), blurSafe)
+        val blurAvailable = glassActive &&
+            OverlayBackdropPolicy.editorBlurActive(blurSupported(), blurSafe)
         editorBlurActive.value = blurAvailable
 
         // Sembunyikan penuh, bukan ditimpa, agar panel/pil asli tidak terlihat.
@@ -1003,7 +1030,7 @@ class ToggleOverlayService : Service() {
 
     private fun updateEditorBlurAvailability(available: Boolean) {
         if (editorView == null) return
-        val active = OverlayBackdropPolicy.editorBlurActive(
+        val active = glassActive && OverlayBackdropPolicy.editorBlurActive(
             OverlayBackdropPolicy.blurAvailable(Build.VERSION.SDK_INT, available),
             OverlayBackdropPolicy.safeWithoutCapture(
                 BotSettings.running,
@@ -1035,7 +1062,7 @@ class ToggleOverlayService : Service() {
         val view = menuView ?: return false
         val params = menuParams ?: return false
         if (Build.VERSION.SDK_INT < OverlayTokens.BLUR_API) return false
-        val available = blurSupported()
+        val available = glassActive && blurSupported()
         val safe = OverlayBackdropPolicy.safeWithoutCapture(
             BotSettings.running,
             CaptureBus.running.value,
@@ -1341,6 +1368,9 @@ class ToggleOverlayService : Service() {
             menuOpen = phase.value != MenuPhase.Closed,
             detectingHud = detectingHud,
             panel = panelState,
+            liquidGlassUserEnabled = glassUserEnabled,
+            liquidGlassActive = glassActive,
+            liquidGlassNote = glassNote,
         )
         ui.value = nextUi
         val layoutKey = pillLayoutKey(nextUi)
@@ -1348,6 +1378,13 @@ class ToggleOverlayService : Service() {
             lastPillLayoutKey = layoutKey
             schedulePillRelayout()
         }
+    }
+
+    private fun setLiquidGlass(enabled: Boolean) {
+        glassUserEnabled = enabled
+        glassActive = GlassBatteryPolicy.isEffective(enabled, batteryMonitor.state.value)
+        refreshUi()
+        scope.launch { runCatching { glassPrefs.setEnabled(enabled) } }
     }
 
     /** Simpan panel sekali per perubahan; ukuran baru dikirim saat jari lepas. */

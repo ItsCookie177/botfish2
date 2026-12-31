@@ -89,9 +89,12 @@ fun AppCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(FishShapes.Card)
-            .background(FishColors.Surface)
-            .border(FishDims.Border, FishColors.Line, FishShapes.Card)
+            .glassSurface(
+                shape = FishShapes.Card,
+                tint = FishTokens.GlassTintCard,
+                fallback = FishColors.Surface,
+                borderColor = FishColors.Line,
+            )
             .padding(12.dp),
         content = content,
     )
@@ -127,16 +130,30 @@ fun FishButton(
         FishButtonVariant.Secondary -> FishColors.Line
         FishButtonVariant.Danger -> Color(0x24FFFFFF)
     }
+    val base = modifier
+        .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
+        .height(FishDims.TouchTarget)
+        .fishPress(enabled, interaction)
+        .clip(shape)
+    val surface = if (variant == FishButtonVariant.Secondary) {
+        base.glassSurface(
+            shape = shape,
+            tint = FishTokens.GlassTintButton,
+            fallback = FishColors.Secondary,
+            borderColor = FishColors.Line,
+            blurDp = 8f,
+            lensRefractionDp = 8f,
+            lensAmountDp = 12f,
+        )
+    } else {
+        base
+            .background(brush)
+            .border(FishDims.Border, borderColor, shape)
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
-        modifier = modifier
-            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier)
-            .height(FishDims.TouchTarget)
-            .fishPress(enabled, interaction)
-            .clip(shape)
-            .background(brush)
-            .border(FishDims.Border, borderColor, shape)
+        modifier = surface
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -278,9 +295,15 @@ fun AppSegmented(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier
             .fillMaxWidth()
-            .clip(FishShapes.Card)
-            .background(FishColors.Bg)
-            .border(FishDims.Border, FishColors.Line, FishShapes.Card)
+            .glassSurface(
+                shape = FishShapes.Card,
+                tint = FishTokens.GlassTintTrack,
+                fallback = FishColors.Bg,
+                borderColor = FishColors.Line,
+                blurDp = 8f,
+                lensRefractionDp = 8f,
+                lensAmountDp = 12f,
+            )
             .padding(3.dp),
     ) {
         items.forEachIndexed { index, label ->
@@ -364,15 +387,33 @@ fun AppToggle(
             Modifier
                 .width(44.dp)
                 .height(26.dp)
-                .clip(RoundedCornerShape(percent = 50))
-                .background(track),
+                .glassSurface(
+                    shape = RoundedCornerShape(percent = 50),
+                    tint = track.copy(alpha = 0.82f),
+                    fallback = track,
+                    borderColor = FishColors.Line,
+                    borderWidth = 0.dp,
+                    blurDp = 6f,
+                    lensRefractionDp = 4f,
+                    lensAmountDp = 6f,
+                    highlightAlpha = 0.35f,
+                ),
         )
         Box(
             Modifier
                 .offset(x = (-13).dp + knobOffset)
                 .size(20.dp)
-                .clip(CircleShape)
-                .background(knobColor),
+                .glassSurface(
+                    shape = CircleShape,
+                    tint = knobColor.copy(alpha = 0.92f),
+                    fallback = knobColor,
+                    borderColor = FishColors.Line,
+                    borderWidth = 0.dp,
+                    blurDp = 5f,
+                    lensRefractionDp = 3f,
+                    lensAmountDp = 5f,
+                    highlightAlpha = 0.5f,
+                ),
         )
     }
 }
@@ -615,10 +656,10 @@ fun EmptyState(
     }
 }
 
-/** Blur 12 dp di belakang dialog; butuh Android 12+. */
+/** Blur 12 dp di belakang dialog; butuh Android 12+ dan liquid glass aktif. */
 @Composable
-private fun DialogBlurBehind() {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+private fun DialogBlurBehind(enabled: Boolean) {
+    if (!enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     val view = LocalView.current
     val radius = with(view.resources.displayMetrics) { (12f * density).roundToInt() }
     DisposableEffect(view) {
@@ -641,6 +682,7 @@ fun ConfirmDialog(
     danger: Boolean = true,
 ) {
     val motion = rememberMotionEnabled()
+    val glass = LocalGlass.current?.active == true
     val offset = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -653,7 +695,7 @@ fun ConfirmDialog(
             dismissOnBackPress = true,
         ),
     ) {
-        DialogBlurBehind()
+        DialogBlurBehind(enabled = glass)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -674,13 +716,21 @@ fun ConfirmDialog(
                 .padding(20.dp),
             contentAlignment = Alignment.Center,
         ) {
+            val dialogSurface = if (glass) {
+                Modifier
+                    .background(FishTokens.GlassTintDialog)
+                    .border(FishDims.Border, FishTokens.GlassBorder, FishShapes.Dialog)
+            } else {
+                Modifier
+                    .background(FishColors.Surface)
+                    .border(FishDims.Border, FishColors.Line, FishShapes.Dialog)
+            }
             Column(
                 modifier = Modifier
                     .width(320.dp)
                     .graphicsLayer { translationX = offset.value }
                     .clip(FishShapes.Dialog)
-                    .background(FishColors.Surface)
-                    .border(FishDims.Border, FishColors.Line, FishShapes.Dialog)
+                    .then(dialogSurface)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -730,6 +780,7 @@ fun AppInfoDialog(
     onDismiss: () -> Unit,
     confirmLabel: String = "Mengerti",
 ) {
+    val glass = LocalGlass.current?.active == true
     androidx.compose.ui.window.Dialog(
         onDismissRequest = onDismiss,
         properties = androidx.compose.ui.window.DialogProperties(
@@ -738,7 +789,7 @@ fun AppInfoDialog(
             dismissOnBackPress = true,
         ),
     ) {
-        DialogBlurBehind()
+        DialogBlurBehind(enabled = glass)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -751,12 +802,20 @@ fun AppInfoDialog(
                 .padding(20.dp),
             contentAlignment = Alignment.Center,
         ) {
+            val dialogSurface = if (glass) {
+                Modifier
+                    .background(FishTokens.GlassTintDialog)
+                    .border(FishDims.Border, FishTokens.GlassBorder, FishShapes.Dialog)
+            } else {
+                Modifier
+                    .background(FishColors.Surface)
+                    .border(FishDims.Border, FishColors.Line, FishShapes.Dialog)
+            }
             Column(
                 modifier = Modifier
                     .width(320.dp)
                     .clip(FishShapes.Dialog)
-                    .background(FishColors.Surface)
-                    .border(FishDims.Border, FishColors.Line, FishShapes.Dialog)
+                    .then(dialogSurface)
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -803,9 +862,15 @@ fun ToastHost(message: String?, modifier: Modifier = Modifier) {
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier
-                .clip(RoundedCornerShape(percent = 50))
-                .background(Color(0xFF26262C))
-                .border(FishDims.Border, FishColors.Line, RoundedCornerShape(percent = 50))
+                .glassSurface(
+                    shape = RoundedCornerShape(percent = 50),
+                    tint = FishTokens.GlassTintToast,
+                    fallback = Color(0xFF26262C),
+                    borderColor = FishColors.Line,
+                    blurDp = 8f,
+                    lensRefractionDp = 6f,
+                    lensAmountDp = 8f,
+                )
                 .padding(horizontal = 16.dp, vertical = 8.dp),
         )
     }
@@ -826,68 +891,66 @@ fun BottomNav(
     modifier: Modifier = Modifier,
 ) {
     val tabs = FishTab.entries
-    Column(
+    val shape = RoundedCornerShape(FishTokens.RADIUS_NAV.dp)
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier
             .fillMaxWidth()
-            .background(Color(0xFF121214)),
+            .glassSurface(
+                shape = shape,
+                tint = FishTokens.GlassTintNav,
+                fallback = FishColors.Surface,
+                borderColor = FishColors.Line,
+                blurDp = 12f,
+                lensRefractionDp = 16f,
+                lensAmountDp = 20f,
+            )
+            .padding(6.dp),
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(FishDims.Border)
-                .background(FishColors.Line),
-        )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-        ) {
-            tabs.forEach { tab ->
-                val on = tab.route == currentRoute
-                val interaction = remember { MutableInteractionSource() }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 52.dp)
-                        .clip(FishShapes.Card)
-                        .then(
-                            if (on) {
-                                Modifier.background(Color(0x1AFFFFFF))
-                            } else {
-                                Modifier
-                            },
-                        )
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = null,
-                            role = Role.Tab,
-                            onClick = { onSelect(tab) },
-                        )
-                        .semantics {
-                            role = Role.Tab
-                            selected = on
-                            contentDescription = tab.label
-                            stateDescription = if (on) "Dipilih" else "Tidak dipilih"
+        tabs.forEach { tab ->
+            val on = tab.route == currentRoute
+            val interaction = remember { MutableInteractionSource() }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 52.dp)
+                    .clip(FishShapes.Card)
+                    .then(
+                        if (on) {
+                            Modifier.background(Color(0x1AFFFFFF))
+                        } else {
+                            Modifier
                         },
-                ) {
-                    Icon(
-                        painter = painterResource(tab.icon),
-                        contentDescription = null,
-                        tint = if (on) FishColors.Text else FishColors.TextDim,
-                        modifier = Modifier.size(22.dp),
                     )
-                    Text(
-                        text = tab.label,
-                        color = if (on) FishColors.Text else FishColors.TextDim,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = null,
+                        role = Role.Tab,
+                        onClick = { onSelect(tab) },
                     )
-                }
+                    .semantics {
+                        role = Role.Tab
+                        selected = on
+                        contentDescription = tab.label
+                        stateDescription = if (on) "Dipilih" else "Tidak dipilih"
+                    },
+            ) {
+                Icon(
+                    painter = painterResource(tab.icon),
+                    contentDescription = null,
+                    tint = if (on) FishColors.Text else FishColors.TextDim,
+                    modifier = Modifier.size(22.dp),
+                )
+                Text(
+                    text = tab.label,
+                    color = if (on) FishColors.Text else FishColors.TextDim,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -919,9 +982,15 @@ fun ScreenIn(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> 
 fun StatTile(label: String, value: String, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
-            .clip(FishShapes.Card)
-            .background(FishColors.Surface)
-            .border(FishDims.Border, FishColors.Line, FishShapes.Card)
+            .glassSurface(
+                shape = FishShapes.Tile,
+                tint = FishTokens.GlassTintTile,
+                fallback = FishColors.Surface,
+                borderColor = FishColors.Line,
+                blurDp = 8f,
+                lensRefractionDp = 10f,
+                lensAmountDp = 14f,
+            )
             .padding(12.dp),
     ) {
         Text(label, color = FishColors.TextDim, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1)

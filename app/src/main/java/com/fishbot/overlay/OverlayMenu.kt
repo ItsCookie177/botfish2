@@ -122,6 +122,7 @@ private val SearchIndex = listOf(
     SearchEntry("Getar dan bunyi", MenuPage.FITUR),
     SearchEntry("Animasi", MenuPage.PENGATURAN, 0),
     SearchEntry("Getar", MenuPage.PENGATURAN, 0),
+    SearchEntry("Liquid glass", MenuPage.PENGATURAN, 0),
     SearchEntry("Blur latar", MenuPage.PENGATURAN, 0),
     SearchEntry("Skala UI", MenuPage.PENGATURAN, 0),
     SearchEntry("Kunci ukuran", MenuPage.PENGATURAN, 0),
@@ -157,6 +158,7 @@ fun OverlayMenu(
     onTheme: (OverlayThemeName) -> Unit,
     onAnimations: (Boolean) -> Unit,
     onVibration: (Boolean) -> Unit,
+    onLiquidGlass: (Boolean) -> Unit,
     onBlur: (Int) -> Unit,
     onPillSize: (PillSize) -> Unit,
     onShowTimer: (Boolean) -> Unit,
@@ -282,26 +284,37 @@ fun OverlayMenu(
                 LocalOverlayPalette provides OverlayTheme.panelPalette(panel.color),
             ) {
                 val menuPalette = LocalOverlayPalette.current
-                val panelSurface = if (ui.panelBlurActive) {
-                    // Blur-behind asli aktif di window panel; isi semi-transparan
-                    // membiarkan latar yang benar-benar terblur terlihat.
-                    Modifier
+                val panelSurface = when {
+                    !ui.liquidGlassActive -> Modifier
                         .clip(shape)
-                        .background(menuPalette.surface.copy(alpha = alpha), shape)
+                        .background(menuPalette.surface, shape)
                         .border(
                             OverlayTokens.PANEL_BORDER_DP.dp,
                             menuPalette.outline,
                             shape,
                         )
-                } else {
-                    // Fallback tanpa blur API: faux glass prosedural.
-                    Modifier.fauxGlass(
-                        shape = shape,
-                        base = menuPalette.surface,
-                        surfaceAlpha = alpha,
-                        borderColor = menuPalette.outline,
-                        borderWidth = OverlayTokens.PANEL_BORDER_DP.dp,
-                    )
+                    ui.panelBlurActive -> {
+                        // Blur-behind asli aktif di window panel; isi semi-transparan
+                        // membiarkan latar yang benar-benar terblur terlihat.
+                        Modifier
+                            .clip(shape)
+                            .background(menuPalette.surface.copy(alpha = alpha), shape)
+                            .border(
+                                OverlayTokens.PANEL_BORDER_DP.dp,
+                                menuPalette.outline,
+                                shape,
+                            )
+                    }
+                    else -> {
+                        // Fallback tanpa blur API: faux glass prosedural.
+                        Modifier.fauxGlass(
+                            shape = shape,
+                            base = menuPalette.surface,
+                            surfaceAlpha = alpha,
+                            borderColor = menuPalette.outline,
+                            borderWidth = OverlayTokens.PANEL_BORDER_DP.dp,
+                        )
+                    }
                 }
                 Box(
                     Modifier
@@ -416,6 +429,7 @@ fun OverlayMenu(
                                                 },
                                                 onAnimations = onAnimations,
                                                 onVibration = onVibration,
+                                                onLiquidGlass = onLiquidGlass,
                                                 onBlur = onBlur,
                                                 onTheme = onTheme,
                                                 onPillSize = onPillSize,
@@ -477,6 +491,7 @@ fun OverlayMenu(
                             screenWidthDp = screenWidthDp,
                             screenHeightDp = screenHeightDp,
                             scale = contentScale,
+                            liquidGlass = ui.liquidGlassActive,
                             progress = { modeMenuProgress.value },
                             onSelect = {
                                 onMode(it)
@@ -1258,6 +1273,7 @@ private fun ModeDropdownMenu(
     screenWidthDp: Float,
     screenHeightDp: Float,
     scale: Float,
+    liquidGlass: Boolean,
     progress: () -> Float,
     onSelect: (FishingMode) -> Unit,
 ) {
@@ -1287,6 +1303,20 @@ private fun ModeDropdownMenu(
         desiredY.coerceIn(margin, (screenH - margin).coerceAtLeast(margin))
     }
     val value = progress()
+    val surface = if (liquidGlass) {
+        Modifier.fauxGlass(
+            shape = shape,
+            base = palette.surface2,
+            surfaceAlpha = 0.94f,
+            borderColor = palette.outline,
+            borderWidth = OverlayTokens.TILE_BORDER_DP.dp,
+        )
+    } else {
+        Modifier
+            .clip(shape)
+            .background(palette.surface2, shape)
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+    }
 
     Box(
         Modifier
@@ -1303,9 +1333,7 @@ private fun ModeDropdownMenu(
             }
             .onGloballyPositioned { measuredHeightPx = it.size.height }
             .shadow(4.dp, shape)
-            .clip(shape)
-            .background(palette.surface2, shape)
-            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+            .then(surface)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -1381,6 +1409,7 @@ private fun SettingsPage(
     onPanelCommit: (PanelState) -> Unit,
     onAnimations: (Boolean) -> Unit,
     onVibration: (Boolean) -> Unit,
+    onLiquidGlass: (Boolean) -> Unit,
     onBlur: (Int) -> Unit,
     onTheme: (OverlayThemeName) -> Unit,
     onPillSize: (PillSize) -> Unit,
@@ -1401,6 +1430,7 @@ private fun SettingsPage(
                 onCommit = onPanelCommit,
                 onAnimations = onAnimations,
                 onVibration = onVibration,
+                onLiquidGlass = onLiquidGlass,
                 onBlur = onBlur,
             )
             else -> PillSettings(
@@ -1802,6 +1832,7 @@ private fun PanelSettings(
     onCommit: (PanelState) -> Unit,
     onAnimations: (Boolean) -> Unit,
     onVibration: (Boolean) -> Unit,
+    onLiquidGlass: (Boolean) -> Unit,
     onBlur: (Int) -> Unit,
 ) {
     val palette = LocalOverlayPalette.current
@@ -1811,6 +1842,16 @@ private fun PanelSettings(
     val maxHeight = OverlayMetrics.panelHeightDp(screenHeightDp, Float.MAX_VALUE)
         .coerceAtLeast(OverlayTokens.PANEL_HEIGHT_MIN_DP.toFloat())
     SettingsCaption("TAMPILAN")
+    SettingRow(
+        label = "Liquid glass",
+        detail = ui.liquidGlassNote ?: "Efek kaca pada panel dan pil",
+    ) {
+        FishSwitch(
+            checked = ui.liquidGlassUserEnabled,
+            onCheckedChange = onLiquidGlass,
+            description = "Liquid glass",
+        )
+    }
     PanelSlider(
         label = "Skala UI",
         value = panel.uiScale.coerceIn(OverlayTokens.UI_SCALE_MIN, OverlayTokens.UI_SCALE_MAX),
