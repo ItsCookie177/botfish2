@@ -114,7 +114,7 @@ class OverlayLayoutScreenshotTest {
             labelWidthDp >= longestLabelDp * 1.15f,
         )
 
-        val frame = Frame(dp(140f), dp(60f))
+        val frame = Frame(dp(160f), dp(60f))
         val railLeft = dp(4f)
         val railWidth = dp(OverlayTokens.NAV_WIDTH_DP.toFloat())
         frame.rect(railLeft, 0, railLeft + railWidth, frame.height, RAIL)
