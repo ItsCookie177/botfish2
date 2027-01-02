@@ -19,10 +19,10 @@ import com.fishbot.design.FishTokens
 import com.fishbot.design.PanelColor
 
 enum class OverlayThemeName(val label: String) {
+    LAUNCHER("Launcher"),
     KREM("Krem"),
-    ROSE("Rose"),
-    PERSIK("Persik"),
     GELAP("Gelap"),
+    LAUT("Laut"),
 }
 
 data class OverlayPalette(
@@ -38,9 +38,18 @@ data class OverlayPalette(
 )
 
 object OverlayTheme {
-    /** Fallback palette untuk renderer pil lama; overlay baru memakai tiga tema terang. */
-    val Launcher: OverlayPalette
-        get() = Krem
+    /** Palette legacy untuk renderer pil dan kompatibilitas preferensi lama. */
+    val Launcher = OverlayPalette(
+        surface = Color(0xFF18181C),
+        surface2 = Color(0xFF2B2B31),
+        outline = Color(0xFF2B2B31),
+        onSurface = Color(0xFFF2F2F5),
+        onSurface2 = Color(0xFF9A9AA6),
+        track = Color(0xFF3B3B44),
+        accent = Color(0xFFECECF1),
+        accentDeep = Color(0xFFCFCFD8),
+        onAccent = Color(0xFF111111),
+    )
 
     val Krem = OverlayPalette(
         surface = Color(0xFFF3EDE2),
@@ -74,6 +83,14 @@ object OverlayTheme {
         onSurface2 = Color(0xFFB7B0A5),
         track = Color(0xFF5E6772),
     )
+    val Laut = OverlayPalette(
+        surface = Color(0xFFE3F1F7),
+        surface2 = Color(0xFFC7E1EE),
+        outline = Color(0xFFD5EAF3),
+        onSurface = Color(0xFF1D3B4D),
+        onSurface2 = Color(0xFF4D7084),
+        track = Color(0xFF9CB9C9),
+    )
 
     val DangerLight = Color(0xFFEE6A55)
     val DangerDark = Color(0xFFB8392B)
@@ -90,10 +107,10 @@ object OverlayTheme {
     val ShadowE2 = Color(0xFF000000).copy(alpha = OverlayTokens.SHADOW_E2_ALPHA)
 
     fun palette(name: OverlayThemeName): OverlayPalette = when (name) {
+        OverlayThemeName.LAUNCHER -> Launcher
         OverlayThemeName.KREM -> Krem
-        OverlayThemeName.ROSE -> Rose
-        OverlayThemeName.PERSIK -> Persik
         OverlayThemeName.GELAP -> Gelap
+        OverlayThemeName.LAUT -> Laut
     }
 
     /**
