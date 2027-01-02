@@ -379,6 +379,10 @@ fun AppToggle(
             modifier = modifier
                 .size(width = 52.dp, height = 48.dp)
                 .alpha(if (enabled) 1f else 0.5f),
+            trackWidth = 44.dp,
+            trackHeight = 26.dp,
+            thumbWidth = 20.dp,
+            thumbHeight = 20.dp,
         )
         return
     }

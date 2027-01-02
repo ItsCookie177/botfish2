@@ -49,7 +49,11 @@ fun LiquidToggle(
     selected: () -> Boolean,
     onSelect: (Boolean) -> Unit,
     backdrop: Backdrop,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    trackWidth: Dp = 64f.dp,
+    trackHeight: Dp = 28f.dp,
+    thumbWidth: Dp = 40f.dp,
+    thumbHeight: Dp = 24f.dp,
 ) {
     val isLightTheme = !isSystemInDarkTheme()
     val accentColor =
@@ -61,7 +65,8 @@ fun LiquidToggle(
 
     val density = LocalDensity.current
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
-    val dragWidth = with(density) { 20f.dp.toPx() }
+    val horizontalPadding = 2f.dp
+    val dragWidth = with(density) { (trackWidth - thumbWidth - horizontalPadding * 2f).toPx() }
     val animationScope = rememberCoroutineScope()
     var didDrag by remember { mutableStateOf(false) }
     var fraction by remember { mutableFloatStateOf(if (selected()) 1f else 0f) }
@@ -126,14 +131,14 @@ fun LiquidToggle(
                     val fraction = dampedDragAnimation.value
                     drawRect(lerp(trackColor, accentColor, fraction))
                 }
-                .size(64f.dp, 28f.dp)
+                .size(trackWidth, trackHeight)
         )
 
         Box(
             Modifier
                 .graphicsLayer {
                     val fraction = dampedDragAnimation.value
-                    val padding = 2f.dp.toPx()
+                    val padding = horizontalPadding.toPx()
                     translationX =
                         if (isLtr) lerp(padding, padding + dragWidth, fraction)
                         else lerp(-padding, -(padding + dragWidth), fraction)
@@ -197,7 +202,7 @@ fun LiquidToggle(
                         drawRect(Color.White.copy(alpha = 1f - progress))
                     }
                 )
-                .size(40f.dp, 24f.dp)
+                .size(thumbWidth, thumbHeight)
         )
     }
 }
