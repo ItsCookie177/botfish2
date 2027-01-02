@@ -50,6 +50,7 @@ object AdbNotifications {
             state.phase == AdbSetupManager.Phase.SEARCHING ||
             state.phase == AdbSetupManager.Phase.WAITING_CODE ||
             state.phase == AdbSetupManager.Phase.CONNECTING ||
+            state.phase == AdbSetupManager.Phase.WAITING_APPROVAL ||
             state.phase == AdbSetupManager.Phase.SETTING_UP
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_fishbot)
@@ -58,6 +59,11 @@ object AdbNotifications {
             .setOngoing(busy)
 
         when (state.phase) {
+            AdbSetupManager.Phase.WAITING_APPROVAL -> {
+                builder.setContentTitle("Izinkan debugging USB")
+                builder.setContentText(state.message)
+            }
+
             AdbSetupManager.Phase.WAITING_CODE -> {
                 val hasError = state.error != null
                 builder.setContentTitle(

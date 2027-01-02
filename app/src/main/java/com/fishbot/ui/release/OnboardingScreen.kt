@@ -553,6 +553,7 @@ private fun AdbPairingContent(
         AdbSetupManager.Phase.CHECKING,
         AdbSetupManager.Phase.SEARCHING,
         AdbSetupManager.Phase.CONNECTING,
+        AdbSetupManager.Phase.WAITING_APPROVAL,
         AdbSetupManager.Phase.SETTING_UP,
         -> LoadingCard(state.message.ifBlank { "Menyiapkan pairing…" })
 
@@ -748,6 +749,7 @@ private fun adbErrorTitle(kind: AdbSetupManager.ErrorKind?): String = when (kind
     AdbSetupManager.ErrorKind.PAIRING_PORT_NOT_FOUND -> "Port pairing tidak ditemukan"
     AdbSetupManager.ErrorKind.CONNECT_PORT_NOT_FOUND -> "Port ADB tidak ditemukan"
     AdbSetupManager.ErrorKind.PAIRING_TIMEOUT -> "Pairing timeout"
+    AdbSetupManager.ErrorKind.APPROVAL_TIMEOUT -> "Persetujuan debugging timeout"
     AdbSetupManager.ErrorKind.WRONG_CODE -> "Kode salah"
     AdbSetupManager.ErrorKind.PAIRING_FAILED -> "Pairing ditolak"
     AdbSetupManager.ErrorKind.AUTH_FAILED -> "Kunci ADB ditolak"

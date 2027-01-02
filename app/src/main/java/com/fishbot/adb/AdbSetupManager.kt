@@ -34,6 +34,7 @@ object AdbSetupManager {
     const val TCP_PORT = 5555
     const val DISCOVERY_TIMEOUT_MS = 20_000L
     private const val WIFI_WAIT_TIMEOUT_MS = 120_000L
+    private const val APPROVAL_TIMEOUT_MS = 120_000L
 
     enum class Phase {
         IDLE,
@@ -41,6 +42,7 @@ object AdbSetupManager {
         SEARCHING,
         WAITING_CODE,
         CONNECTING,
+        WAITING_APPROVAL,
         SETTING_UP,
         CONNECTED,
         ERROR,
@@ -56,6 +58,7 @@ object AdbSetupManager {
         CONNECT_PORT_NOT_FOUND,
         WRONG_CODE,
         PAIRING_TIMEOUT,
+        APPROVAL_TIMEOUT,
         AUTH_FAILED,
         CONNECT_FAILED,
         GRANT_FAILED,
@@ -79,6 +82,7 @@ object AdbSetupManager {
                 phase == Phase.SEARCHING ||
                 phase == Phase.WAITING_CODE ||
                 phase == Phase.CONNECTING ||
+                phase == Phase.WAITING_APPROVAL ||
                 phase == Phase.SETTING_UP
     }
 
@@ -210,6 +214,7 @@ object AdbSetupManager {
     private suspend fun runPairing(app: Context) {
         try {
             val prefs = AdbPrefs(app)
+            if (tryLoopbackFirst(app, prefs)) return
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
                 fail(ErrorKind.UNSUPPORTED, "Pairing ADB butuh Android 11 atau lebih baru.")
                 return
@@ -314,7 +319,7 @@ object AdbSetupManager {
                 startHelperVia(app, prefs, manager)
                 if (prefs.tcpMode) {
                     // Pertahankan preferensi TCP kalau sebelumnya aktif.
-                    runCatching { AdbClient.enableTcpip(manager, TCP_PORT) }
+                    runCatching { AdbClient.enableTcpip(manager, prefs.tcpPort) }
                 }
             } finally {
                 disconnectQuietly(manager)
@@ -332,6 +337,76 @@ object AdbSetupManager {
             Log.e(TAG, "pairing ADB gagal", t)
             fail(ErrorKind.UNKNOWN, "Pairing gagal: ${t.message ?: "kesalahan tidak dikenal"}")
         }
+    }
+
+    /** Coba adbd TCP lokal sebelum meminta user membuka layar pairing. */
+    private suspend fun tryLoopbackFirst(app: Context, prefs: AdbPrefs): Boolean {
+        val port = prefs.tcpPort
+        if (!AdbClient.isPortOpen(AdbProtocol.LOOPBACK, port)) return false
+
+        _state.value = State(
+            phase = Phase.CONNECTING,
+            message = "ADB lokal ditemukan di 127.0.0.1:$port…",
+            selectAdb = true,
+        )
+        val keys = AdbKeyStore(app).loadOrCreate()
+        val manager = try {
+            AdbClient.connectWaitingForApproval(
+                keys,
+                AdbProtocol.LOOPBACK,
+                port,
+                APPROVAL_TIMEOUT_MS,
+            ) {
+                _state.value = State(
+                    phase = Phase.WAITING_APPROVAL,
+                    message = "Setujui dialog \"Izinkan debugging USB\" di perangkat…",
+                    host = AdbProtocol.LOOPBACK,
+                    port = port,
+                    selectAdb = true,
+                )
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (t: SocketTimeoutException) {
+            fail(
+                ErrorKind.APPROVAL_TIMEOUT,
+                "Persetujuan debugging USB belum diberikan. Setujui dialog lalu coba lagi.",
+            )
+            return true
+        } catch (t: Throwable) {
+            // Port terbuka tetapi koneksi bukan adbd yang bisa dipakai key ini.
+            // Jatuhkan ke pairing lama agar user tetap mendapat jalur pemulihan.
+            Log.w(TAG, "loopback ADB tidak bisa dipakai: ${t.message}")
+            return false
+        }
+        try {
+            _state.value = State(
+                phase = Phase.SETTING_UP,
+                message = "Memberi izin yang dibutuhkan…",
+                selectAdb = true,
+            )
+            if (!AdbClient.grantWriteSecureSettings(manager, app.packageName)) {
+                fail(ErrorKind.GRANT_FAILED, "Gagal memberi izin WRITE_SECURE_SETTINGS. Coba lagi.")
+                return true
+            }
+            _state.value = State(
+                phase = Phase.SETTING_UP,
+                message = "Memasang helper ADB…",
+                selectAdb = true,
+            )
+            startHelperVia(app, prefs, manager)
+        } finally {
+            disconnectQuietly(manager)
+        }
+        prefs.tcpPort = port
+        prefs.tcpMode = true
+        prefs.saveLastConnect(AdbEndpoint(AdbProtocol.LOOPBACK, port))
+        _state.value = State(
+            phase = Phase.CONNECTED,
+            message = "ADB FishBot terhubung",
+            selectAdb = true,
+        )
+        return true
     }
 
     private suspend fun pairWithCodeLoop(
@@ -427,9 +502,9 @@ object AdbSetupManager {
         if (experimentalNoWifi && prefs.tcpMode) {
             _state.value = State(
                 phase = Phase.CONNECTING,
-                message = "Eksperimen: mencoba 127.0.0.1:$TCP_PORT tanpa Wi-Fi…",
+                message = "Eksperimen: mencoba 127.0.0.1:${prefs.tcpPort} tanpa Wi-Fi…",
             )
-            if (tryReconnectVia(app, prefs, keys, AdbEndpoint(AdbProtocol.LOOPBACK, TCP_PORT), false)) {
+            if (tryReconnectVia(app, prefs, keys, AdbEndpoint(AdbProtocol.LOOPBACK, prefs.tcpPort), false)) {
                 _state.value = State(phase = Phase.CONNECTED, message = "ADB FishBot terhubung")
                 return
             }
@@ -449,13 +524,13 @@ object AdbSetupManager {
         if (prefs.tcpMode) {
             _state.value = State(
                 phase = Phase.CONNECTING,
-                message = "Menyambungkan ke 127.0.0.1:$TCP_PORT…",
+                message = "Menyambungkan ke 127.0.0.1:${prefs.tcpPort}…",
             )
             if (tryReconnectVia(
                     app,
                     prefs,
                     keys,
-                    AdbEndpoint(AdbProtocol.LOOPBACK, TCP_PORT),
+                    AdbEndpoint(AdbProtocol.LOOPBACK, prefs.tcpPort),
                     false,
                 )
             ) {
@@ -568,7 +643,7 @@ object AdbSetupManager {
             val keys = AdbKeyStore(app).loadExisting()
             if (keys != null) {
                 runCatching {
-                    val manager = AdbClient.connect(keys, AdbProtocol.LOOPBACK, TCP_PORT)
+                    val manager = AdbClient.connect(keys, AdbProtocol.LOOPBACK, prefs.tcpPort)
                     try {
                         AdbClient.disableTcpip(manager)
                     } finally {
@@ -606,8 +681,8 @@ object AdbSetupManager {
             throw IllegalStateException("Gagal terhubung ke ADB: ${t.message ?: "koneksi ditolak"}")
         }
         try {
-            if (!AdbClient.enableTcpip(manager, TCP_PORT)) {
-                throw IllegalStateException("Perangkat menolak tcpip $TCP_PORT.")
+            if (!AdbClient.enableTcpip(manager, prefs.tcpPort)) {
+                throw IllegalStateException("Perangkat menolak tcpip ${prefs.tcpPort}.")
             }
         } finally {
             disconnectQuietly(manager)
@@ -616,7 +691,7 @@ object AdbSetupManager {
         var tcpManager: FishAdbManager? = null
         for (attempt in 0 until 12) {
             try {
-                tcpManager = AdbClient.connect(keys, AdbProtocol.LOOPBACK, TCP_PORT)
+                tcpManager = AdbClient.connect(keys, AdbProtocol.LOOPBACK, prefs.tcpPort)
                 break
             } catch (t: Throwable) {
                 if (t is CancellationException) throw t
@@ -625,7 +700,7 @@ object AdbSetupManager {
         }
         val connected = tcpManager
             ?: throw IllegalStateException(
-                "Tidak bisa terhubung ke 127.0.0.1:$TCP_PORT setelah tcpip.",
+                "Tidak bisa terhubung ke 127.0.0.1:${prefs.tcpPort} setelah tcpip.",
             )
         try {
             if (!AdbBackend.isStoredEndpointAlive(app)) {
@@ -635,7 +710,7 @@ object AdbSetupManager {
             disconnectQuietly(connected)
         }
         prefs.tcpMode = true
-        prefs.saveLastConnect(AdbEndpoint(AdbProtocol.LOOPBACK, TCP_PORT))
+        prefs.saveLastConnect(AdbEndpoint(AdbProtocol.LOOPBACK, prefs.tcpPort))
         com.fishbot.input.AdbBackend.invalidateProbeCache()
         _state.value = State(phase = Phase.CONNECTED, message = "ADB FishBot siap (Mode TCP)")
     }

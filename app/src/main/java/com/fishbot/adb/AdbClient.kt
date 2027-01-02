@@ -10,6 +10,8 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStreamReader
 import java.net.SocketTimeoutException
+import java.net.InetSocketAddress
+import java.net.Socket
 import java.security.PrivateKey
 import java.security.cert.Certificate
 import java.util.concurrent.ExecutionException
@@ -37,6 +39,17 @@ class FishAdbManager(
 object AdbClient {
     private const val TAG = "FishBot"
     private const val MAX_SHELL_OUTPUT = 64 * 1024
+
+    /** Probe TCP singkat untuk membedakan adbd yang hidup dari port yang tertutup. */
+    fun isPortOpen(host: String, port: Int, timeoutMs: Int = 500): Boolean {
+        if (port !in 1..65535) return false
+        return runCatching {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(host, port), timeoutMs)
+                true
+            }
+        }.getOrDefault(false)
+    }
 
     /** Pairing dengan batas waktu supaya socket yang menggantung tidak mengunci UI. */
     fun pair(
@@ -92,6 +105,38 @@ object AdbClient {
             throw t
         }
         return manager
+    }
+
+    /** Connect ulang sampai user menyetujui key pada dialog adbd. */
+    fun connectWaitingForApproval(
+        keys: AdbKeyStore.KeyMaterial,
+        host: String,
+        port: Int,
+        deadlineMs: Long,
+        onWaiting: () -> Unit,
+    ): FishAdbManager {
+        val deadline = System.currentTimeMillis() + deadlineMs
+        var waitingShown = false
+        var lastFailure: Throwable? = null
+        while (System.currentTimeMillis() < deadline) {
+            try {
+                return connect(keys, host, port)
+            } catch (t: Throwable) {
+                lastFailure = t
+                if (t is io.github.muntashirakon.adb.AdbAuthenticationFailedException) {
+                    if (!waitingShown) {
+                        waitingShown = true
+                        onWaiting()
+                    }
+                    Thread.sleep(750)
+                } else {
+                    throw t
+                }
+            }
+        }
+        throw SocketTimeoutException("Menunggu persetujuan debugging USB timeout").also {
+            it.initCause(lastFailure)
+        }
     }
 
     fun shell(manager: FishAdbManager, command: String, timeoutMs: Long = 10_000L): String {

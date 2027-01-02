@@ -21,6 +21,13 @@ class AdbPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_TCP, false)
         set(value) = prefs.edit().putBoolean(KEY_TCP, value).apply()
 
+    var tcpPort: Int
+        get() = prefs.getInt(KEY_TCP_PORT, AdbSetupManager.TCP_PORT)
+            .takeIf { it in 1..65535 } ?: AdbSetupManager.TCP_PORT
+        set(value) {
+            if (value in 1..65535) prefs.edit().putInt(KEY_TCP_PORT, value).apply()
+        }
+
     var experimentalNoWifi: Boolean
         get() = prefs.getBoolean(KEY_NO_WIFI, false)
         set(value) = prefs.edit().putBoolean(KEY_NO_WIFI, value).apply()
@@ -87,6 +94,7 @@ class AdbPrefs(context: Context) {
         const val KEY_PORT = "helper_port"
         const val KEY_TOKEN = "helper_token"
         const val KEY_TCP = "tcp_mode"
+        const val KEY_TCP_PORT = "tcp_port"
         const val KEY_NO_WIFI = "experimental_no_wifi"
         const val KEY_AUTO_START = "auto_start"
         const val KEY_LAST_HOST = "last_host"
