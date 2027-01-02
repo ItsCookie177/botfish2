@@ -307,6 +307,7 @@ private fun ReleaseApp(
                     currentRoute = selectedRoute.orEmpty(),
                     onSelect = navigateTab,
                     backdrop = LocalGlass.current?.navBackdrop ?: glassBackdrop,
+                    liquidEnabled = glassActive,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()

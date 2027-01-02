@@ -370,6 +370,18 @@ fun AppToggle(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val glass = LocalGlass.current
+    if (glass != null && glass.active) {
+        LiquidToggle(
+            selected = { checked },
+            onSelect = onCheckedChange,
+            backdrop = glass.backdrop,
+            modifier = modifier
+                .size(width = 52.dp, height = 48.dp)
+                .alpha(if (enabled) 1f else 0.5f),
+        )
+        return
+    }
     val track by animateColorAsState(
         targetValue = if (checked) FishColors.AccentDeep else FishColors.Track,
         animationSpec = tween(220),
@@ -904,6 +916,7 @@ fun BottomNav(
     currentRoute: String,
     onSelect: (FishTab) -> Unit,
     backdrop: Backdrop,
+    liquidEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val selected = FishTab.entries.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
@@ -912,11 +925,21 @@ fun BottomNav(
         onTabSelected = { index -> onSelect(FishTab.entries[index]) },
         backdrop = backdrop,
         tabsCount = FishTab.entries.size,
+        liquidEnabled = liquidEnabled,
         modifier = modifier,
     ) {
         FishTab.entries.forEachIndexed { index, tab ->
-            LiquidBottomTab(onClick = { onSelect(FishTab.entries[index]) }) {
-                val active = index == selected
+            val active = index == selected
+            LiquidBottomTab(
+                onClick = { onSelect(FishTab.entries[index]) },
+                modifier = if (!liquidEnabled && active) {
+                    Modifier
+                        .clip(FishShapes.Pill)
+                        .background(Color.White.copy(alpha = 0.1f))
+                } else {
+                    Modifier
+                },
+            ) {
                 Icon(
                     painter = painterResource(tab.icon),
                     contentDescription = null,

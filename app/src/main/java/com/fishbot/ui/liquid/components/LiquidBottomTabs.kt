@@ -63,6 +63,7 @@ fun LiquidBottomTabs(
     backdrop: Backdrop,
     tabsCount: Int,
     modifier: Modifier = Modifier,
+    liquidEnabled: Boolean = true,
     content: @Composable RowScope.() -> Unit
 ) {
     val isLightTheme = !isSystemInDarkTheme()
@@ -79,6 +80,17 @@ fun LiquidBottomTabs(
         modifier,
         contentAlignment = Alignment.CenterStart
     ) {
+        if (!liquidEnabled) {
+            Row(
+                Modifier
+                    .height(64f.dp)
+                    .fillMaxWidth()
+                    .padding(4f.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = content,
+            )
+            return@BoxWithConstraints
+        }
         val density = LocalDensity.current
         val tabWidth = with(density) {
             (constraints.maxWidth.toFloat() - 8f.dp.toPx()) / tabsCount
@@ -130,11 +142,10 @@ fun LiquidBottomTabs(
                 }
             )
         }
-        LaunchedEffect(selectedTabIndex) {
-            snapshotFlow { selectedTabIndex() }
-                .collectLatest { index ->
-                    currentIndex = index
-                }
+        LaunchedEffect(selectedTabIndex()) {
+            val index = selectedTabIndex().fastCoerceIn(0, tabsCount - 1)
+            currentIndex = index
+            dampedDragAnimation.animateToValue(index.toFloat())
         }
         LaunchedEffect(dampedDragAnimation) {
             snapshotFlow { currentIndex }
