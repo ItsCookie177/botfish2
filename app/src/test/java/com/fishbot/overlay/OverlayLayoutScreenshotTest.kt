@@ -123,11 +123,11 @@ class OverlayLayoutScreenshotTest {
     }
 
     @Test
-    fun panelSizeDefaultsTo580x330AndScreenMinus16() {
+    fun panelSizeDefaultsTo640x360AndScreenMinus16() {
         val wide = OverlayMetrics.panelWidthDp(800f)
         val tall = OverlayMetrics.panelHeightDp(800f)
-        assertEquals(580f, wide, 0.01f)
-        assertEquals(330f, tall, 0.01f)
+        assertEquals(640f, wide, 0.01f)
+        assertEquals(360f, tall, 0.01f)
 
         val narrowScreen = 480f
         val narrow = OverlayMetrics.panelWidthDp(narrowScreen)
@@ -149,8 +149,8 @@ class OverlayLayoutScreenshotTest {
         frame.rect(left, top, left + w, top + h, PANEL)
         val row = frame.rowSpan(top + h / 2, PANEL)!!
         val col = frame.colSpan(left + w / 2, PANEL)!!
-        assertNear(580 * density, row.last - row.first + 1)
-        assertNear(330 * density, col.last - col.first + 1)
+        assertNear(640 * density, row.last - row.first + 1)
+        assertNear(360 * density, col.last - col.first + 1)
         // tengah layar
         assertTrue(abs((row.first + row.last) / 2 - frame.width / 2) <= 1)
         assertTrue(abs((col.first + col.last) / 2 - frame.height / 2) <= 1)
