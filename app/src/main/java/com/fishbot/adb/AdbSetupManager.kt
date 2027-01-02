@@ -252,6 +252,58 @@ object AdbSetupManager {
             )
             val keys = AdbKeyStore(app).loadOrCreate()
 
+            // Wireless debugging may already trust this key. Test the TLS connect before
+            // opening the pairing screen; pairing is only needed after adbd rejects the key.
+            _state.value = State(
+                phase = Phase.SEARCHING,
+                message = "Mencari port Wireless debugging…",
+                selectAdb = true,
+            )
+            val existingConnectEndpoint = runCatching {
+                AdbDiscovery.find(app, AdbDiscovery.SERVICE_CONNECT, DISCOVERY_TIMEOUT_MS)
+            }.getOrNull()
+            if (existingConnectEndpoint != null) {
+                Log.i(TAG, "wireless port found host=${existingConnectEndpoint.host} port=${existingConnectEndpoint.port} transport=TLS")
+                val manager = try {
+                    AdbClient.connect(keys, existingConnectEndpoint.host, existingConnectEndpoint.port)
+                } catch (c: CancellationException) {
+                    throw c
+                } catch (t: Throwable) {
+                    Log.w(TAG, "wireless TLS rejected/error: ${t.message}")
+                    null
+                }
+                if (manager != null) {
+                    try {
+                        _state.value = State(
+                            phase = Phase.SETTING_UP,
+                            message = "Memberi izin yang dibutuhkan…",
+                            selectAdb = true,
+                        )
+                        if (!AdbClient.grantWriteSecureSettings(manager, app.packageName)) {
+                            fail(ErrorKind.GRANT_FAILED, "Gagal memberi izin WRITE_SECURE_SETTINGS. Coba lagi.")
+                            return
+                        }
+                        _state.value = State(
+                            phase = Phase.SETTING_UP,
+                            message = "Memasang helper ADB…",
+                            selectAdb = true,
+                        )
+                        startHelperVia(app, prefs, manager)
+                    } finally {
+                        disconnectQuietly(manager)
+                    }
+                    prefs.saveLastConnect(existingConnectEndpoint)
+                    _state.value = State(
+                        phase = Phase.CONNECTED,
+                        message = "ADB FishBot terhubung lewat Wireless debugging",
+                        selectAdb = true,
+                    )
+                    return
+                }
+            } else {
+                Log.w(TAG, "wireless port not found via mDNS")
+            }
+
             _state.value = State(
                 phase = Phase.SEARCHING,
                 message = "Mencari port pairing…",
@@ -319,7 +371,20 @@ object AdbSetupManager {
                 startHelperVia(app, prefs, manager)
                 if (prefs.tcpMode) {
                     // Pertahankan preferensi TCP kalau sebelumnya aktif.
-                    runCatching { AdbClient.enableTcpip(manager, prefs.tcpPort) }
+                    val tcpPort = prefs.tcpPort
+                    Log.i(TAG, "sending adbd tcpip:$tcpPort over TLS")
+                    if (!AdbClient.enableTcpip(manager, tcpPort)) {
+                        fail(ErrorKind.CONNECT_FAILED, "adbd menolak tcpip:$tcpPort.")
+                        return
+                    }
+                    if (!awaitPortOpen(AdbProtocol.LOOPBACK, tcpPort)) {
+                        fail(
+                            ErrorKind.CONNECT_FAILED,
+                            "adbd tidak membuka 127.0.0.1:$tcpPort setelah tcpip.",
+                        )
+                        return
+                    }
+                    Log.i(TAG, "adbd TCP port ready 127.0.0.1:$tcpPort")
                 }
             } finally {
                 disconnectQuietly(manager)
@@ -722,6 +787,16 @@ object AdbSetupManager {
             delay(500)
         }
         return AdbEnvironment.hasWifiConnection(app)
+    }
+
+    private suspend fun awaitPortOpen(host: String, port: Int, timeoutMs: Long = 15_000L): Boolean {
+        val deadline = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < deadline) {
+            currentCoroutineContext().ensureActive()
+            if (AdbClient.isPortOpen(host, port, 400)) return true
+            delay(300)
+        }
+        return AdbClient.isPortOpen(host, port, 400)
     }
 
     private fun mapConnectFailure(t: Throwable): SetupFailure {

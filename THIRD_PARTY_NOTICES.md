@@ -33,3 +33,11 @@ FishBot memakai pustaka pihak ketiga berikut untuk fitur ADB lokal.
 - Artifact: `org.lsposed.hiddenapibypass:hiddenapibypass:6.1`
 - Lisensi: Apache-2.0.
 - Sumber: https://github.com/LSPosed/AndroidHiddenApiBypass
+
+## Shizuku-Next (reference implementation)
+
+- Repository yang dipelajari untuk urutan ADB `CNXN`, `STLS`, `AUTH_SIGNATURE`, dan
+  `AUTH_RSAPUBLICKEY`: https://github.com/rushiranpise/Shizuku-Next
+- Lisensi repository: **Apache-2.0**.
+- FishBot tidak menyalin source file Shizuku-Next. Urutan protokol dan perilaku
+  approval diadaptasi ke wrapper `libadb-android` yang sudah dipakai FishBot.

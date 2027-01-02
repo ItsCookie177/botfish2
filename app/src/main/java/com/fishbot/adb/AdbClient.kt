@@ -22,11 +22,13 @@ import java.util.concurrent.TimeoutException
 /** Pembungkus libadb: koneksi TLS + shell + tcpip. */
 class FishAdbManager(
     private val keys: AdbKeyStore.KeyMaterial,
+    abortOnUnauthorised: Boolean = true,
+    timeoutSeconds: Long = 6,
 ) : AbsAdbConnectionManager() {
     init {
         setApi(Build.VERSION.SDK_INT)
-        setTimeout(6, TimeUnit.SECONDS)
-        setThrowOnUnauthorised(true)
+        setTimeout(timeoutSeconds, TimeUnit.SECONDS)
+        setThrowOnUnauthorised(abortOnUnauthorised)
     }
 
     override fun getPrivateKey(): PrivateKey = keys.privateKey
@@ -43,12 +45,14 @@ object AdbClient {
     /** Probe TCP singkat untuk membedakan adbd yang hidup dari port yang tertutup. */
     fun isPortOpen(host: String, port: Int, timeoutMs: Int = 500): Boolean {
         if (port !in 1..65535) return false
-        return runCatching {
+        val open = runCatching {
             Socket().use { socket ->
                 socket.connect(InetSocketAddress(host, port), timeoutMs)
                 true
             }
         }.getOrDefault(false)
+        Log.i(TAG, "ADB port probe $host:$port open=$open timeout=${timeoutMs}ms")
+        return open
     }
 
     /** Pairing dengan batas waktu supaya socket yang menggantung tidak mengunci UI. */
@@ -93,13 +97,16 @@ object AdbClient {
         port: Int,
     ): FishAdbManager {
         val manager = FishAdbManager(keys)
+        Log.i(TAG, "ADB connect start transport=$host:$port mode=${if (host == AdbProtocol.LOOPBACK) "plain" else "TLS"}")
         try {
             val ok = manager.connect(host, port)
+            Log.i(TAG, "ADB connect response transport=$host:$port connected=$ok")
             if (!ok) {
                 runCatching { manager.disconnect() }
                 throw IOException("Koneksi ADB ditolak.")
             }
         } catch (t: Throwable) {
+            Log.w(TAG, "ADB connect failed transport=$host:$port error=${t::class.java.simpleName}: ${t.message}")
             runCatching { manager.disconnect() }
             runCatching { manager.close() }
             throw t
@@ -115,27 +122,23 @@ object AdbClient {
         deadlineMs: Long,
         onWaiting: () -> Unit,
     ): FishAdbManager {
-        val deadline = System.currentTimeMillis() + deadlineMs
-        var waitingShown = false
-        var lastFailure: Throwable? = null
-        while (System.currentTimeMillis() < deadline) {
-            try {
-                return connect(keys, host, port)
-            } catch (t: Throwable) {
-                lastFailure = t
-                if (t is io.github.muntashirakon.adb.AdbAuthenticationFailedException) {
-                    if (!waitingShown) {
-                        waitingShown = true
-                        onWaiting()
-                    }
-                    Thread.sleep(750)
-                } else {
-                    throw t
-                }
-            }
-        }
-        throw SocketTimeoutException("Menunggu persetujuan debugging USB timeout").also {
-            it.initCause(lastFailure)
+        val timeoutSeconds = (deadlineMs / 1_000L).coerceAtLeast(30L)
+        val manager = FishAdbManager(
+            keys = keys,
+            abortOnUnauthorised = false,
+            timeoutSeconds = timeoutSeconds,
+        )
+        Log.i(TAG, "ADB approval connect start transport=$host:$port timeout=${timeoutSeconds}s")
+        onWaiting()
+        try {
+            val ok = manager.connect(host, port)
+            Log.i(TAG, "ADB approval connect response transport=$host:$port connected=$ok")
+            if (ok) return manager
+            throw SocketTimeoutException("Menunggu persetujuan debugging USB timeout")
+        } catch (t: Throwable) {
+            runCatching { manager.disconnect() }
+            runCatching { manager.close() }
+            throw t
         }
     }
 
