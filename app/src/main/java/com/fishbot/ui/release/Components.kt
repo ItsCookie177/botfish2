@@ -926,6 +926,7 @@ fun BottomNav(
         backdrop = backdrop,
         tabsCount = FishTab.entries.size,
         liquidEnabled = liquidEnabled,
+        solidColor = FishColors.Surface,
         modifier = modifier,
     ) {
         FishTab.entries.forEachIndexed { index, tab ->
@@ -943,12 +944,16 @@ fun BottomNav(
                 Icon(
                     painter = painterResource(tab.icon),
                     contentDescription = null,
-                    tint = if (active) FishColors.Text else FishColors.TextDim,
+                    tint = if (active && liquidEnabled) Color(0xFF0088FF)
+                    else if (active) FishColors.Text
+                    else FishColors.TextDim,
                     modifier = Modifier.size(22.dp),
                 )
                 Text(
                     text = tab.label,
-                    color = if (active) FishColors.Text else FishColors.TextDim,
+                    color = if (active && liquidEnabled) Color(0xFF0088FF)
+                    else if (active) FishColors.Text
+                    else FishColors.TextDim,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,

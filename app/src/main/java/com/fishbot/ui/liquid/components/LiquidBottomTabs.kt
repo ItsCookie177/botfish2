@@ -64,6 +64,7 @@ fun LiquidBottomTabs(
     tabsCount: Int,
     modifier: Modifier = Modifier,
     liquidEnabled: Boolean = true,
+    solidColor: Color = Color(0xFF18181C),
     content: @Composable RowScope.() -> Unit
 ) {
     val isLightTheme = !isSystemInDarkTheme()
@@ -85,6 +86,7 @@ fun LiquidBottomTabs(
                 Modifier
                     .height(64f.dp)
                     .fillMaxWidth()
+                    .background(solidColor, Capsule())
                     .padding(4f.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 content = content,
