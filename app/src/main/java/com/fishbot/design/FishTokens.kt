@@ -85,7 +85,7 @@ object FishTokens {
     const val PANEL_TRANSPARENCY_MIN = 50
     const val PANEL_TRANSPARENCY_MAX = 100
     const val PANEL_HANDLE_DP = 40
-    const val PANEL_SEARCH_HEIGHT_DP = 38
+    const val PANEL_SEARCH_HEIGHT_DP = 32
     const val PANEL_CLOSE_DP = 48
 }
 
@@ -96,6 +96,8 @@ enum class PanelColor(
     val row: Color,
     val line: Color,
 ) {
+    TERANG("Terang", Color(0xFFE9EBEE), Color(0xFFFFFFFF), Color(0xFFD8DBE0)),
+    PERAK("Perak", Color(0xFFDEE0E4), Color(0xFFF7F8F9), Color(0xFFC9CDD4)),
     KREM("Krem", Color(0xFFF3EDE2), Color(0xFFFFFCF6), Color(0xFFE2D9C8)),
     ROSE("Rose", Color(0xFFF6E8EB), Color(0xFFFFFFFF), Color(0xFFE8D1D7)),
     PERSIK("Persik", Color(0xFFF8EBE3), Color(0xFFFFFFFF), Color(0xFFEBD6C8)),

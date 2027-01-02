@@ -157,12 +157,10 @@ class OverlayLayoutScreenshotTest {
     }
 
     @Test
-    fun sidebarWidthIsClampedBetween132And168() {
-        assertEquals(132f, OverlayMetrics.sidebarWidthDp(400f), 0.01f)
-        assertEquals(168f, OverlayMetrics.sidebarWidthDp(560f), 0.01f)
-        assertEquals(168f, OverlayMetrics.sidebarWidthDp(780f), 0.01f)
-        // 30% dari 480 = 144 dp, di dalam rentang
-        assertEquals(144f, OverlayMetrics.sidebarWidthDp(480f), 0.01f)
+    fun sidebarWidthIsFixedForGroupedNavigation() {
+        assertEquals(148f, OverlayMetrics.sidebarWidthDp(400f), 0.01f)
+        assertEquals(148f, OverlayMetrics.sidebarWidthDp(560f), 0.01f)
+        assertEquals(148f, OverlayMetrics.sidebarWidthDp(780f), 0.01f)
         assertEquals(OverlayTokens.PANEL_SIDEBAR_MIN_DP, OverlayTokens.NAV_WIDTH_DP)
     }
 

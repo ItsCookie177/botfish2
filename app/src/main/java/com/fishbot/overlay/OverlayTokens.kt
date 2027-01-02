@@ -35,8 +35,8 @@ object OverlayTokens {
     const val PANEL_SCREEN_MARGIN_DP = FishTokens.PANEL_MARGIN
     const val PANEL_PADDING_DP = 0
     const val PANEL_GAP_DP = 0
-    const val PANEL_SIDEBAR_MIN_DP = FishTokens.PANEL_SIDEBAR_MIN
-    const val PANEL_SIDEBAR_MAX_DP = FishTokens.PANEL_SIDEBAR_MAX
+    const val PANEL_SIDEBAR_MIN_DP = 148
+    const val PANEL_SIDEBAR_MAX_DP = 148
     const val PANEL_SIDEBAR_FRACTION = 0.3f
     const val PANEL_SIDEBAR_PADDING_DP = 10
     const val PANEL_BODY_PADDING_DP = 12
@@ -51,9 +51,9 @@ object OverlayTokens {
     const val UI_SCALE_MAX = 130
     const val UI_SCALE_STEP = 5
     const val UI_SCALE_DEFAULT = 100
-    const val NAV_WIDTH_DP = FishTokens.PANEL_SIDEBAR_MIN
+    const val NAV_WIDTH_DP = PANEL_SIDEBAR_MIN_DP
     const val NAV_RADIUS_DP = FishTokens.RADIUS_CONTROL
-    const val NAV_ITEM_MIN_DP = 44
+    const val NAV_ITEM_MIN_DP = 34
     const val NAV_ICON_DP = 18
     const val NAV_LABEL_SP = 12.5f
     const val NAV_ITEM_PADDING_DP = 8

@@ -135,16 +135,22 @@ object OverlayTheme {
         surface2 = color.row,
         outline = color.line,
         onSurface = when (color) {
+            PanelColor.TERANG -> Color(0xFF202228)
+            PanelColor.PERAK -> Color(0xFF26282D)
             PanelColor.KREM -> Color(0xFF352A24)
             PanelColor.ROSE -> Color(0xFF35272B)
             PanelColor.PERSIK -> Color(0xFF382925)
         },
         onSurface2 = when (color) {
+            PanelColor.TERANG -> Color(0xFF646871)
+            PanelColor.PERAK -> Color(0xFF686D76)
             PanelColor.KREM -> Color(0xFF6E5E55)
             PanelColor.ROSE -> Color(0xFF765E66)
             PanelColor.PERSIK -> Color(0xFF765E56)
         },
         track = when (color) {
+            PanelColor.TERANG -> Color(0xFFC5C9D0)
+            PanelColor.PERAK -> Color(0xFFB9BEC8)
             PanelColor.KREM -> Color(0xFFCBBBA7)
             PanelColor.ROSE -> Color(0xFFD7B9C2)
             PanelColor.PERSIK -> Color(0xFFD5B9AA)

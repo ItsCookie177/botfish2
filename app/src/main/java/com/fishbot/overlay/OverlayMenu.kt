@@ -309,7 +309,7 @@ fun OverlayMenu(
                             MenuTopBar(
                                 version = ui.versionName,
                                 onClose = onClose,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
                             )
                             Row(
                                 Modifier
@@ -320,9 +320,8 @@ fun OverlayMenu(
                                         alpha = progress.value
                                     },
                             ) {
-                                NavRail(
-                                    page = page,
-                                    version = ui.versionName,
+                                 NavRail(
+                                     page = page,
                                     width = sidebarWidth,
                                     query = query,
                                     onQuery = { query = it },
@@ -339,14 +338,9 @@ fun OverlayMenu(
                                         .background(LocalOverlayPalette.current.outline),
                                 )
                                 Column(Modifier.weight(1f).fillMaxHeight()) {
-                                    ContentHeader(
-                                    title = if (query.isNotBlank()) "Pencarian" else page.title,
-                                    subtitle = if (query.isNotBlank()) {
-                                        "${filterEntries(query).size} hasil"
-                                    } else {
-                                        page.subtitle
-                                    },
-                                    )
+                                     ContentHeader(
+                                         title = if (query.isNotBlank()) "Pencarian" else page.title,
+                                     )
                                 if (page == MenuPage.PENGATURAN && query.isBlank()) {
                                     PanelSubTabs(
                                         options = listOf("Panel", "Pil"),
@@ -505,7 +499,6 @@ private fun filterEntries(query: String): List<SearchEntry> {
 @Composable
 private fun NavRail(
     page: MenuPage,
-    version: String,
     width: androidx.compose.ui.unit.Dp,
     query: String,
     onQuery: (String) -> Unit,
@@ -519,50 +512,11 @@ private fun NavRail(
             .fillMaxHeight()
             .background(Color.White.copy(alpha = 0.03f)),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-        ) {
-            Box(
-                Modifier
-                    .size(32.dp)
-                    .clip(RoundedCornerShape(9.dp))
-                    .background(FishTokens.ChipBg)
-                    .border(OverlayTokens.PANEL_BORDER_DP.dp, palette.outline, RoundedCornerShape(9.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_fishbot_symbol),
-                    contentDescription = null,
-                    tint = palette.onSurface,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Column {
-                Text(
-                    "FishBot",
-                    color = palette.onSurface,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                )
-                Text(
-                    "Auto mancing",
-                    color = palette.onSurface2,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                )
-            }
-        }
         SearchField(
             query = query,
             onQuery = onQuery,
             onClear = onClearSearch,
-            modifier = Modifier.padding(horizontal = 10.dp),
+            modifier = Modifier.padding(horizontal = 8.dp),
         )
         Text(
             "BOT",
@@ -577,7 +531,7 @@ private fun NavRail(
                 .weight(1f)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 10.dp),
+                .padding(horizontal = 8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             listOf(MenuPage.KONTROL, MenuPage.FITUR, MenuPage.RIWAYAT).forEach { item ->
@@ -595,21 +549,13 @@ private fun NavRail(
                 NavItem(item, item == page) { onPage(item) }
             }
         }
-        Text(
-            "FishBot v$version",
-            color = palette.onSurface2,
-            fontSize = OverlayTokens.PANEL_VERSION_SP.sp,
-            modifier = Modifier.padding(start = 14.dp, end = 10.dp, top = 4.dp, bottom = 8.dp),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 
 @Composable
 private fun MenuTopBar(version: String, onClose: () -> Unit, modifier: Modifier = Modifier) {
     val palette = LocalOverlayPalette.current
-    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(
             Modifier
                 .size(32.dp)
@@ -632,7 +578,7 @@ private fun MenuTopBar(version: String, onClose: () -> Unit, modifier: Modifier 
         Spacer(Modifier.weight(1f))
         Box(
             Modifier
-                .size(44.dp)
+                .size(36.dp)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -653,15 +599,14 @@ private fun MenuTopBar(version: String, onClose: () -> Unit, modifier: Modifier 
 }
 
 @Composable
-private fun ContentHeader(title: String, subtitle: String) {
+private fun ContentHeader(title: String) {
     val palette = LocalOverlayPalette.current
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 4.dp),
+            .padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 4.dp),
     ) {
         Text(title, color = palette.onSurface, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
-        Text(subtitle, color = palette.onSurface2, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -808,7 +753,7 @@ private fun NavItem(page: MenuPage, selected: Boolean, onClick: () -> Unit) {
             .overlayFocusRing(shape)
             .clip(shape)
             .background(
-                if (selected) Color.White.copy(alpha = 0.1f) else Color.Transparent,
+                if (selected) palette.onSurface.copy(alpha = 0.08f) else Color.Transparent,
                 shape,
             )
             .clickable(
@@ -822,7 +767,7 @@ private fun NavItem(page: MenuPage, selected: Boolean, onClick: () -> Unit) {
                 this.selected = selected
                 stateDescription = if (selected) "Dipilih" else "Tidak dipilih"
             }
-            .padding(horizontal = 10.dp),
+            .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -1000,21 +945,22 @@ private fun ControlPage(
                     .clip(card)
                     .background(palette.surface2, card)
                     .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, card)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("Ringkasan sesi", color = palette.onSurface, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     StatusValue("Bot", if (ui.bagFull) "Tas penuh" else if (ui.botRunning) "Jalan" else "Mati", palette)
                     StatusValue("Capture", if (ui.captureRunning) "Aktif" else "Mati", palette)
                 }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    StatValue("Ikan", ui.fishCount.toString(), palette)
-                    StatValue("Lemparan", ui.casts.toString(), palette)
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    StatValue("Big bite", ui.bigBiteCount.toString(), palette)
-                    StatValue("Waktu", PillFormatting.formatTime(ui.elapsedMs / 1000L, PillTimerFormat.HOUR_MIN_SEC), palette)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        StatValue("Ikan", ui.fishCount.toString(), palette)
+                        StatValue("Lemparan", ui.casts.toString(), palette)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        StatValue("Big bite", ui.bigBiteCount.toString(), palette)
+                        StatValue("Waktu", PillFormatting.formatTime(ui.elapsedMs / 1000L, PillTimerFormat.HOUR_MIN_SEC), palette)
+                    }
                 }
             }
             Column(
@@ -1023,35 +969,36 @@ private fun ControlPage(
                     .clip(card)
                     .background(palette.surface2, card)
                     .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, card)
-                    .padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("Aksi", color = palette.onSurface, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
-                FishButton(
-                    label = if (ui.captureRunning) "Stop capture" else "Capture",
-                    variant = if (ui.captureRunning) FishButtonVariant.DANGER else FishButtonVariant.PRIMARY,
-                    icon = R.drawable.ic_capture,
-                    compact = false,
-                    onClick = onToggleCapture,
-                    modifier = Modifier.fillMaxWidth(),
-                )
                 if (ui.captureRunning) {
                     FishButton(
                         label = if (ui.botRunning) "Hentikan" else "Mulai",
-                        variant = if (ui.botRunning) FishButtonVariant.DANGER else FishButtonVariant.SECONDARY,
+                        variant = if (ui.botRunning) FishButtonVariant.DANGER else FishButtonVariant.PRIMARY,
                         icon = if (ui.botRunning) R.drawable.ic_stop else R.drawable.ic_play,
                         compact = false,
                         onClick = onToggleBot,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    FishButton(
+                        label = "Stop capture",
+                        variant = FishButtonVariant.SECONDARY,
+                        icon = R.drawable.ic_capture,
+                        compact = true,
+                        onClick = onToggleCapture,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else {
+                    FishButton(
+                        label = "Capture",
+                        variant = FishButtonVariant.PRIMARY,
+                        icon = R.drawable.ic_capture,
+                        compact = false,
+                        onClick = onToggleCapture,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
-                Text(
-                    ui.backend ?: "Backend belum aktif",
-                    color = palette.onSurface2,
-                    fontSize = 11.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2228,7 +2175,13 @@ private fun PanelColorCard(
             Spacer(Modifier.height(4.dp))
             Text(
                 color.label,
-                color = FishTokens.Text,
+                color = when (color) {
+                    PanelColor.TERANG -> Color(0xFF202228)
+                    PanelColor.PERAK -> Color(0xFF26282D)
+                    PanelColor.KREM -> Color(0xFF352A24)
+                    PanelColor.ROSE -> Color(0xFF35272B)
+                    PanelColor.PERSIK -> Color(0xFF382925)
+                },
                 fontSize = 11.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 1,
