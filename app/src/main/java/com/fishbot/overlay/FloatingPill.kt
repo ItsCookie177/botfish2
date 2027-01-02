@@ -99,7 +99,7 @@ fun FloatingPill(
             menuOpen = ui.menuOpen,
             config = config,
             size = ui.settings.pillSize,
-            liquidGlass = ui.liquidGlassActive,
+            liquidGlass = false,
         ),
         onToggleBot = onToggleBot,
         onOpenMenu = onOpenMenu,

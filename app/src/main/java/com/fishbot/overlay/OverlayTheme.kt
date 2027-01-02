@@ -19,10 +19,10 @@ import com.fishbot.design.FishTokens
 import com.fishbot.design.PanelColor
 
 enum class OverlayThemeName(val label: String) {
-    LAUNCHER("Launcher"),
     KREM("Krem"),
+    ROSE("Rose"),
+    PERSIK("Persik"),
     GELAP("Gelap"),
-    LAUT("Laut"),
 }
 
 data class OverlayPalette(
@@ -38,24 +38,33 @@ data class OverlayPalette(
 )
 
 object OverlayTheme {
-    val Launcher = OverlayPalette(
-        surface = Color(0xFF18181C),
-        surface2 = Color(0xFF2B2B31),
-        outline = Color(0xFF2B2B31),
-        onSurface = Color(0xFFF2F2F5),
-        onSurface2 = Color(0xFF9A9AA6),
-        track = Color(0xFF3B3B44),
-        accent = Color(0xFFECECF1),
-        accentDeep = Color(0xFFCFCFD8),
-        onAccent = Color(0xFF111111),
-    )
+    /** Fallback palette untuk renderer pil lama; overlay baru memakai tiga tema terang. */
+    val Launcher: OverlayPalette
+        get() = Krem
+
     val Krem = OverlayPalette(
-        surface = Color(0xFFFFF4DF),
-        surface2 = Color(0xFFF3E2BD),
-        outline = Color(0xFFFBF1DC),
-        onSurface = Color(0xFF4A3524),
-        onSurface2 = Color(0xFF7B6A58),
-        track = Color(0xFFC9BBA0),
+        surface = Color(0xFFF3EDE2),
+        surface2 = Color(0xFFFFFCF6),
+        outline = Color(0xFFE2D9C8),
+        onSurface = Color(0xFF352A24),
+        onSurface2 = Color(0xFF6E5E55),
+        track = Color(0xFFCBBBA7),
+    )
+    val Rose = OverlayPalette(
+        surface = Color(0xFFF6E8EB),
+        surface2 = Color(0xFFFFFFFF),
+        outline = Color(0xFFE8D1D7),
+        onSurface = Color(0xFF35272B),
+        onSurface2 = Color(0xFF765E66),
+        track = Color(0xFFD7B9C2),
+    )
+    val Persik = OverlayPalette(
+        surface = Color(0xFFF8EBE3),
+        surface2 = Color(0xFFFFFFFF),
+        outline = Color(0xFFEBD6C8),
+        onSurface = Color(0xFF382925),
+        onSurface2 = Color(0xFF765E56),
+        track = Color(0xFFD5B9AA),
     )
     val Gelap = OverlayPalette(
         surface = Color(0xFF2A2F36),
@@ -64,14 +73,6 @@ object OverlayTheme {
         onSurface = Color(0xFFF2EDE4),
         onSurface2 = Color(0xFFB7B0A5),
         track = Color(0xFF5E6772),
-    )
-    val Laut = OverlayPalette(
-        surface = Color(0xFFE3F1F7),
-        surface2 = Color(0xFFC7E1EE),
-        outline = Color(0xFFD5EAF3),
-        onSurface = Color(0xFF1D3B4D),
-        onSurface2 = Color(0xFF4D7084),
-        track = Color(0xFF9CB9C9),
     )
 
     val DangerLight = Color(0xFFEE6A55)
@@ -89,10 +90,10 @@ object OverlayTheme {
     val ShadowE2 = Color(0xFF000000).copy(alpha = OverlayTokens.SHADOW_E2_ALPHA)
 
     fun palette(name: OverlayThemeName): OverlayPalette = when (name) {
-        OverlayThemeName.LAUNCHER -> Launcher
         OverlayThemeName.KREM -> Krem
+        OverlayThemeName.ROSE -> Rose
+        OverlayThemeName.PERSIK -> Persik
         OverlayThemeName.GELAP -> Gelap
-        OverlayThemeName.LAUT -> Laut
     }
 
     /**
@@ -116,9 +117,21 @@ object OverlayTheme {
         surface = color.surface,
         surface2 = color.row,
         outline = color.line,
-        onSurface = FishTokens.Text,
-        onSurface2 = FishTokens.TextDim,
-        track = FishTokens.Track,
+        onSurface = when (color) {
+            PanelColor.KREM -> Color(0xFF352A24)
+            PanelColor.ROSE -> Color(0xFF35272B)
+            PanelColor.PERSIK -> Color(0xFF382925)
+        },
+        onSurface2 = when (color) {
+            PanelColor.KREM -> Color(0xFF6E5E55)
+            PanelColor.ROSE -> Color(0xFF765E66)
+            PanelColor.PERSIK -> Color(0xFF765E56)
+        },
+        track = when (color) {
+            PanelColor.KREM -> Color(0xFFCBBBA7)
+            PanelColor.ROSE -> Color(0xFFD7B9C2)
+            PanelColor.PERSIK -> Color(0xFFD5B9AA)
+        },
     )
 }
 

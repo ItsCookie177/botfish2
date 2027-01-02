@@ -72,8 +72,8 @@ object FishTokens {
     val GlassBorder = Color(0x24FFFFFF)
 
     // Panel overlay.
-    const val PANEL_WIDTH_DEFAULT = 580
-    const val PANEL_HEIGHT_DEFAULT = 330
+    const val PANEL_WIDTH_DEFAULT = 640
+    const val PANEL_HEIGHT_DEFAULT = 360
     const val PANEL_WIDTH_MIN = 400
     const val PANEL_WIDTH_MAX = 780
     const val PANEL_HEIGHT_MIN = 240
@@ -89,16 +89,14 @@ object FishTokens {
     const val PANEL_CLOSE_DP = 48
 }
 
-/** Lima warna permukaan panel overlay. */
+/** Tiga tema permukaan panel overlay yang dipakai launcher. */
 enum class PanelColor(
     val label: String,
     val surface: Color,
     val row: Color,
     val line: Color,
 ) {
-    HITAM("Hitam", Color(0xFF0B0B0D), Color(0xFF18181C), Color(0xFF2B2B31)),
-    ABU("Abu", Color(0xFF1C1D22), Color(0xFF272830), Color(0xFF3A3B44)),
-    UNGU("Ungu", Color(0xFF15101F), Color(0xFF211A35), Color(0xFF352B52)),
-    LAUT("Laut", Color(0xFF0A1620), Color(0xFF12222F), Color(0xFF223646)),
-    HUTAN("Hutan", Color(0xFF0D1510), Color(0xFF16241A), Color(0xFF25392B)),
+    KREM("Krem", Color(0xFFF3EDE2), Color(0xFFFFFCF6), Color(0xFFE2D9C8)),
+    ROSE("Rose", Color(0xFFF6E8EB), Color(0xFFFFFFFF), Color(0xFFE8D1D7)),
+    PERSIK("Persik", Color(0xFFF8EBE3), Color(0xFFFFFFFF), Color(0xFFEBD6C8)),
 }

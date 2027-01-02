@@ -207,12 +207,7 @@ fun PillEditor(
 private fun Modifier.editorBackdrop(
     blurActive: Boolean,
     palette: OverlayPalette,
-): Modifier = if (blurActive) {
-    background(palette.surface.copy(alpha = OverlayTokens.EDITOR_SCRIM_BLUR_ALPHA))
-} else {
-    background(OverlayTheme.EditorWaterBrush)
-        .background(palette.surface.copy(alpha = OverlayTokens.EDITOR_FALLBACK_SCRIM_ALPHA))
-}
+): Modifier = background(palette.surface)
 
 @Composable
 private fun EditorContent(

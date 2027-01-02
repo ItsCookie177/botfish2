@@ -241,7 +241,7 @@ fun OverlayMenu(
         when (phase) {
             MenuPhase.Opening -> progress.animateTo(
                 1f,
-                tween(OverlayTokens.DURATION_BASE_MS, easing = EaseOutQuint),
+                tween(OverlayTokens.MENU_OPEN_DURATION_MS, easing = EaseOutQuint),
             ).also { onOpenFinished() }
             MenuPhase.Closing -> progress.animateTo(
                 0f,
@@ -262,10 +262,6 @@ fun OverlayMenu(
         }
         val sidebarWidth = with(contentDensity) { sidebarWidthPx.toDp() }
         val shape = RoundedCornerShape(panel.radiusDp.dp)
-        val alpha = panel.transparency.coerceIn(
-            OverlayTokens.PANEL_TRANSPARENCY_MIN,
-            OverlayTokens.PANEL_TRANSPARENCY_MAX,
-        ) / 100f
 
         Box(
             Modifier
@@ -284,47 +280,18 @@ fun OverlayMenu(
                 LocalOverlayPalette provides OverlayTheme.panelPalette(panel.color),
             ) {
                 val menuPalette = LocalOverlayPalette.current
-                val panelSurface = when {
-                    !ui.liquidGlassActive -> Modifier
-                        .clip(shape)
-                        .background(menuPalette.surface, shape)
-                        .border(
-                            OverlayTokens.PANEL_BORDER_DP.dp,
-                            menuPalette.outline,
-                            shape,
-                        )
-                    ui.panelBlurActive -> {
-                        // Blur-behind asli aktif di window panel; isi semi-transparan
-                        // membiarkan latar yang benar-benar terblur terlihat.
-                        Modifier
-                            .clip(shape)
-                            .background(menuPalette.surface.copy(alpha = alpha), shape)
-                            .border(
-                                OverlayTokens.PANEL_BORDER_DP.dp,
-                                menuPalette.outline,
-                                shape,
-                            )
-                    }
-                    else -> {
-                        // Fallback tanpa blur API: faux glass prosedural.
-                        Modifier.fauxGlass(
-                            shape = shape,
-                            base = menuPalette.surface,
-                            surfaceAlpha = alpha,
-                            borderColor = menuPalette.outline,
-                            borderWidth = OverlayTokens.PANEL_BORDER_DP.dp,
-                        )
-                    }
-                }
+                // Overlay panel memakai surface solid. Liquid glass tetap hidup di UI utama.
+                val panelSurface = Modifier
+                    .clip(shape)
+                    .background(menuPalette.surface, shape)
+                    .border(OverlayTokens.PANEL_BORDER_DP.dp, menuPalette.outline, shape)
                 Box(
                     Modifier
                         .width(panelWidth)
                         .height(panelHeight)
                         .graphicsLayer {
-                            val scale = OverlayTokens.MENU_OPEN_SCALE +
-                                (1f - OverlayTokens.MENU_OPEN_SCALE) * progress.value
-                            scaleX = scale
-                            scaleY = scale
+                            scaleX = 1f
+                            scaleY = 0.62f + 0.38f * progress.value
                             this.alpha = progress.value
                             transformOrigin = TransformOrigin.Center
                         }
@@ -337,35 +304,48 @@ fun OverlayMenu(
                         ),
                 ) {
                     CompositionLocalProvider(LocalDensity provides contentDensity) {
-                        Row(Modifier.fillMaxSize()) {
-                            NavRail(
-                                page = page,
+                        Column(Modifier.fillMaxSize()) {
+                            MenuTopBar(
                                 version = ui.versionName,
-                                width = sidebarWidth,
-                                query = query,
-                                onQuery = { query = it },
-                                onClearSearch = { query = "" },
-                                onPage = {
-                                    query = ""
-                                    page = it
-                                },
+                                onClose = onClose,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                             )
-                            Box(
+                            Row(
                                 Modifier
-                                    .width(OverlayTokens.PANEL_BORDER_DP.dp)
-                                    .fillMaxHeight()
-                                    .background(LocalOverlayPalette.current.outline),
-                            )
-                            Column(Modifier.weight(1f).fillMaxHeight()) {
-                                MenuHeader(
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                                    .graphicsLayer {
+                                        translationX = -(1f - progress.value) * size.width * 0.10f
+                                        alpha = progress.value
+                                    },
+                            ) {
+                                NavRail(
+                                    page = page,
+                                    version = ui.versionName,
+                                    width = sidebarWidth,
+                                    query = query,
+                                    onQuery = { query = it },
+                                    onClearSearch = { query = "" },
+                                    onPage = {
+                                        query = ""
+                                        page = it
+                                    },
+                                )
+                                Box(
+                                    Modifier
+                                        .width(OverlayTokens.PANEL_BORDER_DP.dp)
+                                        .fillMaxHeight()
+                                        .background(LocalOverlayPalette.current.outline),
+                                )
+                                Column(Modifier.weight(1f).fillMaxHeight()) {
+                                    ContentHeader(
                                     title = if (query.isNotBlank()) "Pencarian" else page.title,
                                     subtitle = if (query.isNotBlank()) {
                                         "${filterEntries(query).size} hasil"
                                     } else {
                                         page.subtitle
                                     },
-                                    onClose = onClose,
-                                )
+                                    )
                                 if (page == MenuPage.PENGATURAN && query.isBlank()) {
                                     PanelSubTabs(
                                         options = listOf("Panel", "Pil"),
@@ -450,6 +430,7 @@ fun OverlayMenu(
                                         }
                                     }
                                 }
+                                }
                             }
                         }
                     }
@@ -491,7 +472,7 @@ fun OverlayMenu(
                             screenWidthDp = screenWidthDp,
                             screenHeightDp = screenHeightDp,
                             scale = contentScale,
-                            liquidGlass = ui.liquidGlassActive,
+                            liquidGlass = false,
                             progress = { modeMenuProgress.value },
                             onSelect = {
                                 onMode(it)
@@ -583,7 +564,7 @@ private fun NavRail(
             modifier = Modifier.padding(horizontal = 10.dp),
         )
         Text(
-            "NAVIGASI",
+            "BOT",
             color = palette.onSurface2,
             fontSize = 10.5.sp,
             fontWeight = FontWeight.Bold,
@@ -598,7 +579,18 @@ private fun NavRail(
                 .padding(horizontal = 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            MenuPage.entries.forEach { item ->
+            listOf(MenuPage.KONTROL, MenuPage.FITUR, MenuPage.RIWAYAT).forEach { item ->
+                NavItem(item, item == page) { onPage(item) }
+            }
+            Text(
+                "APLIKASI",
+                color = palette.onSurface2,
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+                modifier = Modifier.padding(start = 4.dp, top = 10.dp, bottom = 2.dp),
+            )
+            listOf(MenuPage.PENGATURAN, MenuPage.INFO).forEach { item ->
                 NavItem(item, item == page) { onPage(item) }
             }
         }
@@ -610,6 +602,65 @@ private fun NavRail(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
+    }
+}
+
+@Composable
+private fun MenuTopBar(version: String, onClose: () -> Unit, modifier: Modifier = Modifier) {
+    val palette = LocalOverlayPalette.current
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(palette.onSurface)
+                .padding(6.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_fishbot_symbol),
+                contentDescription = null,
+                tint = palette.surface,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text("FishBot", color = palette.onSurface, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold)
+        Text(" · Root", color = palette.onSurface2, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        Text("v$version", color = palette.onSurface2, fontSize = 11.sp, modifier = Modifier.padding(start = 8.dp))
+        Spacer(Modifier.weight(1f))
+        Box(
+            Modifier
+                .size(44.dp)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onClose,
+                )
+                .semantics { contentDescription = "Tutup overlay" },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_close),
+                contentDescription = null,
+                tint = palette.onSurface,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ContentHeader(title: String, subtitle: String) {
+    val palette = LocalOverlayPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 4.dp),
+    ) {
+        Text(title, color = palette.onSurface, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+        Text(subtitle, color = palette.onSurface2, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -939,68 +990,119 @@ private fun ControlPage(
     onBagDetect: () -> Unit,
 ) {
     val palette = LocalOverlayPalette.current
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        SettingRow(
-            label = "Bot",
-            detail = when {
-                ui.bagFull -> OverlayTokens.BAG_FULL_LABEL
-                ui.botRunning -> "Jalan"
-                else -> "Mati"
-            },
-            detailColor = if (ui.bagFull) OverlayTheme.DangerLight else null,
-        ) {
-            FishButton(
-                label = if (ui.botRunning) "Hentikan" else "Mulai",
-                variant = if (ui.botRunning) FishButtonVariant.DANGER else FishButtonVariant.PRIMARY,
-                icon = if (ui.botRunning) R.drawable.ic_stop else R.drawable.ic_play,
-                compact = true,
-                onClick = onToggleBot,
-            )
+    val card = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(card)
+                    .background(palette.surface2, card)
+                    .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, card)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Ringkasan sesi", color = palette.onSurface, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    StatusValue("Bot", if (ui.bagFull) "Tas penuh" else if (ui.botRunning) "Jalan" else "Mati", palette)
+                    StatusValue("Capture", if (ui.captureRunning) "Aktif" else "Mati", palette)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    StatValue("Ikan", ui.fishCount.toString(), palette)
+                    StatValue("Lemparan", ui.casts.toString(), palette)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    StatValue("Big bite", ui.bigBiteCount.toString(), palette)
+                    StatValue("Waktu", PillFormatting.formatTime(ui.elapsedMs / 1000L, PillTimerFormat.HOUR_MIN_SEC), palette)
+                }
+            }
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(card)
+                    .background(palette.surface2, card)
+                    .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, card)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Aksi", color = palette.onSurface, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold)
+                FishButton(
+                    label = if (ui.captureRunning) "Stop capture" else "Capture",
+                    variant = if (ui.captureRunning) FishButtonVariant.DANGER else FishButtonVariant.PRIMARY,
+                    icon = R.drawable.ic_capture,
+                    compact = false,
+                    onClick = onToggleCapture,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (ui.captureRunning) {
+                    FishButton(
+                        label = if (ui.botRunning) "Hentikan" else "Mulai",
+                        variant = if (ui.botRunning) FishButtonVariant.DANGER else FishButtonVariant.SECONDARY,
+                        icon = if (ui.botRunning) R.drawable.ic_stop else R.drawable.ic_play,
+                        compact = false,
+                        onClick = onToggleBot,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Text(
+                    ui.backend ?: "Backend belum aktif",
+                    color = palette.onSurface2,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-        SettingRow("Capture", if (ui.captureRunning) "Aktif" else "Mati") {
-            FishButton(
-                label = if (ui.captureRunning) "Stop" else "Mulai",
-                variant = if (ui.captureRunning) FishButtonVariant.DANGER else FishButtonVariant.SECONDARY,
-                icon = R.drawable.ic_capture,
-                compact = true,
-                onClick = onToggleCapture,
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            DetectionCard("Deteksi HUD", "Posisi tombol lempar", onHudDetect, Modifier.weight(1f))
+            DetectionCard("Deteksi tas", "Posisi tombol tas", onBagDetect, Modifier.weight(1f))
         }
-        SettingRow(
-            label = "HUD game",
-            detail = "Posisi tombol lempar",
-        ) {
-            FishButton(
-                label = "Deteksi",
-                variant = FishButtonVariant.INFO,
-                icon = R.drawable.ic_target,
-                compact = true,
-                onClick = onHudDetect,
-            )
-        }
-        SettingRow(
-            label = "HUD tas",
-            detail = "Posisi tombol tas",
-        ) {
-            FishButton(
-                label = "Deteksi",
-                variant = FishButtonVariant.INFO,
-                icon = R.drawable.ic_target,
-                compact = true,
-                onClick = onBagDetect,
-            )
-        }
-        SettingRow(
-            label = "Backend",
-            detail = ui.backend ?: "Belum aktif",
-        ) { Spacer(Modifier.width(1.dp)) }
-        if (ui.botRunning || ui.bagFull) {
-            Text(
-                "Statistik sesi: ${ui.fishCount} ikan",
-                color = palette.onSurface2,
-                fontSize = 11.sp,
-            )
-        }
+    }
+}
+
+@Composable
+private fun StatValue(label: String, value: String, palette: OverlayPalette) {
+    Column(Modifier.widthIn(min = 64.dp)) {
+        Text(value, color = palette.onSurface, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+        Text(label, color = palette.onSurface2, fontSize = 11.sp, maxLines = 1)
+    }
+}
+
+@Composable
+private fun StatusValue(label: String, value: String, palette: OverlayPalette) {
+    Column {
+        Text(label, color = palette.onSurface2, fontSize = 11.sp)
+        Text(value, color = palette.onSurface, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+    }
+}
+
+@Composable
+private fun DetectionCard(
+    label: String,
+    detail: String,
+    onClick: () -> Unit,
+    modifier: Modifier,
+) {
+    val palette = LocalOverlayPalette.current
+    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    Column(
+        modifier
+            .clip(shape)
+            .background(palette.surface2, shape)
+            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(label, color = palette.onSurface, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+        Text(detail, color = palette.onSurface2, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        FishButton(
+            label = "Deteksi",
+            variant = FishButtonVariant.INFO,
+            icon = R.drawable.ic_target,
+            compact = true,
+            onClick = onClick,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
@@ -1303,20 +1405,10 @@ private fun ModeDropdownMenu(
         desiredY.coerceIn(margin, (screenH - margin).coerceAtLeast(margin))
     }
     val value = progress()
-    val surface = if (liquidGlass) {
-        Modifier.fauxGlass(
-            shape = shape,
-            base = palette.surface2,
-            surfaceAlpha = 0.94f,
-            borderColor = palette.outline,
-            borderWidth = OverlayTokens.TILE_BORDER_DP.dp,
-        )
-    } else {
-        Modifier
-            .clip(shape)
-            .background(palette.surface2, shape)
-            .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
-    }
+    val surface = Modifier
+        .clip(shape)
+        .background(palette.surface2, shape)
+        .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
 
     Box(
         Modifier
@@ -1720,32 +1812,107 @@ private fun HistoryPage(
 ) {
     val palette = LocalOverlayPalette.current
     val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    val totalFish = entries.sumOf { it.fish }
+    val totalBigBite = entries.sumOf { it.bigBite }
+    val totalDuration = entries.sumOf { it.durationSec }
+    val averageFish = if (entries.isEmpty()) 0 else totalFish / entries.size
+    val chart = entries.asReversed().take(7).reversed()
+    val maxChart = chart.maxOfOrNull { it.fish }?.coerceAtLeast(1) ?: 1
     val card = Modifier
-        .fillMaxWidth()
         .clip(shape)
         .background(palette.surface2, shape)
         .border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape)
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
-            card.padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            HistoryMetricCard("Ikan", totalFish.toString(), Modifier.weight(1f))
+            HistoryMetricCard("Sesi", entries.size.toString(), Modifier.weight(1f))
+            HistoryMetricCard("Big bite", totalBigBite.toString(), Modifier.weight(1f))
+            HistoryMetricCard("Rata-rata", averageFish.toString(), Modifier.weight(1f))
+        }
+
+        Row(card.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Tangkapan per sesi", color = palette.onSurface, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier.fillMaxWidth().height(92.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    if (chart.isEmpty()) {
+                        Text("Belum ada data sesi", color = palette.onSurface2, fontSize = 11.sp)
+                    } else {
+                        chart.forEach { entry ->
+                            Column(
+                                Modifier.weight(1f).fillMaxHeight(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Bottom,
+                            ) {
+                                Text(entry.fish.toString(), color = palette.onSurface2, fontSize = 9.sp, maxLines = 1)
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth(0.72f)
+                                        .height((56f * entry.fish / maxChart).coerceAtLeast(6f).dp)
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(palette.onSurface),
+                                )
+                                Text(formatHistoryDate(entry.endedAt).substringBefore(','), color = palette.onSurface2, fontSize = 9.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text("${PillFormatting.formatTime(totalDuration, PillTimerFormat.WORDS)}", color = palette.onSurface, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                Text("total waktu", color = palette.onSurface2, fontSize = 10.sp)
+            }
+        }
+
+        BoxWithConstraints(card.fillMaxWidth().padding(12.dp)) {
+            val weeks = (maxWidth.value / 16f).toInt().coerceIn(4, 24)
+            val dayCount = weeks * 7
+            val ageDays = entries.groupingBy { entry ->
+                ((System.currentTimeMillis() - entry.endedAt) / 86_400_000L).toInt().coerceAtLeast(0)
+            }.eachCount()
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Aktivitas", color = palette.onSurface, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    repeat(dayCount) { index ->
+                        val age = dayCount - 1 - index
+                        val count = ageDays[age] ?: 0
+                        val level = count.coerceIn(0, 4)
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .aspectRatio(1f)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(
+                                    when (level) {
+                                        0 -> palette.surface
+                                        1 -> palette.outline.copy(alpha = 0.6f)
+                                        2 -> palette.onSurface2.copy(alpha = 0.45f)
+                                        3 -> palette.onSurface2.copy(alpha = 0.7f)
+                                        else -> palette.onSurface
+                                    },
+                                ),
+                        )
+                    }
+                }
+                Text("${entries.size} sesi tersimpan dalam ${weeks} minggu terakhir", color = palette.onSurface2, fontSize = 10.sp)
+            }
+        }
+
+        Row(
+            card.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(
-                    "Ringkasan",
-                    color = palette.onSurface,
-                    fontSize = OverlayTokens.SETTING_LABEL_SP.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                )
-                Text(
-                    if (entries.isEmpty()) {
-                        "Belum ada sesi"
-                    } else {
-                        "${entries.size} sesi, total ${entries.sumOf { it.fish }} ikan"
-                    },
-                    color = palette.onSurface2,
-                    fontSize = OverlayTokens.SETTING_DETAIL_SP.sp,
-                )
+                Text("Sesi", color = palette.onSurface, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                Text(if (entries.isEmpty()) "Belum ada sesi" else "${entries.size} sesi terakhir", color = palette.onSurface2, fontSize = 10.sp)
             }
             ClearHistoryButton(onClick = onClear)
         }
@@ -1758,22 +1925,15 @@ private fun HistoryPage(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
             )
         } else {
-            entries.forEach { entry ->
+            entries.take(8).forEach { entry ->
                 Row(
-                    card.padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
+                    card.fillMaxWidth().padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
+                        Text(formatHistoryDate(entry.endedAt), color = palette.onSurface, fontSize = OverlayTokens.SETTING_LABEL_SP.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
                         Text(
-                            formatHistoryDate(entry.endedAt),
-                            color = palette.onSurface,
-                            fontSize = OverlayTokens.SETTING_LABEL_SP.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            maxLines = 1,
-                        )
-                        Text(
-                            "${PillFormatting.formatTime(entry.durationSec, PillTimerFormat.WORDS)} · " +
-                                "${entry.casts} lempar · ${entry.bigBite} big bite",
+                            "${PillFormatting.formatTime(entry.durationSec, PillTimerFormat.WORDS)} · ${entry.casts} lempar · ${entry.bigBite} big bite",
                             color = palette.onSurface2,
                             fontSize = OverlayTokens.SETTING_DETAIL_SP.sp,
                             maxLines = 1,
@@ -1784,6 +1944,19 @@ private fun HistoryPage(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun HistoryMetricCard(label: String, value: String, modifier: Modifier) {
+    val palette = LocalOverlayPalette.current
+    val shape = RoundedCornerShape(OverlayTokens.TILE_RADIUS_DP.dp)
+    Column(
+        modifier.clip(shape).background(palette.surface2, shape).border(OverlayTokens.TILE_BORDER_DP.dp, palette.outline, shape).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(value, color = palette.onSurface, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+        Text(label, color = palette.onSurface2, fontSize = 10.sp, maxLines = 1)
     }
 }
 
@@ -1842,16 +2015,6 @@ private fun PanelSettings(
     val maxHeight = OverlayMetrics.panelHeightDp(screenHeightDp, Float.MAX_VALUE)
         .coerceAtLeast(OverlayTokens.PANEL_HEIGHT_MIN_DP.toFloat())
     SettingsCaption("TAMPILAN")
-    SettingRow(
-        label = "Liquid glass",
-        detail = ui.liquidGlassNote ?: "Efek kaca pada panel dan pil",
-    ) {
-        FishSwitch(
-            checked = ui.liquidGlassUserEnabled,
-            onCheckedChange = onLiquidGlass,
-            description = "Liquid glass",
-        )
-    }
     PanelSlider(
         label = "Skala UI",
         value = panel.uiScale.coerceIn(OverlayTokens.UI_SCALE_MIN, OverlayTokens.UI_SCALE_MAX),
@@ -1950,7 +2113,7 @@ private fun PanelSettings(
             compact = true,
             onClick = {
                 val next = panel.copy(
-                    color = PanelColor.HITAM,
+                    color = PanelColor.KREM,
                     transparency = OverlayTokens.PANEL_TRANSPARENCY_DEFAULT,
                     radiusDp = OverlayTokens.PANEL_RADIUS_DP,
                 ).let {

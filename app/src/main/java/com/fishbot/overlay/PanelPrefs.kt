@@ -27,7 +27,7 @@ data class PanelState(
     val transparency: Int = FishTokens.PANEL_TRANSPARENCY_DEFAULT,
     val radiusDp: Int = FishTokens.RADIUS_PANEL_DEFAULT,
     val uiScale: Int = OverlayTokens.UI_SCALE_DEFAULT,
-    val color: PanelColor = PanelColor.HITAM,
+    val color: PanelColor = PanelColor.KREM,
     val locked: Boolean = false,
 )
 
@@ -48,7 +48,7 @@ class PanelPrefs(private val context: Context) {
             uiScale = (p[PANEL_UI_SCALE] ?: OverlayTokens.UI_SCALE_DEFAULT)
                 .coerceIn(OverlayTokens.UI_SCALE_MIN, OverlayTokens.UI_SCALE_MAX),
             color = PanelColor.entries.firstOrNull { it.name == p[PANEL_COLOR] }
-                ?: PanelColor.HITAM,
+                ?: PanelColor.KREM,
             locked = p[PANEL_LOCKED] ?: false,
         )
     }

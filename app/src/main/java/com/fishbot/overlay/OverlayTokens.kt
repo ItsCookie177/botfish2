@@ -172,6 +172,7 @@ object OverlayTokens {
     const val DURATION_FAST_MS = 120
     const val DURATION_BASE_MS = 240
     const val DURATION_CLOSE_MS = 160
+    const val MENU_OPEN_DURATION_MS = 500
     const val MODE_MENU_WIDTH_DP = 200
     const val MODE_MENU_PADDING_DP = 6
     const val MODE_MENU_ITEM_MIN_DP = 44

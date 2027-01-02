@@ -876,13 +876,9 @@ class ToggleOverlayService : Service() {
         removeFade()
         editorClosing = false
         editorTransitionProgress = 0f
-        val blurSafe = OverlayBackdropPolicy.safeWithoutCapture(
-            BotSettings.running,
-            CaptureBus.running.value,
-        )
-        val blurAvailable = glassActive &&
-            OverlayBackdropPolicy.editorBlurActive(blurSupported(), blurSafe)
-        editorBlurActive.value = blurAvailable
+        // Overlay editor memakai surface solid; liquid glass tetap hanya untuk UI utama.
+        val blurAvailable = false
+        editorBlurActive.value = false
 
         // Sembunyikan penuh, bukan ditimpa, agar panel/pil asli tidak terlihat.
         menuView?.visibility = View.GONE
@@ -924,12 +920,7 @@ class ToggleOverlayService : Service() {
                 WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) setFitInsetsTypes(0)
-            if (Build.VERSION.SDK_INT >= OverlayTokens.BLUR_API) {
-                if (blurAvailable) {
-                    flags = flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-                }
-                setBlurBehindRadius(0)
-            }
+            if (Build.VERSION.SDK_INT >= OverlayTokens.BLUR_API) setBlurBehindRadius(0)
         }
         view.isFocusable = true
         view.isFocusableInTouchMode = true
@@ -1030,13 +1021,7 @@ class ToggleOverlayService : Service() {
 
     private fun updateEditorBlurAvailability(available: Boolean) {
         if (editorView == null) return
-        val active = glassActive && OverlayBackdropPolicy.editorBlurActive(
-            OverlayBackdropPolicy.blurAvailable(Build.VERSION.SDK_INT, available),
-            OverlayBackdropPolicy.safeWithoutCapture(
-                BotSettings.running,
-                CaptureBus.running.value,
-            ),
-        )
+        val active = false
         if (editorBlurActive.value == active) return
         editorBlurActive.value = active
         val view = editorView ?: return
@@ -1062,7 +1047,7 @@ class ToggleOverlayService : Service() {
         val view = menuView ?: return false
         val params = menuParams ?: return false
         if (Build.VERSION.SDK_INT < OverlayTokens.BLUR_API) return false
-        val available = glassActive && blurSupported()
+        val available = false
         val safe = OverlayBackdropPolicy.safeWithoutCapture(
             BotSettings.running,
             CaptureBus.running.value,
