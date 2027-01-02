@@ -14,6 +14,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +27,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -32,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModelProvider
 import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -182,6 +191,18 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabEnterTransition(): EnterTransition {
+    val from = FishTab.entries.indexOfFirst { it.route == initialState.destination.route }
+    val to = FishTab.entries.indexOfFirst { it.route == targetState.destination.route }
+    return slideInHorizontally(tween(260)) { width -> if (to >= from) width else -width }
+}
+
+private fun AnimatedContentTransitionScope<NavBackStackEntry>.tabExitTransition(): ExitTransition {
+    val from = FishTab.entries.indexOfFirst { it.route == initialState.destination.route }
+    val to = FishTab.entries.indexOfFirst { it.route == targetState.destination.route }
+    return slideOutHorizontally(tween(260)) { width -> if (to >= from) -width else width }
+}
+
 @Composable
 private fun ReleaseApp(
     vm: ReleaseViewModel,
@@ -204,6 +225,7 @@ private fun ReleaseApp(
         ?.firstOrNull { dest -> FishTab.entries.any { it.route == dest.route } }
         ?.route
     val showNav = route != null && route != "onboarding"
+    val tabIndex = FishTab.entries.indexOfFirst { it.route == selectedRoute }
 
     val navigateTab: (FishTab) -> Unit = { tab ->
         if (selectedRoute != tab.route) {
@@ -258,9 +280,35 @@ private fun ReleaseApp(
                             NavHost(
                                 navController = nav,
                                 startDestination = start,
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .pointerInput(tabIndex, showNav) {
+                                        if (!showNav || tabIndex < 0) return@pointerInput
+                                        var dragDistance = 0f
+                                        detectHorizontalDragGestures(
+                                            onHorizontalDrag = { change, amount ->
+                                                dragDistance += amount
+                                                change.consume()
+                                            },
+                                            onDragEnd = {
+                                                val threshold = 72.dp.toPx()
+                                                when {
+                                                    dragDistance <= -threshold && tabIndex < FishTab.entries.lastIndex ->
+                                                        navigateTab(FishTab.entries[tabIndex + 1])
+                                                    dragDistance >= threshold && tabIndex > 0 ->
+                                                        navigateTab(FishTab.entries[tabIndex - 1])
+                                                }
+                                                dragDistance = 0f
+                                            },
+                                            onDragCancel = { dragDistance = 0f },
+                                        )
+                                    },
                             ) {
-                                composable("onboarding") {
+                                composable(
+                                    route = "onboarding",
+                                    enterTransition = { androidx.compose.animation.slideInHorizontally { it } },
+                                    exitTransition = { androidx.compose.animation.slideOutHorizontally { -it } },
+                                ) {
                                     OnboardingScreen(
                                         vm = vm,
                                         onRequestOverlay = requestOverlay,
@@ -275,7 +323,11 @@ private fun ReleaseApp(
                                         },
                                     )
                                 }
-                                composable(FishTab.Home.route) {
+                                composable(
+                                    route = FishTab.Home.route,
+                                    enterTransition = { tabEnterTransition() },
+                                    exitTransition = { tabExitTransition() },
+                                ) {
                                     HomeScreen(
                                         vm = vm,
                                         onRequestStart = {
@@ -287,14 +339,26 @@ private fun ReleaseApp(
                                         },
                                     )
                                 }
-                                composable(FishTab.Statistik.route) {
+                                composable(
+                                    route = FishTab.Statistik.route,
+                                    enterTransition = { tabEnterTransition() },
+                                    exitTransition = { tabExitTransition() },
+                                ) {
                                     StatsScreen(vm)
                                 }
-                                composable(FishTab.Riwayat.route) {
+                                composable(
+                                    route = FishTab.Riwayat.route,
+                                    enterTransition = { tabEnterTransition() },
+                                    exitTransition = { tabExitTransition() },
+                                ) {
                                     LaunchedEffect(Unit) { vm.refreshSessions() }
                                     HistoryScreen(vm)
                                 }
-                                composable(FishTab.Tentang.route) {
+                                composable(
+                                    route = FishTab.Tentang.route,
+                                    enterTransition = { tabEnterTransition() },
+                                    exitTransition = { tabExitTransition() },
+                                ) {
                                     AboutScreen(vm)
                                 }
                             }

@@ -375,7 +375,7 @@ fun AppToggle(
         label = "toggle-track",
     )
     val knobOffset by animateDpAsState(
-        targetValue = if (checked) 18.dp else 0.dp,
+        targetValue = if (checked) 9.dp else (-9).dp,
         animationSpec = tween(220),
         label = "toggle-knob",
     )
@@ -401,33 +401,14 @@ fun AppToggle(
             Modifier
                 .width(44.dp)
                 .height(26.dp)
-                .glassSurface(
-                    shape = RoundedCornerShape(percent = 50),
-                    tint = track.copy(alpha = 0.82f),
-                    fallback = track,
-                    borderColor = FishColors.Line,
-                    borderWidth = 0.dp,
-                    blurDp = 4f,
-                    lensRefractionDp = 3f,
-                    lensAmountDp = 6f,
-                    highlightAlpha = 0.35f,
-                ),
+                .clip(RoundedCornerShape(percent = 50))
+                .background(track),
         )
         Box(
             Modifier
-                .offset(x = (-13).dp + knobOffset)
+                .offset(x = knobOffset)
                 .size(20.dp)
-                .glassSurface(
-                    shape = CircleShape,
-                    tint = knobColor.copy(alpha = 0.92f),
-                    fallback = knobColor,
-                    borderColor = FishColors.Line,
-                    borderWidth = 0.dp,
-                    blurDp = 3f,
-                    lensRefractionDp = 2f,
-                    lensAmountDp = 4f,
-                    highlightAlpha = 0.5f,
-                ),
+                .background(knobColor, CircleShape),
         )
     }
 }
