@@ -235,7 +235,9 @@ fun LiquidBottomTabs(
                     .padding(horizontal = 4f.dp)
                     .graphicsLayer(colorFilter = ColorFilter.tint(accentColor)),
                 verticalAlignment = Alignment.CenterVertically,
-                content = content
+                // Sumber track tetap direkam untuk combined backdrop, tetapi
+                // konten tab tidak digambar kedua kali agar tidak ada ghost icon.
+                content = {}
             )
         }
 
