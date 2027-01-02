@@ -33,7 +33,7 @@ object BigBiteTuning {
     const val RING_MIN_BLUE = 210
     const val RING_MIN_BLUE_RED = 30
     const val RING_MIN_GREEN_RED = 20
-    const val MIN_RING_EXTENT = 0.28f
+    const val MIN_RING_EXTENT = 0.08f
     const val MIN_RING_TEMPLATE_SCORE = 0.18f
     const val RING_OUTER_LUMA_MIN = 150f
     const val RING_FACE_MAX_LUMA = 125f
