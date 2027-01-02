@@ -26,6 +26,16 @@ const MAX_WIDTH_FRAC_OF_HEIGHT: f32 = 0.21;
 const MIN_ASPECT: f32 = 0.85;
 const MAX_ASPECT: f32 = 1.18;
 const MIN_EXTENT: f32 = 0.40;
+const RING_MIN_RED: i32 = 150;
+const RING_MIN_GREEN: i32 = 190;
+const RING_MIN_BLUE: i32 = 210;
+const RING_MIN_BLUE_RED: i32 = 30;
+const RING_MIN_GREEN_RED: i32 = 20;
+const MIN_RING_EXTENT: f32 = 0.28;
+const MIN_RING_TEMPLATE_SCORE: f32 = 0.18;
+const RING_OUTER_LUMA_MIN: f32 = 150.0;
+const RING_CONTRAST_MIN: f32 = 35.0;
+const RING_SAMPLE_COUNT: i32 = 12;
 const FISH_TEMPLATE_WIDTH_FRAC: f32 = 0.759;
 const FISH_TEMPLATE_HEIGHT_FRAC: f32 = 0.50;
 const TEMPLATE_SEARCH_FRAC: f32 = 0.10;
@@ -123,17 +133,23 @@ impl Scanner {
                 let min_sat = ((MIN_SATURATION * 100.0) as i32) * r;
                 let max_sat = ((MAX_SATURATION * 100.0) as i32) * r;
                 let q = (g - b) * HUE_Q_DEN;
-                let ok = r >= MIN_RED
+                let orange = r >= MIN_RED
                     && g >= b
                     && d > 0
                     && d * 100 >= min_sat
                     && d * 100 <= max_sat
                     && q >= MIN_HUE_Q_NUM * d
                     && q <= MAX_HUE_Q_NUM * d;
+                let pale_blue_ring = r >= RING_MIN_RED
+                    && g >= RING_MIN_GREEN
+                    && b >= RING_MIN_BLUE
+                    && b - r >= RING_MIN_BLUE_RED
+                    && g - r >= RING_MIN_GREEN_RED;
+                let ok = orange || pale_blue_ring;
                 let i = (gy * cols + gx) as usize;
                 self.mask[i] = ok as u8;
                 if ok {
-                    self.hue[i] = 60 * (g - b) / d;
+                    self.hue[i] = if orange { 0 } else { 100 };
                     count += 1;
                 }
             }
@@ -231,14 +247,21 @@ impl Scanner {
             }
             let bbox_area = (max_gx - min_gx + 1) * (max_gy - min_gy + 1);
             let extent = area as f32 / bbox_area as f32;
-            if extent < MIN_EXTENT {
+            let is_pale_blue_ring = self.hue_samples[hue_count / 2] >= 100;
+            if extent
+                < if is_pale_blue_ring {
+                    MIN_RING_EXTENT
+                } else {
+                    MIN_EXTENT
+                }
+            {
                 i += 1;
                 continue;
             }
 
             self.hue_samples[..hue_count].sort_unstable();
             let median_hue = self.hue_samples[hue_count / 2];
-            if median_hue > MAX_MEDIAN_HUE {
+            if median_hue > MAX_MEDIAN_HUE && !is_pale_blue_ring {
                 i += 1;
                 continue;
             }
@@ -269,7 +292,16 @@ impl Scanner {
                 width_px,
                 height_px,
             };
-            if template_score(&probe) < MIN_TEMPLATE_SCORE {
+            if is_pale_blue_ring && !has_blue_ring_face(&probe) {
+                i += 1;
+                continue;
+            }
+            let min_template_score = if is_pale_blue_ring {
+                MIN_RING_TEMPLATE_SCORE
+            } else {
+                MIN_TEMPLATE_SCORE
+            };
+            if template_score(&probe) < min_template_score {
                 i += 1;
                 continue;
             }
@@ -527,6 +559,43 @@ struct FishProbe<'a> {
     center_y: f32,
     width_px: i32,
     height_px: i32,
+}
+
+fn luma_at(probe: &FishProbe<'_>, x: i32, y: i32) -> f32 {
+    if x < 0 || y < 0 || x >= probe.frame_width || y >= probe.frame_height {
+        return 0.0;
+    }
+    let pos = (y * probe.row_stride + x * probe.pixel_stride) as usize;
+    let r = probe.bytes[pos] as f32;
+    let g = probe.bytes[pos + 1] as f32;
+    let b = probe.bytes[pos + 2] as f32;
+    0.299 * r + 0.587 * g + 0.114 * b
+}
+
+fn has_blue_ring_face(probe: &FishProbe<'_>) -> bool {
+    let outer_radius = probe.width_px as f32 * 0.45;
+    let face_radius = probe.width_px as f32 * 0.30;
+    let mut outer_bright = 0;
+    let mut contrast = 0.0;
+    for sample in 0..RING_SAMPLE_COUNT {
+        let angle = sample as f32 * (2.0 * std::f32::consts::PI / RING_SAMPLE_COUNT as f32);
+        let outer = luma_at(
+            probe,
+            (probe.center_x + angle.cos() * outer_radius) as i32,
+            (probe.center_y + angle.sin() * outer_radius) as i32,
+        );
+        let face = luma_at(
+            probe,
+            (probe.center_x + angle.cos() * face_radius) as i32,
+            (probe.center_y + angle.sin() * face_radius) as i32,
+        );
+        if outer >= RING_OUTER_LUMA_MIN {
+            outer_bright += 1;
+        }
+        contrast += outer - face;
+    }
+    outer_bright >= RING_SAMPLE_COUNT * 2 / 3
+        && contrast / RING_SAMPLE_COUNT as f32 >= RING_CONTRAST_MIN
 }
 
 fn template_score(probe: &FishProbe<'_>) -> f32 {

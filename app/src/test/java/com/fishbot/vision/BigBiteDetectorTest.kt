@@ -30,6 +30,17 @@ class BigBiteDetectorTest {
     }
 
     @Test
+    fun findsNewBlueCircularButtonInReferenceScreenshot() {
+        val (buffer, w, h) = load("BIGBITE_NEW_BLUE.argb.gz")
+        val found = detector.scan(buffer, 4, w * 4, w, h)
+        assertNotNull(found)
+        found!!
+        assertEquals(750f, found.centerX, 18f)
+        assertEquals(224f, found.centerY, 18f)
+        assertTrue(found.widthPx.toFloat() / h in 0.11f..0.21f)
+    }
+
+    @Test
     fun normalScreenshotHasNoBigBite() {
         val (buffer, w, h) = load("BIGBITE_NORMAL.argb.gz")
         assertNull(detector.scan(buffer, 4, w * 4, w, h))

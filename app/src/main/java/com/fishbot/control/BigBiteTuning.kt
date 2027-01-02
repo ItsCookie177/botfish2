@@ -27,6 +27,18 @@ object BigBiteTuning {
     const val MIN_ASPECT = 0.85f
     const val MAX_ASPECT = 1.18f
     const val MIN_EXTENT = 0.40f
+    // New button: pale blue ring around a dark-blue circular face.
+    const val RING_MIN_RED = 150
+    const val RING_MIN_GREEN = 190
+    const val RING_MIN_BLUE = 210
+    const val RING_MIN_BLUE_RED = 30
+    const val RING_MIN_GREEN_RED = 20
+    const val MIN_RING_EXTENT = 0.28f
+    const val MIN_RING_TEMPLATE_SCORE = 0.18f
+    const val RING_OUTER_LUMA_MIN = 150f
+    const val RING_FACE_MAX_LUMA = 125f
+    const val RING_CONTRAST_MIN = 35f
+    const val RING_SAMPLE_COUNT = 12
     // Content check: template ikon ikan di tengah tombol (rasio terhadap bbox
     // kandidat + NCC), supaya blob oranye non-tombol tidak ikut lolos.
     const val FISH_TEMPLATE_WIDTH_FRAC = 0.759f

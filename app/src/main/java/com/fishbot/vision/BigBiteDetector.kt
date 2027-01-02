@@ -3,6 +3,8 @@ package com.fishbot.vision
 import com.fishbot.control.BigBiteTuning
 import java.nio.ByteBuffer
 import java.util.Arrays
+import kotlin.math.cos
+import kotlin.math.sin
 
 data class BigBiteCandidate(
     val centerX: Float,
@@ -31,8 +33,8 @@ data class ExcludedBigBite(
 )
 
 /**
- * Finds the orange big-fish button directly from the RGBA_8888 image buffer.
- * One pass, 4x downscale, integer hue math, no Bitmap allocation.
+ * Finds the big-fish button directly from the RGBA_8888 image buffer. Supports
+ * the legacy orange fill and the newer pale-blue circular ring.
  */
 class BigBiteDetector {
     private var gw = 0
@@ -72,13 +74,18 @@ class BigBiteDetector {
                 val minSat = (BigBiteTuning.MIN_SATURATION * 100).toInt() * r
                 val maxSat = (BigBiteTuning.MAX_SATURATION * 100).toInt() * r
                 val q = (g - b) * BigBiteTuning.HUE_Q_DEN
-                val ok = r >= BigBiteTuning.MIN_RED && g >= b && d > 0 &&
+                val orange = r >= BigBiteTuning.MIN_RED && g >= b && d > 0 &&
                     d * 100 in minSat..maxSat &&
                     q in BigBiteTuning.MIN_HUE_Q_NUM * d..BigBiteTuning.MAX_HUE_Q_NUM * d
+                val paleBlueRing = r >= BigBiteTuning.RING_MIN_RED &&
+                    g >= BigBiteTuning.RING_MIN_GREEN && b >= BigBiteTuning.RING_MIN_BLUE &&
+                    b - r >= BigBiteTuning.RING_MIN_BLUE_RED &&
+                    g - r >= BigBiteTuning.RING_MIN_GREEN_RED
+                val ok = orange || paleBlueRing
                 val i = gy * cols + gx
                 mask[i] = ok
                 if (ok) {
-                    hue[i] = 60 * (g - b) / d
+                    hue[i] = if (orange) 0 else 100
                     count++
                 }
                 gx++
@@ -152,14 +159,15 @@ class BigBiteDetector {
             }
             val bboxArea = (maxGx - minGx + 1) * (maxGy - minGy + 1)
             val extent = area.toFloat() / bboxArea
-            if (extent < BigBiteTuning.MIN_EXTENT) {
+            Arrays.sort(hueSamples, 0, hueCount)
+            val isPaleBlueRing = hueSamples[hueCount / 2] >= 100
+            if (extent < if (isPaleBlueRing) BigBiteTuning.MIN_RING_EXTENT else BigBiteTuning.MIN_EXTENT) {
                 i++
                 continue
             }
 
-            Arrays.sort(hueSamples, 0, hueCount)
             val medianHue = hueSamples[hueCount / 2]
-            if (medianHue > BigBiteTuning.MAX_MEDIAN_HUE) {
+            if (!isPaleBlueRing && medianHue > BigBiteTuning.MAX_MEDIAN_HUE) {
                 i++
                 continue
             }
@@ -194,7 +202,24 @@ class BigBiteDetector {
                 widthPx = widthPx,
                 heightPx = heightPx,
             )
-            if (templateScore < BigBiteTuning.MIN_TEMPLATE_SCORE) {
+            if (isPaleBlueRing && !hasBlueRingFace(
+                    buffer,
+                    pixelStride,
+                    rowStride,
+                    centerX,
+                    centerY,
+                    widthPx,
+                )
+            ) {
+                i++
+                continue
+            }
+            val minTemplateScore = if (isPaleBlueRing) {
+                BigBiteTuning.MIN_RING_TEMPLATE_SCORE
+            } else {
+                BigBiteTuning.MIN_TEMPLATE_SCORE
+            }
+            if (templateScore < minTemplateScore) {
                 i++
                 continue
             }
@@ -226,6 +251,53 @@ class BigBiteDetector {
     }
 
     fun excludedSnapshot(): List<ExcludedBigBite> = excludedNow.toList()
+
+    private fun hasBlueRingFace(
+        buffer: ByteBuffer,
+        pixelStride: Int,
+        rowStride: Int,
+        centerX: Float,
+        centerY: Float,
+        diameterPx: Int,
+    ): Boolean {
+        val outerRadius = diameterPx * 0.45f
+        val faceRadius = diameterPx * 0.30f
+        var outerBright = 0
+        var contrast = 0f
+        var sample = 0
+        while (sample < BigBiteTuning.RING_SAMPLE_COUNT) {
+            val angle = sample * (2f * Math.PI.toFloat() / BigBiteTuning.RING_SAMPLE_COUNT)
+            val outer = lumaAt(
+                buffer,
+                pixelStride,
+                rowStride,
+                (centerX + cos(angle) * outerRadius).toInt(),
+                (centerY + sin(angle) * outerRadius).toInt(),
+            )
+            val face = lumaAt(
+                buffer,
+                pixelStride,
+                rowStride,
+                (centerX + cos(angle) * faceRadius).toInt(),
+                (centerY + sin(angle) * faceRadius).toInt(),
+            )
+            if (outer >= BigBiteTuning.RING_OUTER_LUMA_MIN) outerBright++
+            contrast += outer - face
+            sample++
+        }
+        return outerBright >= BigBiteTuning.RING_SAMPLE_COUNT * 2 / 3 &&
+            contrast / BigBiteTuning.RING_SAMPLE_COUNT >= BigBiteTuning.RING_CONTRAST_MIN
+    }
+
+    private fun lumaAt(buffer: ByteBuffer, pixelStride: Int, rowStride: Int, x: Int, y: Int): Float {
+        if (x < 0 || y < 0) return 0f
+        val p = y * rowStride + x * pixelStride
+        if (p < 0 || p + 2 >= buffer.limit()) return 0f
+        val r = buffer.get(p).toInt() and 0xFF
+        val g = buffer.get(p + 1).toInt() and 0xFF
+        val b = buffer.get(p + 2).toInt() and 0xFF
+        return 0.299f * r + 0.587f * g + 0.114f * b
+    }
 
     private fun enqueue(cell: Int, tail: Int): Int {
         if (closed[cell]) {
