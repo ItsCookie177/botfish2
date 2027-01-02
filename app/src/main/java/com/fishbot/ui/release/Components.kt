@@ -88,7 +88,6 @@ import com.fishbot.R
 import com.fishbot.ui.liquid.components.LiquidBottomTab
 import com.fishbot.ui.liquid.components.LiquidBottomTabs
 import com.fishbot.ui.liquid.components.LiquidButton
-import com.fishbot.ui.liquid.components.LiquidToggle
 import com.fishbot.design.FishTokens
 import com.kyant.backdrop.Backdrop
 import kotlin.math.abs
@@ -370,22 +369,6 @@ fun AppToggle(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val glass = LocalGlass.current
-    if (glass != null && glass.active) {
-        LiquidToggle(
-            selected = { checked },
-            onSelect = onCheckedChange,
-            backdrop = glass.backdrop,
-            modifier = modifier
-                .size(width = 52.dp, height = 48.dp)
-                .alpha(if (enabled) 1f else 0.5f),
-            trackWidth = 44.dp,
-            trackHeight = 26.dp,
-            thumbWidth = 20.dp,
-            thumbHeight = 20.dp,
-        )
-        return
-    }
     val track by animateColorAsState(
         targetValue = if (checked) FishColors.AccentDeep else FishColors.Track,
         animationSpec = tween(220),
