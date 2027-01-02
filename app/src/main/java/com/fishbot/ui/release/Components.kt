@@ -948,16 +948,14 @@ fun BottomNav(
                 Icon(
                     painter = painterResource(tab.icon),
                     contentDescription = null,
-                    tint = if (active && liquidEnabled) Color(0xFF0088FF)
-                    else if (active) FishColors.Text
-                    else FishColors.TextDim,
+                    // Aksen aktif datang dari refraksi thumb LiquidBottomTabs;
+                    // row utama tetap netral agar warna tidak bocor saat drag.
+                    tint = if (active) FishColors.Text else FishColors.TextDim,
                     modifier = Modifier.size(22.dp),
                 )
                 Text(
                     text = tab.label,
-                    color = if (active && liquidEnabled) Color(0xFF0088FF)
-                    else if (active) FishColors.Text
-                    else FishColors.TextDim,
+                    color = if (active) FishColors.Text else FishColors.TextDim,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.ExtraBold,
                     maxLines = 1,

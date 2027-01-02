@@ -222,12 +222,16 @@ fun FishSwitch(
                 .width(OverlayTokens.SWITCH_TRACK_WIDTH_DP.dp)
                 .height(OverlayTokens.SWITCH_TRACK_HEIGHT_DP.dp)
                 .clip(RoundedCornerShape(OverlayTokens.SWITCH_TRACK_HEIGHT_DP.dp / 2))
-                .background(
-                    lerp(
+                .fauxGlass(
+                    shape = RoundedCornerShape(OverlayTokens.SWITCH_TRACK_HEIGHT_DP.dp / 2),
+                    base = lerp(
                         OverlayTheme.controlSurface(palette, pressed && enabled),
                         FishTokens.Accent,
                         progress,
                     ),
+                    surfaceAlpha = 0.9f,
+                    borderColor = palette.outline,
+                    borderWidth = 1.dp,
                 ),
         )
         Box(
@@ -245,7 +249,13 @@ fun FishSwitch(
                 )
                 .size(OverlayTokens.SWITCH_KNOB_DP.dp)
                 .shadow(1.dp, CircleShape)
-                .background(lerp(Color.White, FishTokens.KnobOn, progress), CircleShape),
+                .fauxGlass(
+                    shape = CircleShape,
+                    base = lerp(Color.White, FishTokens.KnobOn, progress),
+                    surfaceAlpha = 0.98f,
+                    borderColor = palette.outline,
+                    borderWidth = 1.dp,
+                ),
         )
     }
 }
@@ -510,13 +520,18 @@ fun FishSlider(
         val trackRight = size.width - thumbPx / 2f
 
         drawRoundRect(
-            color = OverlayTheme.controlSurface(palette, pressed = true),
+            brush = FauxGlass.borderBrush(palette.outline),
             topLeft = Offset(trackLeft - borderPx, cy - trackPx / 2f - borderPx),
             size = Size(trackRight - trackLeft + borderPx * 2f, trackPx + borderPx * 2f),
             cornerRadius = trackRadius,
         )
         drawRoundRect(
-            color = OverlayTheme.controlSurface(palette),
+            brush = Brush.verticalGradient(
+                listOf(
+                    FauxGlass.topColor(OverlayTheme.controlSurface(palette), 0.92f),
+                    FauxGlass.bottomColor(OverlayTheme.controlSurface(palette), 0.92f),
+                ),
+            ),
             topLeft = Offset(trackLeft, cy - trackPx / 2f),
             size = Size(trackRight - trackLeft, trackPx),
             cornerRadius = trackRadius,
@@ -528,7 +543,11 @@ fun FishSlider(
             cornerRadius = trackRadius,
         )
         drawCircle(
-            color = FishTokens.Accent,
+            brush = Brush.radialGradient(
+                listOf(Color.White.copy(alpha = 0.98f), Color.White.copy(alpha = 0.78f)),
+                center = Offset(thumbCenter - thumbPx * 0.18f, cy - thumbPx * 0.18f),
+                radius = thumbPx * 0.72f,
+            ),
             radius = thumbPx / 2f,
             center = Offset(thumbCenter, cy),
         )
