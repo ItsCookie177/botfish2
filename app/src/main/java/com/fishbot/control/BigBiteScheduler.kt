@@ -43,10 +43,10 @@ class BigBiteScheduler {
         now: Long,
         candidate: BigBiteCandidate?,
         barDetected: Boolean,
-        waiting: Boolean,
+        scanWindow: Boolean,
     ): BigBiteAction {
         if (!active) {
-            if (candidate == null || !waiting) {
+            if (candidate == null || !scanWindow) {
                 detectStreak = 0
                 return BigBiteAction.NONE
             }

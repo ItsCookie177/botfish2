@@ -115,6 +115,8 @@ class CaptureService : Service(), CaptureEngine.Listener {
     private val bigBiteStopGate = BigBiteStopGate()
     private var bigBiteAlerted = false
     @Volatile private var bigBiteFramePresent = false
+    /** Scan window opened only after the Angkat/strike tap is sent. */
+    private var bigBitePostHookUntil = 0L
     private var lastBigBiteFramePoint: Pair<Float, Float>? = null
     private var lastBigBiteScreenPoint: Pair<Float, Float>? = null
     private val castPlanner = CastPlanner()
@@ -401,6 +403,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
             clearTapTracking()
             bagChecks.reset()
             bigBiteScheduler.reset()
+            bigBitePostHookUntil = 0L
             bigBiteAlerted = false
             setBigBiteTapping(false)
             hudBaseline = null
@@ -414,6 +417,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
             clearTapTracking()
             bagChecks.reset()
             bigBiteScheduler.reset()
+            bigBitePostHookUntil = 0L
             bigBiteStopGate.reset()
             bigBiteAlerted = false
             BotSettings.bigBiteStop = false
@@ -556,22 +560,36 @@ class CaptureService : Service(), CaptureEngine.Listener {
         var bigBiteEnabled = running && !bagStopped && !profileVisible &&
             features.boss && features.minigame && features.mode.reel
         var bigBiteStopped = false
+        if (bigBitePostHookUntil != 0L && now >= bigBitePostHookUntil) {
+            bigBitePostHookUntil = 0L
+            if (!bigBiteScheduler.active) bigBiteScheduler.reset()
+            Log.d(TAG, "big_bite_scan selesai: tidak ada ikon setelah Angkat")
+        }
+        // Bar valid berarti ini minigame biasa. Tutup window scan sebelum
+        // scheduler melihat kandidat agar deteksi lama tidak ikut diproses.
+        if (bigBitePostHookUntil > now && barValid && !bigBiteScheduler.active) {
+            bigBitePostHookUntil = 0L
+            bigBiteScheduler.reset()
+            Log.d(TAG, "big_bite_scan selesai: bar minigame biasa terdeteksi")
+        }
         if (!bigBiteEnabled) {
             if (bigBiteScheduler.active) bigBiteScheduler.reset()
+            bigBitePostHookUntil = 0L
             bigBiteFramePresent = false
             setBigBiteTapping(false)
         } else if (BigBiteTuning.BIG_BITE_ACTION == BigBiteResponse.STOP_AND_ALERT) {
-            if (!bigBiteStopGate.handled && bigBite != null && state == GameState.WAITING) {
+            if (!bigBiteStopGate.handled && bigBite != null && bigBitePostHookUntil > now) {
                 alertBigBiteOnce(features)
                 stopForBigBite(now, nowRealtime)
                 bigBiteStopped = true
             }
         } else {
+            val postHookScan = bigBitePostHookUntil > now
             val action = bigBiteScheduler.onFrame(
                 now,
                 bigBite,
-                bar != null,
-                state == GameState.WAITING,
+                barValid,
+                postHookScan,
             )
             when (action) {
                 BigBiteAction.PREPARE -> {
@@ -611,6 +629,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
                     if (bigBiteScheduler.attempts > 0) {
                         logBigBiteResult("success", now)
                         Session.bigBiteCaught()
+                        bigBitePostHookUntil = 0L
                         stopForBigBite(now, nowRealtime)
                         bigBiteStopped = true
                     } else {
@@ -621,6 +640,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
                     logBigBiteResult("failed", now)
                     // Getar tetap dipastikan sekali walau rantai gagal sebelum PREPARE.
                     alertBigBiteOnce(features)
+                    bigBitePostHookUntil = 0L
                     stopForBigBite(now, nowRealtime)
                     bigBiteStopped = true
                 }
@@ -632,9 +652,9 @@ class CaptureService : Service(), CaptureEngine.Listener {
             bigBiteEnabled = false
         }
         val bigBiteScanWanted = bigBiteEnabled &&
-            (state == GameState.WAITING || bigBiteScheduler.active)
+            (bigBitePostHookUntil > now || bigBiteScheduler.active)
         if (BuildConfig.DEBUG && (bigBiteScanWanted || bigBiteScheduler.active ||
-                bigBite != null || state == GameState.WAITING)
+                bigBite != null || bigBitePostHookUntil > now)
         ) {
             logBigBiteFrame(state, bigBite, bigBiteScanWanted, features)
         }
@@ -843,6 +863,18 @@ class CaptureService : Service(), CaptureEngine.Listener {
                     // Tap Strike/Angkat (atau kilat gigitan saat WAITING)
                     // langsung mengunci MINIGAME latched tanpa fase tunggu.
                     if (state == GameState.STRIKE || (state == GameState.WAITING && bite)) {
+                        if (state == GameState.STRIKE) {
+                            // BIG BITE muncul sesudah Angkat. Arm scan mulai
+                            // dari frame berikutnya; bite biasa akan membuka bar
+                            // lebih dulu dan menutup window ini.
+                            bigBitePostHookUntil = now + BIG_BITE_POST_HOOK_SCAN_MS
+                            bigBiteScheduler.reset()
+                            Log.d(
+                                TAG,
+                                "big_bite_scan mulai setelah Angkat " +
+                                    "budget=${BIG_BITE_POST_HOOK_SCAN_MS}ms",
+                            )
+                        }
                         fsm.onHookTap(now, "auto_tap_${state?.name?.lowercase(Locale.US) ?: "?"}")
                             ?.let { Log.i(TAG, it.toLogLine()) }
                     }
@@ -1732,6 +1764,7 @@ class CaptureService : Service(), CaptureEngine.Listener {
         private const val CAST_NO_BAR_TIMEOUT_MS = 2_500L
         private const val CANCEL_NO_BAR_MS = 250L
         private const val CAST_RESTART_COOLDOWN_MS = 2_000L
+        private const val BIG_BITE_POST_HOOK_SCAN_MS = BigBiteTuning.TOTAL_BUDGET_MS
 
         private const val ACTION_STOP = "com.fishbot.capture.STOP"
         private const val EXTRA_RESULT_CODE = "result_code"
