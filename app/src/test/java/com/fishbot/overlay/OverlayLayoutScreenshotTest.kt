@@ -107,7 +107,7 @@ class OverlayLayoutScreenshotTest {
         val labelWidthDp = OverlayMetrics.navLabelWidthDp()
         // "Pengaturan" 10 karakter, Nunito ExtraBold ~0.62 em rata-rata (konservatif).
         val longestLabelDp = 10 * OverlayTokens.NAV_LABEL_SP * 0.62f
-        assertTrue("rel harus 132 dp", OverlayTokens.NAV_WIDTH_DP == 132)
+        assertTrue("rel harus 148 dp", OverlayTokens.NAV_WIDTH_DP == 148)
         assertTrue("lebar label $labelWidthDp dp < $longestLabelDp dp", labelWidthDp >= longestLabelDp)
         assertTrue(
             "font scale 1.15 masih muat",
