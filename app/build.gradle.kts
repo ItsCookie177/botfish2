@@ -16,8 +16,8 @@ android {
         applicationId = "com.fishbot"
         minSdk = 29
         targetSdk = 34
-        versionCode = 39
-        versionName = "1.18.6"
+        versionCode = 40
+        versionName = "1.19.0"
     }
 
     signingConfigs {
@@ -104,6 +104,11 @@ dependencies {
     implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")
 
     implementation("androidx.navigation:navigation-compose:2.10.2")
+
+    // Pairing + koneksi ADB lokal (dual license GPL-3.0-or-later OR Apache-2.0).
+    implementation("com.github.MuntashirAkon:libadb-android:3.1.1")
+    // Pembuat X509Certificate untuk kunci ADB (GPL-2.0 with classpath exception).
+    implementation("com.github.MuntashirAkon:sun-security-android:1.1")
 
     testImplementation("junit:junit:4.13.2")
 }

@@ -9,6 +9,11 @@ import android.provider.Settings
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.fishbot.adb.AdbEnvironment
+import com.fishbot.adb.AdbKeyStore
+import com.fishbot.adb.AdbPrefs
+import com.fishbot.adb.AdbReconnectService
+import com.fishbot.adb.AdbSetupManager
 import com.fishbot.capture.CaptureBus
 import com.fishbot.capture.CaptureService
 import com.fishbot.control.AutoFeatures
@@ -45,10 +50,11 @@ data class BackendUi(
     val shizukuAlive: Boolean = false,
     val shizukuAvailable: Boolean = false,
     val rootAvailable: Boolean = false,
+    val adbAvailable: Boolean = false,
     val activeName: String? = null,
     val message: String = "Belum tersambung",
 ) {
-    val anyAvailable: Boolean get() = shizukuAvailable || rootAvailable
+    val anyAvailable: Boolean get() = shizukuAvailable || rootAvailable || adbAvailable
 
     /** Nama metode tap aktif tanpa detail uid/path. */
     val tapLabel: String
@@ -56,6 +62,7 @@ data class BackendUi(
             activeName == null -> "Belum ada"
             activeName.startsWith("Root", ignoreCase = true) -> "Root"
             activeName.startsWith("Shizuku", ignoreCase = true) -> "Shizuku"
+            activeName.startsWith("ADB", ignoreCase = true) -> "ADB FishBot"
             else -> activeName.substringBefore(" (")
         }
 
@@ -64,9 +71,20 @@ data class BackendUi(
         get() = when {
             activeName == null -> false
             activeName.startsWith("Root", ignoreCase = true) -> rootAvailable
-            else -> shizukuAvailable
+            activeName.startsWith("Shizuku", ignoreCase = true) -> shizukuAvailable
+            activeName.startsWith("ADB", ignoreCase = true) -> adbAvailable
+            else -> false
         }
 }
+
+data class AdbUi(
+    val paired: Boolean = false,
+    val tcpMode: Boolean = false,
+    val experimentalNoWifi: Boolean = false,
+    val autoStart: Boolean = false,
+)
+
+private const val ADB_RECONNECT_RETRY_MS = 30_000L
 
 data class HomeData(
     val overlayShown: Boolean,
@@ -97,7 +115,9 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
     private val _loaded = MutableStateFlow(false)
     private val _loadError = MutableStateFlow<String?>(null)
     private val _onboarded = MutableStateFlow<Boolean?>(null)
+    private val _onboardingStartAtTap = MutableStateFlow(false)
     val onboarded: StateFlow<Boolean?> = _onboarded.asStateFlow()
+    val onboardingStartAtTap: StateFlow<Boolean> = _onboardingStartAtTap.asStateFlow()
     val loaded: StateFlow<Boolean> = _loaded.asStateFlow()
     val loadError: StateFlow<String?> = _loadError.asStateFlow()
 
@@ -108,6 +128,9 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
     private val _overlayShown = MutableStateFlow(false)
     private val _gameState = MutableStateFlow<GameState?>(null)
     private val _backend = MutableStateFlow(BackendUi())
+    private val _backendBusy = MutableStateFlow(false)
+    private val _adbUi = MutableStateFlow(AdbUi())
+    private val _notificationGranted = MutableStateFlow(true)
     private val _toast = MutableStateFlow<String?>(null)
 
     val overlayPermission: StateFlow<Boolean> = _overlayPermission.asStateFlow()
@@ -117,6 +140,10 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
     val overlayShown: StateFlow<Boolean> = _overlayShown.asStateFlow()
     val gameState: StateFlow<GameState?> = _gameState.asStateFlow()
     val backend: StateFlow<BackendUi> = _backend.asStateFlow()
+    val backendBusy: StateFlow<Boolean> = _backendBusy.asStateFlow()
+    val adbUi: StateFlow<AdbUi> = _adbUi.asStateFlow()
+    val adbState: StateFlow<AdbSetupManager.State> = AdbSetupManager.state
+    val notificationGranted: StateFlow<Boolean> = _notificationGranted.asStateFlow()
     val toast: StateFlow<String?> = _toast.asStateFlow()
 
     val sessions: StateFlow<List<SessionRecord>> = SessionRecorder.sessions
@@ -127,6 +154,8 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
     val homeState: StateFlow<UiState<HomeData>> = _homeState.asStateFlow()
 
     private var lastRunning = false
+    @Volatile
+    private var lastAdbReconnectAttemptAt = 0L
 
     init {
         refreshPermissions()
@@ -143,15 +172,26 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
                 _loaded.value = true
             }
         }
+        // Jangan auto-prompt root saat start; root hanya dicoba manual atau
+        // bila sudah terbukti granted lewat cached shell.
         viewModelScope.launch { refreshBackendAsync() }
+        viewModelScope.launch { refreshAdbUiAsync() }
         viewModelScope.launch {
-            if (BackendManager.current() == null) {
-                val preference = runCatching { BackendPrefs(getApplication()).load() }
-                    .getOrDefault(BackendPreference.AUTO)
-                val status = withContext(Dispatchers.IO) {
-                    BackendManager.connect(getApplication(), preference)
+            AdbSetupManager.state.collect { state ->
+                if (state.phase == AdbSetupManager.Phase.CONNECTED) {
+                    if (state.selectAdb) {
+                        val status = withContext(Dispatchers.IO) {
+                            BackendManager.connect(getApplication(), BackendPreference.ADB)
+                        }
+                        publishBackend(status)
+                        if (status.activeName != null) {
+                            runCatching {
+                                BackendPrefs(getApplication()).save(BackendPreference.ADB)
+                            }
+                        }
+                    }
+                    refreshAdbUiAsync()
                 }
-                publishBackend(status)
             }
         }
         viewModelScope.launch { trackRuntime() }
@@ -182,6 +222,7 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
     fun refreshPermissions() {
         val context = getApplication<Application>()
         _overlayPermission.value = Settings.canDrawOverlays(context)
+        _notificationGranted.value = AdbEnvironment.hasNotificationPermission(context)
     }
 
     fun onCaptureGranted() {
@@ -189,8 +230,16 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun completeOnboarding() {
+        _onboardingStartAtTap.value = false
         _onboarded.value = true
         viewModelScope.launch { runCatching { prefs.setOnboardingDone(true) } }
+    }
+
+    /** Buka lagi layar setup akses tanpa menghapus pairing/backend yang ada. */
+    fun reopenOnboarding(atTap: Boolean = true) {
+        _onboardingStartAtTap.value = atTap
+        _onboarded.value = false
+        viewModelScope.launch { runCatching { prefs.setOnboardingDone(false) } }
     }
 
     fun refreshBackend(onDone: ((BackendUi) -> Unit)? = null) {
@@ -200,12 +249,98 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun connectBackend(preference: BackendPreference) {
+    fun connectBackend(preference: BackendPreference, onDone: ((BackendUi) -> Unit)? = null) {
         viewModelScope.launch {
+            _backendBusy.value = true
+            val app = getApplication<Application>()
             val status = withContext(Dispatchers.IO) {
-                BackendManager.connect(getApplication(), preference)
+                BackendManager.connect(app, preference)
             }
             publishBackend(status)
+            if (status.activeName != null) {
+                runCatching { BackendPrefs(app).save(preference) }
+            }
+            if (preference == BackendPreference.ADB) refreshAdbUiAsync()
+            _backendBusy.value = false
+            onDone?.invoke(_backend.value)
+        }
+    }
+
+    /** Auto-check akses tap tanpa memunculkan prompt root. */
+    fun autoCheckTapAccess(onDone: ((BackendUi) -> Unit)? = null) {
+        viewModelScope.launch {
+            _backendBusy.value = true
+            val app = getApplication<Application>()
+            val status = withContext(Dispatchers.IO) {
+                BackendManager.connect(app, BackendPreference.AUTO)
+            }
+            publishBackend(status)
+            _backendBusy.value = false
+            onDone?.invoke(_backend.value)
+        }
+    }
+
+    fun startAdbPairing() {
+        AdbSetupManager.startPairing(getApplication())
+    }
+
+    fun cancelAdbPairing() {
+        AdbSetupManager.cancelPairing(getApplication())
+        viewModelScope.launch { refreshAdbUiAsync() }
+    }
+
+    fun dismissAdbError() {
+        AdbSetupManager.dismissError()
+    }
+
+    fun reconnectAdb() {
+        AdbReconnectService.start(getApplication())
+        showToast("Menyambungkan ulang ADB\u2026")
+    }
+
+    fun setAdbTcpMode(enabled: Boolean) {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val result = AdbSetupManager.setTcpMode(app, enabled)
+            refreshAdbUiAsync()
+            if (result.isSuccess) {
+                showToast(if (enabled) "Mode TCP aktif" else "Mode TCP nonaktif")
+                refreshBackend()
+            } else {
+                showToast(result.exceptionOrNull()?.message ?: "Gagal mengubah Mode TCP")
+            }
+        }
+    }
+
+    fun setAdbExperimentalNoWifi(enabled: Boolean) {
+        AdbSetupManager.setExperimentalNoWifi(getApplication(), enabled)
+        viewModelScope.launch {
+            refreshAdbUiAsync()
+            showToast(
+                if (enabled) {
+                    "Eksperimen tanpa Wi-Fi aktif"
+                } else {
+                    "Eksperimen tanpa Wi-Fi nonaktif"
+                },
+            )
+        }
+    }
+
+    fun resetTapMethod() {
+        viewModelScope.launch {
+            val app = getApplication<Application>()
+            val status = withContext(Dispatchers.IO) {
+                AdbSetupManager.reset(app)
+                BackendManager.disconnect()
+                runCatching { BackendPrefs(app).save(BackendPreference.AUTO) }
+                BackendManager.refreshBaseStatus()
+            }
+            publishBackend(status)
+            refreshAdbUiAsync()
+            refreshPermissions()
+            _onboardingStartAtTap.value = true
+            _onboarded.value = false
+            runCatching { prefs.setOnboardingDone(false) }
         }
     }
 
@@ -326,18 +461,64 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun refreshBackendAsync(): BackendUi {
+        val app = getApplication<Application>()
         val status = withContext(Dispatchers.IO) {
-            if (BackendManager.current() == null) {
-                BackendManager.connect(
-                    getApplication(),
-                    BackendPrefs(getApplication()).load(),
+            val preference = BackendPrefs(app).load()
+            val current = BackendManager.current()
+            val result = if (current == null) {
+                val safePreference = com.fishbot.input.BackendPolicy.quietStartPreference(
+                    preference,
                 )
+                BackendManager.connect(app, safePreference)
+            } else if (!current.isAlive()) {
+                if (preference == BackendPreference.ROOT) {
+                    BackendManager.refreshBaseStatus()
+                } else {
+                    BackendManager.connect(app, preference)
+                }
             } else {
                 BackendManager.refreshBaseStatus()
             }
+            maybeAutoReconnectAdb(app, preference)
+            result
         }
         publishBackend(status)
         return _backend.value
+    }
+
+    /** Hidupkan lagi helper ADB bila metode tap ADB mati dan pengaturan sudah ada. */
+    private fun maybeAutoReconnectAdb(app: Application, preference: BackendPreference) {
+        if (preference != BackendPreference.ADB && preference != BackendPreference.AUTO) return
+        if (BackendManager.current()?.isAlive() == true) return
+        val phase = AdbSetupManager.state.value.phase
+        if (phase != AdbSetupManager.Phase.IDLE &&
+            phase != AdbSetupManager.Phase.CONNECTED
+        ) {
+            return
+        }
+        val adbPrefs = AdbPrefs(app)
+        if (!adbPrefs.autoStart || adbPrefs.endpoint() == null) return
+        if (!AdbKeyStore(app).exists()) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastAdbReconnectAttemptAt < ADB_RECONNECT_RETRY_MS) return
+        lastAdbReconnectAttemptAt = now
+        AdbReconnectService.start(app)
+    }
+
+    private suspend fun refreshAdbUiAsync() {
+        val app = getApplication<Application>()
+        val prefs = AdbPrefs(app)
+        val paired = withContext(Dispatchers.IO) { AdbKeyStore(app).exists() }
+        _adbUi.value = AdbUi(
+            paired = paired,
+            tcpMode = prefs.tcpMode,
+            experimentalNoWifi = prefs.experimentalNoWifi,
+            autoStart = prefs.autoStart,
+        )
+    }
+
+    fun refreshAdbUi() {
+        viewModelScope.launch { refreshAdbUiAsync() }
     }
 
     private fun publishBackend(status: BackendStatus) {
@@ -345,6 +526,7 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
             shizukuAlive = status.shizukuAlive,
             shizukuAvailable = status.shizukuAlive && status.shizukuPermission,
             rootAvailable = status.rootGranted == true,
+            adbAvailable = status.adbAvailable,
             activeName = BackendManager.current()?.name ?: status.activeName,
             message = status.message,
         )

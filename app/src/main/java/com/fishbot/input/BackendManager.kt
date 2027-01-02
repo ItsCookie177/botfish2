@@ -2,11 +2,12 @@ package com.fishbot.input
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Process
 import android.util.Log
 import com.topjohnwu.superuser.Shell
 import rikka.shizuku.Shizuku
 
-enum class BackendPreference { AUTO, SHIZUKU, ROOT }
+enum class BackendPreference { AUTO, SHIZUKU, ROOT, ADB }
 
 data class BackendStatus(
     val shizukuAlive: Boolean = false,
@@ -14,6 +15,7 @@ data class BackendStatus(
     val shizukuUid: Int? = null,
     val shizukuPermission: Boolean = false,
     val rootGranted: Boolean? = null,
+    val adbAvailable: Boolean = false,
     val activeName: String? = null,
     val message: String = "Belum tersambung",
 )
@@ -21,6 +23,9 @@ data class BackendStatus(
 object BackendManager {
 
     private const val TAG = "FishBot"
+
+    @Volatile
+    private var appContext: Context? = null
 
     @Volatile
     private var backend: InputBackend? = null
@@ -44,7 +49,26 @@ object BackendManager {
         } else {
             false
         }
-        val root = runCatching { Shell.isAppGrantedRoot() }.getOrNull()
+
+        // Cek root senyap: jangan panggil Shell.getShell() di sini karena bisa
+        // memunculkan prompt superuser saat auto-check.
+        val cachedRoot = runCatching { Shell.getCachedShell()?.isRoot == true }
+            .getOrDefault(false)
+        val root: Boolean? = when {
+            Process.myUid() == 0 -> true
+            cachedRoot -> true
+            else -> runCatching { Shell.isAppGrantedRoot() }.getOrNull()
+        }
+
+        val currentBackend = backend
+        val adb = when {
+            currentBackend != null && currentBackend.name.startsWith("ADB", ignoreCase = true) ->
+                currentBackend.isAlive()
+            appContext != null -> runCatching {
+                AdbBackend.isStoredEndpointAlive(appContext!!)
+            }.getOrDefault(false)
+            else -> status.adbAvailable
+        }
 
         status = status.copy(
             shizukuAlive = alive,
@@ -52,13 +76,15 @@ object BackendManager {
             shizukuUid = uid,
             shizukuPermission = permission,
             rootGranted = root,
+            adbAvailable = adb,
         )
         return status
     }
 
     @Synchronized
     fun connect(context: Context, preference: BackendPreference): BackendStatus {
-        val appContext = context.applicationContext
+        val app = context.applicationContext
+        appContext = app
         closeCurrent()
 
         val base = refreshBaseStatus()
@@ -70,7 +96,12 @@ object BackendManager {
             return try {
                 val instance = ShizukuBackend.create()
                 backend = instance
-                status = status.copy(activeName = instance.name, message = "Siap: ${instance.name}")
+                status = status.copy(
+                    activeName = instance.name,
+                    message = "Siap: ${instance.name}",
+                    shizukuAlive = true,
+                    shizukuPermission = true,
+                )
                 true
             } catch (t: Throwable) {
                 lastError = "Shizuku: ${t.message}"
@@ -81,13 +112,34 @@ object BackendManager {
 
         fun connectRoot(): Boolean {
             return try {
-                val instance = RootBackend.create(appContext)
+                val instance = RootBackend.create(app)
                 backend = instance
-                status = status.copy(activeName = instance.name, message = "Siap: ${instance.name}")
+                status = status.copy(
+                    activeName = instance.name,
+                    message = "Siap: ${instance.name}",
+                    rootGranted = true,
+                )
                 true
             } catch (t: Throwable) {
                 lastError = "Root: ${t.message}"
                 Log.e(TAG, "gagal init root", t)
+                false
+            }
+        }
+
+        fun connectAdb(): Boolean {
+            return try {
+                val instance = AdbBackend.create(app)
+                backend = instance
+                status = status.copy(
+                    activeName = instance.name,
+                    message = "Siap: ${instance.name}",
+                    adbAvailable = true,
+                )
+                true
+            } catch (t: Throwable) {
+                lastError = "ADB: ${t.message}"
+                Log.e(TAG, "gagal init ADB", t)
                 false
             }
         }
@@ -107,14 +159,39 @@ object BackendManager {
 
             BackendPreference.ROOT -> connectRoot()
 
-            BackendPreference.AUTO -> {
-                if (shizukuReady) {
-                    if (!connectShizuku()) connectRoot()
+            BackendPreference.ADB -> {
+                if (!base.adbAvailable) {
+                    lastError = "Helper ADB belum aktif. Sambungkan ulang ADB di menu Tentang."
                 } else {
-                    if (!connectRoot()) {
-                        lastError =
-                            "Tidak ada backend. Aktifkan Shizuku + izin, atau beri izin root."
+                    connectAdb()
+                }
+            }
+
+            BackendPreference.AUTO -> {
+                var connected = false
+                val order = BackendPolicy.autoOrder(
+                    shizukuReady = shizukuReady,
+                    rootGranted = base.rootGranted == true,
+                    adbReady = base.adbAvailable,
+                )
+                for (kind in order) {
+                    val ok = when (kind) {
+                        BackendKind.SHIZUKU -> connectShizuku()
+                        BackendKind.ROOT -> connectRoot()
+                        BackendKind.ADB -> connectAdb()
                     }
+                    if (ok) {
+                        connected = true
+                        break
+                    }
+                }
+                if (!connected) {
+                    lastError = BackendPolicy.fallbackMessage(
+                        shizukuReady = shizukuReady,
+                        rootGranted = base.rootGranted == true,
+                        adbReady = base.adbAvailable,
+                        lastError = lastError,
+                    )
                 }
             }
         }

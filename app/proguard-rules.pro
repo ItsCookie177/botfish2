@@ -7,6 +7,15 @@
 -keep class org.lsposed.hiddenapibypass.** { *; }
 -dontwarn org.lsposed.hiddenapibypass.**
 
+# Helper ADB dijalankan lewat app_process dengan nama class dari shell.
+-keep class com.fishbot.adb.** { *; }
+-dontwarn io.github.muntashirakon.adb.**
+-dontwarn org.bouncycastle.**
+-dontwarn android.sun.security.**
+-keep class io.github.muntashirakon.adb.** { *; }
+-keep class org.bouncycastle.** { *; }
+-keep class android.sun.security.** { *; }
+
 # JNI bridges: nama kelas + method native harus sama dengan symbol di
 # libframevisionjni.so (FrameVisionNative, BigBiteNative, BarDetectNative).
 -keep class com.fishbot.vision.FrameVisionNative { *; }

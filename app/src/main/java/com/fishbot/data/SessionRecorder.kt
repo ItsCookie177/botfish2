@@ -43,7 +43,7 @@ object SessionRecorder {
     private const val TAG = "FishBot"
     private const val CHANNEL_ID = "fishbot_session"
     private const val NOTIFICATION_ID = 7
-    const val CAUSE_DISCONNECT = "Koneksi Shizuku terputus"
+    const val CAUSE_DISCONNECT = "Koneksi metode tap terputus"
     private const val PAUSE_ERROR_TEXT = "Bot dijeda \u00B7 Terputus"
     private const val TAP_ALIVE_FAILURE_LIMIT = 3
 
@@ -128,7 +128,7 @@ object SessionRecorder {
             _paused.value = false
             _live.value = null
             val status = if (session.pausedByDisconnect) SessionStatus.ERROR else SessionStatus.DIHENTIKAN
-            val cause = if (session.pausedByDisconnect) CAUSE_DISCONNECT else null
+            val cause = if (session.pausedByDisconnect) disconnectCause() else null
             buildRecord(session, System.currentTimeMillis(), status, cause)
         }
         cancelPauseNotification()
@@ -179,7 +179,7 @@ object SessionRecorder {
                     active = null
                     _paused.value = false
                     val status = if (session.pausedByDisconnect) SessionStatus.ERROR else SessionStatus.DIHENTIKAN
-                    val cause = if (session.pausedByDisconnect) CAUSE_DISCONNECT else null
+                    val cause = if (session.pausedByDisconnect) disconnectCause() else null
                     toWrite = buildRecord(session, now, status, cause)
                     cancelNotification = true
                 }
@@ -208,14 +208,14 @@ object SessionRecorder {
                     else -> SessionStatus.DIHENTIKAN
                 }
                 val cause = when {
-                    session.pausedByDisconnect -> CAUSE_DISCONNECT
+                    session.pausedByDisconnect -> disconnectCause()
                     status == SessionStatus.ERROR -> BotSettings.error
                     else -> null
                 }
                 toWrite = buildRecord(session, now, status, cause)
                 // Simpan angka sesi yang baru selesai sampai overlay ditutup.
                 _live.value = snapshot(session, now)
-                if (status == SessionStatus.ERROR && cause == CAUSE_DISCONNECT) cancelNotification = true
+                if (status == SessionStatus.ERROR && session.pausedByDisconnect) cancelNotification = true
             } else if (running && session != null && !session.pausedByDisconnect) {
                 if (isTapMethodAlive()) {
                     tapAliveDebounce.ok()
@@ -324,16 +324,26 @@ object SessionRecorder {
             name == null -> "Belum ada"
             name.startsWith("Shizuku", ignoreCase = true) -> "Shizuku"
             name.startsWith("Root", ignoreCase = true) -> "Root"
+            name.startsWith("ADB", ignoreCase = true) -> "ADB FishBot"
             else -> name.substringBefore(" (")
         }
+    }
+
+    private fun disconnectCause(): String {
+        val label = backendModeLabel()
+        return "Koneksi ${if (label == "Belum ada") "metode tap" else label} terputus"
     }
 
     private fun isTapMethodAlive(): Boolean {
         val current = BackendManager.current() ?: return false
         if (!current.isAlive()) return false
-        // Writer root yang persisten adalah bukti langsung jalur injeksi hidup;
-        // Shell.isAppGrantedRoot() bisa null sesaat walau root masih aktif.
-        if (current.name.startsWith("Root", ignoreCase = true)) return true
+        // Writer root / socket helper ADB yang persisten adalah bukti langsung
+        // jalur injeksi hidup; refreshBaseStatus() untuk root bisa null sesaat.
+        if (current.name.startsWith("Root", ignoreCase = true) ||
+            current.name.startsWith("ADB", ignoreCase = true)
+        ) {
+            return true
+        }
         val status = runCatching { BackendManager.refreshBaseStatus() }
             .getOrElse { BackendManager.status() }
         return status.shizukuAlive && status.shizukuPermission
@@ -365,7 +375,7 @@ object SessionRecorder {
             val notification = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_fishbot)
                 .setContentTitle("Bot dijeda \u00B7 Terputus")
-                .setContentText("Koneksi Shizuku/root terputus. Bot lanjut otomatis saat tersambung.")
+                .setContentText("Koneksi metode tap terputus. Bot lanjut otomatis saat tersambung.")
                 .setContentIntent(pending)
                 .setAutoCancel(true)
                 .build()

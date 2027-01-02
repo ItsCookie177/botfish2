@@ -53,7 +53,7 @@ fun HomeScreen(
     var tapDialog by remember { mutableStateOf(false) }
     val backendName = backend.tapLabel
     val disconnectDialogMessage =
-        "Nyalakan Shizuku, atau beri akses root kalau perangkat sudah di-root"
+        "Nyalakan Shizuku, beri akses root, atau pairing lewat FishBot di menu Tentang."
     val checkTap = {
         vm.refreshBackend { fresh ->
             vm.showToast(
@@ -122,6 +122,7 @@ fun HomeScreen(
                         tapMethodName = backendName,
                         tapMethodAlive = backend.tapAlive,
                         onRetryTap = checkTap,
+                        onOpenSetup = { vm.reopenOnboarding(atTap = true) },
                         onStart = {
                             if (backend.tapAlive) onRequestStart() else tapDialog = true
                         },
@@ -153,6 +154,7 @@ private fun HomeContent(
     tapMethodName: String,
     tapMethodAlive: Boolean,
     onRetryTap: () -> Unit,
+    onOpenSetup: () -> Unit,
     onStart: () -> Unit,
     onCloseOverlay: () -> Unit,
 ) {
@@ -183,13 +185,19 @@ private fun HomeContent(
                 )
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = "Bot tidak bisa mengetuk layar. Nyalakan Shizuku atau beri akses root.",
+                    text = "Bot tidak bisa mengetuk layar. Pilih root, Shizuku, atau pairing lewat FishBot.",
                     color = FishColors.TextDim,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Bold,
                     lineHeight = 16.sp,
                 )
                 Spacer(Modifier.height(10.dp))
+                FishButton(
+                    text = "Atur akses",
+                    onClick = onOpenSetup,
+                    variant = FishButtonVariant.Primary,
+                )
+                Spacer(Modifier.height(6.dp))
                 FishButton(
                     text = "Cek ulang",
                     onClick = onRetryTap,

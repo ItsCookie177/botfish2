@@ -19,6 +19,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fishbot.BuildConfig
 import com.fishbot.R
+import com.fishbot.adb.AdbSetupManager
 import com.fishbot.design.FishTokens
 
 @Composable
@@ -49,9 +51,18 @@ fun AboutScreen(
     val captureRunning by vm.captureRunning.collectAsState()
     val overlayShown by vm.overlayShown.collectAsState()
     val backend by vm.backend.collectAsState()
+    val adb by vm.adbUi.collectAsState()
+    val adbState by vm.adbState.collectAsState()
     val glass by vm.glass.collectAsState()
     var confirmReset by remember { mutableStateOf(false) }
+    var confirmResetMethod by remember { mutableStateOf(false) }
+    var confirmTcp by remember { mutableStateOf(false) }
     var helpOpen by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        vm.refreshAdbUi()
+        vm.refreshBackend()
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
         ScreenIn {
@@ -128,6 +139,145 @@ fun AboutScreen(
                                 if (backend.tapAlive) "terhubung" else "mati",
                             ready = backend.tapAlive,
                         )
+                        SectionCaption("Akses ADB FishBot")
+                        AppCard {
+                            val adbBusy = adbState.busy
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp),
+                                ) {
+                                    Text(
+                                        text = "Pairing ADB",
+                                        color = FishColors.Text,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                    Text(
+                                        text = when {
+                                            adbBusy -> adbState.message.ifBlank {
+                                                "Memproses\u2026"
+                                            }
+                                            adbState.phase == AdbSetupManager.Phase.ERROR ->
+                                                adbState.message.ifBlank { "Pairing gagal" }
+                                            adb.paired && backend.adbAvailable ->
+                                                "Terhubung \u00B7 Helper aktif"
+                                            adb.paired -> "Sudah pairing \u00B7 Helper belum aktif"
+                                            else -> "Belum pairing"
+                                        },
+                                        color = if (
+                                            adbState.phase == AdbSetupManager.Phase.ERROR
+                                        ) {
+                                            FishColors.Warn
+                                        } else {
+                                            FishColors.TextDim
+                                        },
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                AppTag(
+                                    text = when {
+                                        adbBusy -> "Proses"
+                                        adb.paired -> "Siap"
+                                        else -> "Belum"
+                                    },
+                                    warn = !adbBusy && !adb.paired,
+                                )
+                            }
+                            if (adb.paired && !adbBusy) {
+                                Spacer(Modifier.height(8.dp))
+                                FishButton(
+                                    text = if (backend.adbAvailable) {
+                                        "Sambungkan ulang helper"
+                                    } else {
+                                        "Sambungkan ulang ADB"
+                                    },
+                                    icon = R.drawable.ic_redo,
+                                    onClick = {
+                                        vm.dismissAdbError()
+                                        vm.reconnectAdb()
+                                    },
+                                    variant = FishButtonVariant.Secondary,
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Divider()
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp),
+                                ) {
+                                    Text(
+                                        text = "Mode TCP",
+                                        color = FishColors.Text,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                    Text(
+                                        text = "Aktifkan adb tcpip 5555 lalu sambung ke 127.0.0.1:5555",
+                                        color = FishColors.TextDim,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                AppToggle(
+                                    checked = adb.tcpMode,
+                                    onCheckedChange = { enabled ->
+                                        if (enabled) {
+                                            confirmTcp = true
+                                        } else {
+                                            vm.setAdbTcpMode(false)
+                                        }
+                                    },
+                                    enabled = adb.paired && !adbBusy,
+                                )
+                            }
+                            Spacer(Modifier.height(10.dp))
+                            Divider()
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(end = 8.dp),
+                                ) {
+                                    Text(
+                                        text = "Mulai tanpa Wi-Fi (eksperimen)",
+                                        color = if (adb.tcpMode) {
+                                            FishColors.Text
+                                        } else {
+                                            FishColors.TextDim
+                                        },
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                    )
+                                    Text(
+                                        text = "Setelah reboot, coba 127.0.0.1:5555 dulu sebelum menunggu Wi-Fi",
+                                        color = FishColors.TextDim,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
+                                AppToggle(
+                                    checked = adb.experimentalNoWifi,
+                                    onCheckedChange = { vm.setAdbExperimentalNoWifi(it) },
+                                    enabled = adb.paired && adb.tcpMode && !adbBusy,
+                                )
+                            }
+                        }
                         SectionCaption("Perangkat")
                         AppCard {
                             val dm = context.resources.displayMetrics
@@ -174,6 +324,12 @@ fun AboutScreen(
                         }
                         Spacer(Modifier.height(2.dp))
                         FishButton(
+                            text = "Atur ulang metode tap",
+                            icon = R.drawable.ic_reset,
+                            onClick = { confirmResetMethod = true },
+                            variant = FishButtonVariant.Secondary,
+                        )
+                        FishButton(
                             text = "Pusat bantuan",
                             icon = R.drawable.ic_help,
                             onClick = { helpOpen = true },
@@ -205,10 +361,40 @@ fun AboutScreen(
         )
     }
 
+    if (confirmResetMethod) {
+        ConfirmDialog(
+            title = "Atur ulang metode tap?",
+            message = "Pairing ADB, kunci ADB, helper, dan pilihan metode tap dihapus. " +
+                "Kamu akan diarahkan ke setup ulang.",
+            confirmLabel = "Atur ulang",
+            onConfirm = {
+                confirmResetMethod = false
+                vm.resetTapMethod()
+            },
+            onDismiss = { confirmResetMethod = false },
+        )
+    }
+
+    if (confirmTcp) {
+        ConfirmDialog(
+            title = "Aktifkan Mode TCP?",
+            message = "Perangkat akan menjalankan adb tcpip 5555 dan FishBot menyambung ke " +
+                "127.0.0.1:5555. Port ADB TCP bisa diakses perangkat lain di jaringan yang sama " +
+                "selama debugging nirkabel aktif. Matikan Mode TCP setelah selesai kalau tidak perlu.",
+            confirmLabel = "Aktifkan",
+            onConfirm = {
+                confirmTcp = false
+                vm.setAdbTcpMode(true)
+            },
+            onDismiss = { confirmTcp = false },
+        )
+    }
+
     if (helpOpen) {
         AppInfoDialog(
             title = "Pusat bantuan",
-            message = "1. Pastikan Shizuku berjalan dan izinnya diberikan, atau beri akses root.\n" +
+            message = "1. Pastikan Shizuku berjalan dan izinnya diberikan, atau beri akses root, " +
+                "atau pairing lewat Pairing manual via FishBot (Android 11+, perlu Wi-Fi).\n" +
                 "2. Tekan Mulai di Home: game wibuku.app.wibuku terbuka dan overlay muncul.\n" +
                 "3. Nyalakan bot dari pil overlay. Pengaturan bot ada di panel overlay.\n" +
                 "4. Kalau metode tap putus, bot dijeda dan lanjut otomatis saat tersambung.",

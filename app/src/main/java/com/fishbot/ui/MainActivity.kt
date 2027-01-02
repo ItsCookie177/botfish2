@@ -67,7 +67,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var vm: ReleaseViewModel
     private val notificationLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { }
+    ) { vm.refreshPermissions() }
     private val shizukuBinderReceived = Shizuku.OnBinderReceivedListener { vm.refreshBackend() }
     private val shizukuBinderDead = Shizuku.OnBinderDeadListener { vm.refreshBackend() }
     private val shizukuPermission = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
@@ -135,6 +135,15 @@ class MainActivity : ComponentActivity() {
                             ),
                         )
                     },
+                    requestNotification = {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            runCatching {
+                                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                        } else {
+                            vm.refreshPermissions()
+                        }
+                    },
                 )
             }
         }
@@ -177,6 +186,7 @@ private fun ReleaseApp(
     vm: ReleaseViewModel,
     requestCapture: ((() -> Unit)?, Boolean) -> Unit,
     requestOverlay: () -> Unit,
+    requestNotification: () -> Unit,
 ) {
     val onboarded by vm.onboarded.collectAsState()
     val toast by vm.toast.collectAsState()
@@ -254,6 +264,7 @@ private fun ReleaseApp(
                                         vm = vm,
                                         onRequestOverlay = requestOverlay,
                                         onRequestCapture = { requestCapture(null, false) },
+                                        onRequestNotification = requestNotification,
                                         onFinished = {
                                             vm.completeOnboarding()
                                             nav.navigate("home") {
