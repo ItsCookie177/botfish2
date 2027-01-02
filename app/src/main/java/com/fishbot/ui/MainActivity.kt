@@ -159,6 +159,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         vm.refreshPermissions()
         vm.refreshBackend()
+        vm.refreshAdbPortState()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !askedNotification) {
             val granted = ContextCompat.checkSelfPermission(
                 this,

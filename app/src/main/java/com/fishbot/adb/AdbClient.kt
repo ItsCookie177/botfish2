@@ -2,6 +2,8 @@ package com.fishbot.adb
 
 import android.os.Build
 import android.util.Log
+import android.content.Context
+import android.content.pm.PackageManager
 import io.github.muntashirakon.adb.AbsAdbConnectionManager
 import io.github.muntashirakon.adb.AdbStream
 import io.github.muntashirakon.adb.PairingConnectionCtx
@@ -224,17 +226,39 @@ object AdbClient {
         }
     }
 
-    fun grantWriteSecureSettings(manager: FishAdbManager, packageName: String): Boolean {
+    data class GrantResult(
+        val success: Boolean,
+        val permissionGranted: Boolean,
+        val output: String,
+    )
+
+    fun grantWriteSecureSettings(
+        manager: FishAdbManager,
+        context: Context,
+        packageName: String,
+    ): GrantResult {
         val output = runCatching {
             shell(manager, "pm grant $packageName android.permission.WRITE_SECURE_SETTINGS")
         }.getOrElse {
-            Log.w(TAG, "pm grant gagal: ${it.message}")
-            return false
+            val detail = "exception=${it::class.java.simpleName}: ${it.message}"
+            Log.e(TAG, "pm grant error $detail", it)
+            return GrantResult(false, hasWriteSecureSettings(context), detail)
         }
-        val ok = output.contains("__RC=0")
-        if (!ok) Log.w(TAG, "pm grant output: ${output.trim()}")
-        return ok
+        val permissionGranted = hasWriteSecureSettings(context)
+        val rc = Regex("__RC=(-?\\d+)").find(output)?.groupValues?.get(1)?.toIntOrNull()
+        val ok = rc == 0 && permissionGranted
+        Log.i(
+            TAG,
+            "pm grant output=${output.trim().ifBlank { "<empty>" }} " +
+                "rc=${rc ?: "unknown"} " +
+                "checkSelfPermission=$permissionGranted",
+        )
+        return GrantResult(ok, permissionGranted, output)
     }
+
+    private fun hasWriteSecureSettings(context: Context): Boolean =
+        context.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) ==
+            PackageManager.PERMISSION_GRANTED
 
     fun enableTcpip(manager: FishAdbManager, port: Int): Boolean = runCatching {
         val stream: AdbStream = manager.openStream("tcpip:$port")

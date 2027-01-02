@@ -79,6 +79,7 @@ data class BackendUi(
 
 data class AdbUi(
     val paired: Boolean = false,
+    val portState: AdbSetupManager.PortState = AdbSetupManager.PortState.UNKNOWN,
     val tcpMode: Boolean = false,
     val experimentalNoWifi: Boolean = false,
     val autoStart: Boolean = false,
@@ -156,6 +157,7 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
     private var lastRunning = false
     @Volatile
     private var lastAdbReconnectAttemptAt = 0L
+    private var adbProbeJob: kotlinx.coroutines.Job? = null
 
     init {
         refreshPermissions()
@@ -282,6 +284,26 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
 
     fun startAdbPairing() {
         AdbSetupManager.startPairing(getApplication())
+    }
+
+    fun refreshAdbPortState() {
+        if (AdbSetupManager.state.value.busy) return
+        if (adbProbeJob?.isActive == true) return
+        adbProbeJob = viewModelScope.launch {
+            val current = _adbUi.value
+            _adbUi.value = current.copy(portState = AdbSetupManager.PortState.CHECKING)
+            val state = AdbSetupManager.probeLocalPort(getApplication())
+            _adbUi.value = _adbUi.value.copy(portState = state)
+            if (state == AdbSetupManager.PortState.CLOSED &&
+                AdbKeyStore(getApplication()).exists()
+            ) {
+                AdbSetupManager.startPairing(getApplication())
+            } else if (state == AdbSetupManager.PortState.OPEN_AUTHORIZED ||
+                state == AdbSetupManager.PortState.OPEN_APPROVAL
+            ) {
+                AdbSetupManager.startPairing(getApplication())
+            }
+        }
     }
 
     fun cancelAdbPairing() {
@@ -511,6 +533,7 @@ class ReleaseViewModel(app: Application) : AndroidViewModel(app) {
         val paired = withContext(Dispatchers.IO) { AdbKeyStore(app).exists() }
         _adbUi.value = AdbUi(
             paired = paired,
+            portState = _adbUi.value.portState,
             tcpMode = prefs.tcpMode,
             experimentalNoWifi = prefs.experimentalNoWifi,
             autoStart = prefs.autoStart,

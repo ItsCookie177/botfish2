@@ -120,6 +120,7 @@ fun OnboardingScreen(
         if (step == 1) {
             checking = true
             vm.autoCheckTapAccess { checking = false }
+            vm.refreshAdbPortState()
         }
     }
 
@@ -302,19 +303,32 @@ fun OnboardingScreen(
                         )
                         BackendAppRow(
                             name = "Pairing manual via FishBot",
-                            detail = "Tanpa app tambahan · Android 11+",
+                            detail = when (adbUi.portState) {
+                                AdbSetupManager.PortState.CHECKING -> "Mengecek port ADB…"
+                                AdbSetupManager.PortState.OPEN_APPROVAL -> "Tekan Oke di dialog debugging USB"
+                                AdbSetupManager.PortState.OPEN_AUTHORIZED -> "ADB lokal siap"
+                                AdbSetupManager.PortState.OPEN_REJECTED -> "Kunci ADB ditolak · pairing diperlukan"
+                                else -> "Tanpa app tambahan · Android 11+"
+                            },
                             interactive = interactive,
                             selected = adbConnected,
                             statusText = when {
                                 adbConnected -> "Terhubung"
                                 backendBusy -> "Memproses…"
                                 backend.adbAvailable -> "Tersedia"
+                                adbUi.portState == AdbSetupManager.PortState.CHECKING -> "Mengecek"
+                                adbUi.portState == AdbSetupManager.PortState.OPEN_APPROVAL -> "Izinkan"
+                                adbUi.portState == AdbSetupManager.PortState.OPEN_AUTHORIZED -> "Siap"
                                 adbUi.paired -> "Helper belum aktif"
                                 else -> "Pairing"
                             },
                             onClick = {
                                 vm.dismissAdbError()
-                                if (adbUi.paired && !backend.adbAvailable) {
+                                if (adbUi.portState == AdbSetupManager.PortState.OPEN_APPROVAL ||
+                                    adbUi.portState == AdbSetupManager.PortState.OPEN_AUTHORIZED
+                                ) {
+                                    vm.startAdbPairing()
+                                } else if (adbUi.paired && !backend.adbAvailable) {
                                     vm.reconnectAdb()
                                 } else {
                                     showAdbInstructions = true

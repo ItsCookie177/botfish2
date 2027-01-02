@@ -62,6 +62,7 @@ fun AboutScreen(
     LaunchedEffect(Unit) {
         vm.refreshAdbUi()
         vm.refreshBackend()
+        vm.refreshAdbPortState()
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -162,6 +163,13 @@ fun AboutScreen(
                                             adbBusy -> adbState.message.ifBlank {
                                                 "Memproses\u2026"
                                             }
+                                            adb.portState == AdbSetupManager.PortState.CHECKING ->
+                                                "Mengecek port ADB\u2026"
+                                            adb.portState == AdbSetupManager.PortState.OPEN_APPROVAL ->
+                                                "Port terbuka \u00B7 tekan Oke di dialog debugging USB"
+                                            adb.portState == AdbSetupManager.PortState.OPEN_AUTHORIZED &&
+                                                !backend.adbAvailable ->
+                                                "ADB disetujui \u00B7 menyiapkan helper"
                                             adbState.phase == AdbSetupManager.Phase.ERROR ->
                                                 adbState.message.ifBlank { "Pairing gagal" }
                                             adb.paired && backend.adbAvailable ->
@@ -183,13 +191,20 @@ fun AboutScreen(
                                 AppTag(
                                     text = when {
                                         adbBusy -> "Proses"
+                                        adb.portState == AdbSetupManager.PortState.CHECKING -> "Cek"
+                                        adb.portState == AdbSetupManager.PortState.OPEN_APPROVAL -> "Izinkan"
+                                        adb.portState == AdbSetupManager.PortState.OPEN_AUTHORIZED -> "Siap"
                                         adb.paired -> "Siap"
                                         else -> "Belum"
                                     },
                                     warn = !adbBusy && !adb.paired,
                                 )
                             }
-                            if (adb.paired && !adbBusy) {
+                            if ((adb.paired ||
+                                    adb.portState == AdbSetupManager.PortState.OPEN_APPROVAL ||
+                                    adb.portState == AdbSetupManager.PortState.OPEN_AUTHORIZED) &&
+                                !adbBusy
+                            ) {
                                 Spacer(Modifier.height(8.dp))
                                 FishButton(
                                     text = if (backend.adbAvailable) {
@@ -200,7 +215,13 @@ fun AboutScreen(
                                     icon = R.drawable.ic_redo,
                                     onClick = {
                                         vm.dismissAdbError()
-                                        vm.reconnectAdb()
+                                        if (adb.portState == AdbSetupManager.PortState.OPEN_APPROVAL ||
+                                            adb.portState == AdbSetupManager.PortState.OPEN_AUTHORIZED
+                                        ) {
+                                            vm.startAdbPairing()
+                                        } else {
+                                            vm.reconnectAdb()
+                                        }
                                     },
                                     variant = FishButtonVariant.Secondary,
                                 )

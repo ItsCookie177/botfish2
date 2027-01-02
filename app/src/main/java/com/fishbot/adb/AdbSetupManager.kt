@@ -86,6 +86,42 @@ object AdbSetupManager {
                 phase == Phase.SETTING_UP
     }
 
+    enum class PortState {
+        UNKNOWN,
+        CHECKING,
+        CLOSED,
+        OPEN_APPROVAL,
+        OPEN_AUTHORIZED,
+        OPEN_REJECTED,
+    }
+
+    suspend fun probeLocalPort(context: Context): PortState = withContext(Dispatchers.IO) {
+        val app = context.applicationContext
+        val prefs = AdbPrefs(app)
+        val port = prefs.tcpPort
+        if (!AdbClient.isPortOpen(AdbProtocol.LOOPBACK, port)) {
+            Log.i(TAG, "ADB probe result port=$port state=CLOSED")
+            return@withContext PortState.CLOSED
+        }
+        val keys = AdbKeyStore(app).loadExisting()
+        if (keys == null) {
+            Log.i(TAG, "ADB probe result port=$port state=OPEN_REJECTED reason=no-stored-key")
+            return@withContext PortState.OPEN_REJECTED
+        }
+        try {
+            val manager = AdbClient.connect(keys, AdbProtocol.LOOPBACK, port)
+            disconnectQuietly(manager)
+            Log.i(TAG, "ADB probe result port=$port state=OPEN_AUTHORIZED")
+            PortState.OPEN_AUTHORIZED
+        } catch (t: AdbAuthenticationFailedException) {
+            Log.i(TAG, "ADB probe result port=$port state=OPEN_APPROVAL reason=auth-pending")
+            PortState.OPEN_APPROVAL
+        } catch (t: Throwable) {
+            Log.w(TAG, "ADB probe result port=$port state=OPEN_REJECTED error=${t.message}")
+            PortState.OPEN_REJECTED
+        }
+    }
+
     private class SetupFailure(
         val kind: ErrorKind,
         override val message: String,
@@ -273,29 +309,41 @@ object AdbSetupManager {
                     null
                 }
                 if (manager != null) {
+                    var activeManager = manager
+                    var grantWarning = false
                     try {
                         _state.value = State(
                             phase = Phase.SETTING_UP,
                             message = "Memberi izin yang dibutuhkan…",
                             selectAdb = true,
                         )
-                        if (!AdbClient.grantWriteSecureSettings(manager, app.packageName)) {
-                            fail(ErrorKind.GRANT_FAILED, "Gagal memberi izin WRITE_SECURE_SETTINGS. Coba lagi.")
-                            return
+                        val grant = grantWithReconnect(
+                            app, prefs, keys, existingConnectEndpoint, activeManager,
+                        )
+                        if (grant == null) {
+                            grantWarning = true
+                            Log.w(TAG, "WRITE_SECURE_SETTINGS gagal; lanjut tanpa auto start")
+                        } else {
+                            activeManager = grant.manager
+                            grantWarning = !grant.granted
                         }
                         _state.value = State(
                             phase = Phase.SETTING_UP,
                             message = "Memasang helper ADB…",
                             selectAdb = true,
                         )
-                        startHelperVia(app, prefs, manager)
+                        startHelperVia(app, prefs, activeManager)
                     } finally {
-                        disconnectQuietly(manager)
+                        disconnectQuietly(activeManager)
                     }
                     prefs.saveLastConnect(existingConnectEndpoint)
                     _state.value = State(
                         phase = Phase.CONNECTED,
-                        message = "ADB FishBot terhubung lewat Wireless debugging",
+                        message = if (grantWarning) {
+                            "ADB terhubung, tetapi auto start belum diizinkan"
+                        } else {
+                            "ADB FishBot terhubung lewat Wireless debugging"
+                        },
                         selectAdb = true,
                     )
                     return
@@ -350,48 +398,45 @@ object AdbSetupManager {
             } catch (t: Throwable) {
                 throw mapConnectFailure(t)
             }
+            var activeManager = manager
+            var activeEndpoint = connectEndpoint
+            var grantWarning = false
             try {
+                if (prefs.tcpMode) {
+                    activeManager = prepareTcpMode(app, prefs, keys, activeManager)
+                    activeEndpoint = AdbEndpoint(AdbProtocol.LOOPBACK, prefs.tcpPort)
+                }
                 _state.value = State(
                     phase = Phase.SETTING_UP,
                     message = "Memberi izin yang dibutuhkan…",
                     selectAdb = true,
                 )
-                if (!AdbClient.grantWriteSecureSettings(manager, app.packageName)) {
-                    fail(
-                        ErrorKind.GRANT_FAILED,
-                        "Gagal memberi izin WRITE_SECURE_SETTINGS. Coba lagi.",
-                    )
-                    return
+                val grant = grantWithReconnect(
+                    app, prefs, keys, activeEndpoint, activeManager,
+                )
+                if (grant == null) {
+                    grantWarning = true
+                    Log.w(TAG, "WRITE_SECURE_SETTINGS gagal; lanjut tanpa auto start")
+                } else {
+                    activeManager = grant.manager
+                    grantWarning = !grant.granted
                 }
                 _state.value = State(
                     phase = Phase.SETTING_UP,
                     message = "Memasang helper ADB…",
                     selectAdb = true,
                 )
-                startHelperVia(app, prefs, manager)
-                if (prefs.tcpMode) {
-                    // Pertahankan preferensi TCP kalau sebelumnya aktif.
-                    val tcpPort = prefs.tcpPort
-                    Log.i(TAG, "sending adbd tcpip:$tcpPort over TLS")
-                    if (!AdbClient.enableTcpip(manager, tcpPort)) {
-                        fail(ErrorKind.CONNECT_FAILED, "adbd menolak tcpip:$tcpPort.")
-                        return
-                    }
-                    if (!awaitPortOpen(AdbProtocol.LOOPBACK, tcpPort)) {
-                        fail(
-                            ErrorKind.CONNECT_FAILED,
-                            "adbd tidak membuka 127.0.0.1:$tcpPort setelah tcpip.",
-                        )
-                        return
-                    }
-                    Log.i(TAG, "adbd TCP port ready 127.0.0.1:$tcpPort")
-                }
+                startHelperVia(app, prefs, activeManager)
             } finally {
-                disconnectQuietly(manager)
+                disconnectQuietly(activeManager)
             }
             _state.value = State(
                 phase = Phase.CONNECTED,
-                message = "ADB FishBot terhubung",
+                message = if (grantWarning) {
+                    "ADB terhubung, tetapi auto start belum diizinkan"
+                } else {
+                    "ADB FishBot terhubung"
+                },
                 selectAdb = true,
             )
         } catch (c: CancellationException) {
@@ -444,31 +489,47 @@ object AdbSetupManager {
             Log.w(TAG, "loopback ADB tidak bisa dipakai: ${t.message}")
             return false
         }
+        var activeManager = manager
+        var grantWarning = false
         try {
             _state.value = State(
                 phase = Phase.SETTING_UP,
                 message = "Memberi izin yang dibutuhkan…",
                 selectAdb = true,
             )
-            if (!AdbClient.grantWriteSecureSettings(manager, app.packageName)) {
-                fail(ErrorKind.GRANT_FAILED, "Gagal memberi izin WRITE_SECURE_SETTINGS. Coba lagi.")
-                return true
+            val grant = grantWithReconnect(
+                app,
+                prefs,
+                keys,
+                AdbEndpoint(AdbProtocol.LOOPBACK, port),
+                activeManager,
+            )
+            if (grant == null) {
+                grantWarning = true
+                Log.w(TAG, "WRITE_SECURE_SETTINGS gagal; lanjut tanpa auto start")
+            } else {
+                activeManager = grant.manager
+                grantWarning = !grant.granted
             }
             _state.value = State(
                 phase = Phase.SETTING_UP,
                 message = "Memasang helper ADB…",
                 selectAdb = true,
             )
-            startHelperVia(app, prefs, manager)
+            startHelperVia(app, prefs, activeManager)
         } finally {
-            disconnectQuietly(manager)
+            disconnectQuietly(activeManager)
         }
         prefs.tcpPort = port
         prefs.tcpMode = true
         prefs.saveLastConnect(AdbEndpoint(AdbProtocol.LOOPBACK, port))
         _state.value = State(
             phase = Phase.CONNECTED,
-            message = "ADB FishBot terhubung",
+            message = if (grantWarning) {
+                "ADB terhubung, tetapi auto start belum diizinkan"
+            } else {
+                "ADB FishBot terhubung"
+            },
             selectAdb = true,
         )
         return true
@@ -787,6 +848,58 @@ object AdbSetupManager {
             delay(500)
         }
         return AdbEnvironment.hasWifiConnection(app)
+    }
+
+    private data class GrantAttempt(
+        val manager: FishAdbManager,
+        val granted: Boolean,
+    )
+
+    private suspend fun grantWithReconnect(
+        app: Context,
+        prefs: AdbPrefs,
+        keys: AdbKeyStore.KeyMaterial,
+        endpoint: AdbEndpoint,
+        initial: FishAdbManager,
+    ): GrantAttempt? {
+        var manager = initial
+        for (attempt in 0 until 3) {
+            val result = AdbClient.grantWriteSecureSettings(manager, app, app.packageName)
+            if (result.success) return GrantAttempt(manager, granted = true)
+            Log.w(TAG, "pm grant attempt=${attempt + 1}/3 failed output=${result.output.trim()}")
+            if (attempt == 2) return GrantAttempt(manager, granted = false)
+            disconnectQuietly(manager)
+            delay(350L)
+            manager = try {
+                AdbClient.connect(keys, endpoint.host, endpoint.port)
+            } catch (t: Throwable) {
+                Log.w(TAG, "grant reconnect attempt=${attempt + 2}/3 failed: ${t.message}")
+                return null
+            }
+        }
+        return GrantAttempt(manager, granted = false)
+    }
+
+    private suspend fun prepareTcpMode(
+        app: Context,
+        prefs: AdbPrefs,
+        keys: AdbKeyStore.KeyMaterial,
+        manager: FishAdbManager,
+    ): FishAdbManager {
+        val tcpPort = prefs.tcpPort
+        Log.i(TAG, "sending adbd tcpip:$tcpPort before WRITE_SECURE_SETTINGS")
+        if (!AdbClient.enableTcpip(manager, tcpPort)) {
+            throw SetupFailure(ErrorKind.CONNECT_FAILED, "adbd menolak tcpip:$tcpPort.")
+        }
+        disconnectQuietly(manager)
+        if (!awaitPortOpen(AdbProtocol.LOOPBACK, tcpPort)) {
+            throw SetupFailure(
+                ErrorKind.CONNECT_FAILED,
+                "adbd tidak membuka 127.0.0.1:$tcpPort setelah tcpip.",
+            )
+        }
+        Log.i(TAG, "adbd TCP port ready 127.0.0.1:$tcpPort; reconnecting")
+        return AdbClient.connect(keys, AdbProtocol.LOOPBACK, tcpPort)
     }
 
     private suspend fun awaitPortOpen(host: String, port: Int, timeoutMs: Long = 15_000L): Boolean {
