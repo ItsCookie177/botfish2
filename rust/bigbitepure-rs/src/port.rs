@@ -149,7 +149,7 @@ impl Scanner {
                 let i = (gy * cols + gx) as usize;
                 self.mask[i] = ok as u8;
                 if ok {
-                    self.hue[i] = if orange { 0 } else { 100 };
+                    self.hue[i] = if orange { 60 * (g - b) / d } else { 100 };
                     count += 1;
                 }
             }

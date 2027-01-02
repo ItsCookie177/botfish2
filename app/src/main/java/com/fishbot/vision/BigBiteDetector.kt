@@ -85,7 +85,7 @@ class BigBiteDetector {
                 val i = gy * cols + gx
                 mask[i] = ok
                 if (ok) {
-                    hue[i] = if (orange) 0 else 100
+                    hue[i] = if (orange) 60 * (g - b) / d else 100
                     count++
                 }
                 gx++
