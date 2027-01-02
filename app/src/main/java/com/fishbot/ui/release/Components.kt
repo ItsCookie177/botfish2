@@ -85,7 +85,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogWindowProvider
 import com.fishbot.R
+import com.fishbot.ui.liquid.components.LiquidBottomTab
+import com.fishbot.ui.liquid.components.LiquidBottomTabs
+import com.fishbot.ui.liquid.components.LiquidButton
+import com.fishbot.ui.liquid.components.LiquidToggle
 import com.fishbot.design.FishTokens
+import com.kyant.backdrop.Backdrop
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -898,147 +903,34 @@ enum class FishTab(val route: String, val label: String, @DrawableRes val icon: 
 fun BottomNav(
     currentRoute: String,
     onSelect: (FishTab) -> Unit,
+    backdrop: Backdrop,
     modifier: Modifier = Modifier,
 ) {
-    val tabs = FishTab.entries
-    val selectedIndex = tabs.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
-    val scope = rememberCoroutineScope()
-    val indicator = remember { Animatable(selectedIndex.toFloat()) }
-    val press = remember { Animatable(0f) }
-    var dragging by remember { mutableStateOf(false) }
-    LaunchedEffect(selectedIndex, dragging) {
-        if (!dragging) {
-            indicator.animateTo(
-                selectedIndex.toFloat(),
-                spring(0.75f, 350f, 0.001f),
-            )
-        }
-    }
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(64.dp)
-            .glassSurface(
-                shape = RoundedCornerShape(percent = 50),
-                tint = FishTokens.GlassTintNav,
-                fallback = FishColors.Surface,
-                borderColor = FishColors.Line,
-                blurDp = 4f,
-                lensRefractionDp = 16f,
-                lensAmountDp = 32f,
-                highlightAlpha = 0.85f,
-                sheenAlpha = 0.12f,
-                useNavBackdrop = true,
-            )
-            .padding(6.dp),
+    val selected = FishTab.entries.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
+    LiquidBottomTabs(
+        selectedTabIndex = { selected },
+        onTabSelected = { index -> onSelect(FishTab.entries[index]) },
+        backdrop = backdrop,
+        tabsCount = FishTab.entries.size,
+        modifier = modifier,
     ) {
-        val slot = maxWidth / tabs.size
-        val slotPx = constraints.maxWidth.toFloat() / tabs.size
-        // Kapsul mini yang menggeser mengikuti tab terpilih atau jari.
-        Box(
-            modifier = Modifier
-                .offset { IntOffset((slotPx * indicator.value).roundToInt(), 0) }
-                .width(slot)
-                .fillMaxHeight()
-                .glassSurface(
-                    shape = FishShapes.Pill,
-                    tint = Color(0x2EFFFFFF),
-                    fallback = Color(0x1AFFFFFF),
-                    borderColor = Color.Transparent,
-                    borderWidth = 0.dp,
-                    blurDp = 4f,
-                    lensRefractionDp = 8f,
-                    lensAmountDp = 16f,
-                    highlightAlpha = 0.7f,
-                    sheenAlpha = 0.1f,
-                    useNavBackdrop = true,
-                    shadowRadiusDp = 0f,
-                    layerBlock = {
-                        val progress = press.value
-                        if (size.width > 0) {
-                            val maxScale = (size.width + 16.dp.toPx()) / size.width
-                            val scale = 1f + (maxScale - 1f) * progress
-                            scaleX = scale
-                            scaleY = scale
-                        }
-                    },
-                ),
-        )
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(tabs.size) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        dragging = true
-                        scope.launch {
-                            press.animateTo(1f, spring(0.5f, 300f, 0.001f))
-                        }
-                        val localSlot = size.width.toFloat() / tabs.size
-                        scope.launch {
-                            indicator.snapTo(
-                                ((down.position.x / localSlot) - 0.5f)
-                                    .coerceIn(0f, (tabs.size - 1).toFloat()),
-                            )
-                        }
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) break
-                            scope.launch {
-                                indicator.snapTo(
-                                    ((change.position.x / localSlot) - 0.5f)
-                                        .coerceIn(0f, (tabs.size - 1).toFloat()),
-                                )
-                            }
-                        }
-                        val target = indicator.value.roundToInt().coerceIn(0, tabs.size - 1)
-                        dragging = false
-                        scope.launch {
-                            indicator.animateTo(target.toFloat(), spring(0.75f, 350f, 0.001f))
-                            press.animateTo(0f, spring(0.5f, 300f, 0.001f))
-                        }
-                        onSelect(tabs[target])
-                    }
-                },
-        ) {
-            tabs.forEachIndexed { index, tab ->
-                val on = index == selectedIndex
-                val interaction = remember { MutableInteractionSource() }
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(
-                            interactionSource = interaction,
-                            indication = null,
-                            role = Role.Tab,
-                            onClick = { onSelect(tab) },
-                        )
-                        .semantics {
-                            role = Role.Tab
-                            selected = on
-                            contentDescription = tab.label
-                            stateDescription = if (on) "Dipilih" else "Tidak dipilih"
-                        },
-                ) {
-                    Icon(
-                        painter = painterResource(tab.icon),
-                        contentDescription = null,
-                        tint = if (on) FishColors.Text else FishColors.TextDim,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Text(
-                        text = tab.label,
-                        color = if (on) FishColors.Text else FishColors.TextDim,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+        FishTab.entries.forEachIndexed { index, tab ->
+            LiquidBottomTab(onClick = { onSelect(index) }) {
+                val active = index == selected
+                Icon(
+                    painter = painterResource(tab.icon),
+                    contentDescription = null,
+                    tint = if (active) FishColors.Text else FishColors.TextDim,
+                    modifier = Modifier.size(22.dp),
+                )
+                Text(
+                    text = tab.label,
+                    color = if (active) FishColors.Text else FishColors.TextDim,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
