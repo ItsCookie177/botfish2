@@ -915,7 +915,7 @@ fun BottomNav(
         modifier = modifier,
     ) {
         FishTab.entries.forEachIndexed { index, tab ->
-            LiquidBottomTab(onClick = { onSelect(index) }) {
+            LiquidBottomTab(onClick = { onSelect(FishTab.entries[index]) }) {
                 val active = index == selected
                 Icon(
                     painter = painterResource(tab.icon),

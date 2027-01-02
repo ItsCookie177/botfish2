@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.ui.unit.dp
 import com.fishbot.R
 import com.fishbot.data.ChartPoint
@@ -69,6 +70,6 @@ private fun PreviewCards() {
 @Composable
 private fun PreviewNav() {
     FishTheme {
-        BottomNav(currentRoute = FishTab.Home.route, onSelect = {})
+        BottomNav(currentRoute = FishTab.Home.route, onSelect = {}, backdrop = rememberLayerBackdrop())
     }
 }
