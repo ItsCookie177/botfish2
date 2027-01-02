@@ -285,7 +285,7 @@ class BigBiteDetector {
             contrast += outer - face
             sample++
         }
-        return outerBright >= BigBiteTuning.RING_SAMPLE_COUNT * 2 / 3 &&
+        return outerBright >= BigBiteTuning.RING_BRIGHT_SAMPLE_MIN &&
             contrast / BigBiteTuning.RING_SAMPLE_COUNT >= BigBiteTuning.RING_CONTRAST_MIN
     }
 

@@ -37,7 +37,8 @@ object BigBiteTuning {
     const val MIN_RING_TEMPLATE_SCORE = 0.18f
     const val RING_OUTER_LUMA_MIN = 150f
     const val RING_FACE_MAX_LUMA = 125f
-    const val RING_CONTRAST_MIN = 35f
+    const val RING_CONTRAST_MIN = 25f
+    const val RING_BRIGHT_SAMPLE_MIN = 3
     const val RING_SAMPLE_COUNT = 12
     // Content check: template ikon ikan di tengah tombol (rasio terhadap bbox
     // kandidat + NCC), supaya blob oranye non-tombol tidak ikut lolos.

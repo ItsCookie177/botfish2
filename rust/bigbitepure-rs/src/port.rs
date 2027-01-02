@@ -34,7 +34,8 @@ const RING_MIN_GREEN_RED: i32 = 20;
 const MIN_RING_EXTENT: f32 = 0.08;
 const MIN_RING_TEMPLATE_SCORE: f32 = 0.18;
 const RING_OUTER_LUMA_MIN: f32 = 150.0;
-const RING_CONTRAST_MIN: f32 = 35.0;
+const RING_CONTRAST_MIN: f32 = 25.0;
+const RING_BRIGHT_SAMPLE_MIN: i32 = 3;
 const RING_SAMPLE_COUNT: i32 = 12;
 const FISH_TEMPLATE_WIDTH_FRAC: f32 = 0.759;
 const FISH_TEMPLATE_HEIGHT_FRAC: f32 = 0.50;
@@ -594,7 +595,7 @@ fn has_blue_ring_face(probe: &FishProbe<'_>) -> bool {
         }
         contrast += outer - face;
     }
-    outer_bright >= RING_SAMPLE_COUNT * 2 / 3
+    outer_bright >= RING_BRIGHT_SAMPLE_MIN
         && contrast / RING_SAMPLE_COUNT as f32 >= RING_CONTRAST_MIN
 }
 
