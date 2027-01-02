@@ -3,6 +3,7 @@ package com.fishbot.adb
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import com.fishbot.input.AdbBackend
 import io.github.muntashirakon.adb.AdbAuthenticationFailedException
 import io.github.muntashirakon.adb.AdbPairingRequiredException
 import kotlinx.coroutines.CancellationException
